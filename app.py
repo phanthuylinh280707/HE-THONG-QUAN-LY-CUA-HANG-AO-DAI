@@ -142,6 +142,48 @@ class User(UserMixin, db.Model):
             "is_active": self.is_active_account
         }
 
+# 3.1. XAY DUNG BANG SAN PHAM AO DAI
+
+class Product(db.Model):
+
+    __tablename__ = "products"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    name = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    price = db.Column(
+        db.Float,
+        nullable=False
+    )
+
+    quantity = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    def to_dict(self):
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "price": self.price,
+            "quantity": self.quantity,
+            "description": self.description
+        }
+
 
 # 4. LOAD THONG TIN NGUOI DUNG
 
@@ -740,6 +782,168 @@ def view_products():
         "message": "Bạn được phép xem danh sách sản phẩm."
     })
 
+# 20.1. LAY DANH SACH SAN PHAM AO DAI
+
+@app.route("/products", methods=["GET"])
+@login_required
+def get_products():
+
+    if not (
+        current_user.has_permission("view_products")
+        or current_user.has_permission("manage_products")
+    ):
+
+        return jsonify({
+            "success": False,
+            "message": "Bạn không có quyền xem sản phẩm."
+        }), 403
+
+    products = Product.query.order_by(
+        Product.id.asc()
+    ).all()
+
+    return jsonify({
+        "success": True,
+        "message": "Lấy danh sách sản phẩm thành công.",
+        "products": [
+            product.to_dict()
+            for product in products
+        ]
+    })
+
+# 20.2. CAP NHAT SAN PHAM AO DAI
+
+@app.route("/products/<int:product_id>", methods=["PUT"])
+@permission_required("manage_products")
+def update_product(product_id):
+
+    product = db.session.get(Product, product_id)
+
+    if product is None:
+
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy sản phẩm."
+        }), 404
+
+    data = get_request_data()
+
+    # Cap nhat ten san pham
+    if "name" in data:
+
+        if not isinstance(data["name"], str) or not data["name"].strip():
+
+            return jsonify({
+                "success": False,
+                "message": "Tên sản phẩm không hợp lệ."
+            }), 400
+
+        product.name = data["name"].strip()
+
+    # Cap nhat gia san pham
+    if "price" in data:
+
+        try:
+            price = float(data["price"])
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Giá sản phẩm phải là số."
+            }), 400
+
+        if price < 0:
+            return jsonify({
+                "success": False,
+                "message": "Giá sản phẩm không được âm."
+            }), 400
+
+        product.price = price
+
+    # Cap nhat so luong
+    if "quantity" in data:
+
+        quantity = data["quantity"]
+
+        if (
+            isinstance(quantity, bool)
+            or not isinstance(quantity, int)
+            or quantity < 0
+        ):
+
+            return jsonify({
+                "success": False,
+                "message": "Số lượng phải là số nguyên không âm."
+            }), 400
+
+        product.quantity = quantity
+
+    # Cap nhat mo ta
+    if "description" in data:
+
+        description = data["description"]
+
+        if description is not None and not isinstance(description, str):
+
+            return jsonify({
+                "success": False,
+                "message": "Mô tả sản phẩm không hợp lệ."
+            }), 400
+
+        product.description = description
+
+    try:
+
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Cập nhật sản phẩm áo dài thành công.",
+            "product": product.to_dict()
+        })
+
+    except Exception:
+
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Không thể cập nhật sản phẩm."
+        }), 500
+
+# 20.3. XOA SAN PHAM AO DAI
+
+@app.route("/products/<int:product_id>", methods=["DELETE"])
+@permission_required("manage_products")
+def delete_product(product_id):
+
+    product = db.session.get(Product, product_id)
+
+    if product is None:
+
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy sản phẩm cần xóa."
+        }), 404
+
+    try:
+
+        db.session.delete(product)
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Xóa sản phẩm áo dài thành công.",
+            "deleted_product_id": product_id
+        })
+
+    except Exception:
+
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Không thể xóa sản phẩm."
+        }), 500
 
 # 21. TAO CO SO DU LIEU
 
