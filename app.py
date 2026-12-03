@@ -142,6 +142,48 @@ class User(UserMixin, db.Model):
             "is_active": self.is_active_account
         }
 
+# 3.1. XAY DUNG BANG SAN PHAM AO DAI
+
+class Product(db.Model):
+
+    __tablename__ = "products"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    name = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    price = db.Column(
+        db.Float,
+        nullable=False
+    )
+
+    quantity = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    def to_dict(self):
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "price": self.price,
+            "quantity": self.quantity,
+            "description": self.description
+        }
+
 
 # 4. LOAD THONG TIN NGUOI DUNG
 
@@ -740,6 +782,34 @@ def view_products():
         "message": "Bạn được phép xem danh sách sản phẩm."
     })
 
+# 20.1. LAY DANH SACH SAN PHAM AO DAI
+
+@app.route("/products", methods=["GET"])
+@login_required
+def get_products():
+
+    if not (
+        current_user.has_permission("view_products")
+        or current_user.has_permission("manage_products")
+    ):
+
+        return jsonify({
+            "success": False,
+            "message": "Bạn không có quyền xem sản phẩm."
+        }), 403
+
+    products = Product.query.order_by(
+        Product.id.asc()
+    ).all()
+
+    return jsonify({
+        "success": True,
+        "message": "Lấy danh sách sản phẩm thành công.",
+        "products": [
+            product.to_dict()
+            for product in products
+        ]
+    })
 
 # 21. TAO CO SO DU LIEU
 
@@ -861,12 +931,20 @@ def add_aodai(code, name, material, color, size, price, quantity):
         db.session.rollback()
         click.echo(f"Lỗi khi lưu sản phẩm áo dài: {exc}")       
 
+# ĐĂNG KÝ CÁC CHỨC NĂNG QUẢN LÝ SẢN PHẨM
+from product_routes import register_product_routes
 
-# 23. CHAY UNG DUNG
+register_product_routes(
+    app,
+    db,
+    Product,
+    permission_required,
+    get_request_data
+)
 
 
+# 23. CHẠY ỨNG DỤNG
 if __name__ == "__main__":
-
     app.run(
         host="127.0.0.1",
         port=5000,
