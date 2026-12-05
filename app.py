@@ -877,6 +877,13 @@ def create_admin():
         db.session.rollback()
 
         click.echo("Không thể tạo tài khoản Admin.")
+
+
+# 23. CHAY UNG DUNG
+
+
+if __name__ == "__main__":
+
 @click.command("add-aodai")
 @click.option("--code", prompt="Mã áo dài", help="Mã định danh sản phẩm áo dài")
 @click.option("--name", prompt="Tên mẫu áo dài", help="Tên sản phẩm áo dài")
@@ -949,4 +956,6 @@ if __name__ == "__main__":
         host="127.0.0.1",
         port=5000,
         debug=True
+    )
+
     )
