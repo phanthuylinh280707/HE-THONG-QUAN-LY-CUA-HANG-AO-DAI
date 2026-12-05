@@ -1,0 +1,12 @@
+from dataclasses import dataclass
+from typing import Optional
+
+
+# Lop luu tru thong tin khach hang
+@dataclass
+class KhachHang:
+    ma_kh: str
+    ho_ten: str
+    so_dien_thoai: Optional[str] = None
+    email: Optional[str] = None
+    dia_chi: Optional[str] = None
