@@ -142,6 +142,48 @@ class User(UserMixin, db.Model):
             "is_active": self.is_active_account
         }
 
+# 3.1. XAY DUNG BANG SAN PHAM AO DAI
+
+class Product(db.Model):
+
+    __tablename__ = "products"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    name = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    price = db.Column(
+        db.Float,
+        nullable=False
+    )
+
+    quantity = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0
+    )
+
+    description = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    def to_dict(self):
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "price": self.price,
+            "quantity": self.quantity,
+            "description": self.description
+        }
+
 
 # 4. LOAD THONG TIN NGUOI DUNG
 
@@ -740,6 +782,34 @@ def view_products():
         "message": "Bạn được phép xem danh sách sản phẩm."
     })
 
+# 20.1. LAY DANH SACH SAN PHAM AO DAI
+
+@app.route("/products", methods=["GET"])
+@login_required
+def get_products():
+
+    if not (
+        current_user.has_permission("view_products")
+        or current_user.has_permission("manage_products")
+    ):
+
+        return jsonify({
+            "success": False,
+            "message": "Bạn không có quyền xem sản phẩm."
+        }), 403
+
+    products = Product.query.order_by(
+        Product.id.asc()
+    ).all()
+
+    return jsonify({
+        "success": True,
+        "message": "Lấy danh sách sản phẩm thành công.",
+        "products": [
+            product.to_dict()
+            for product in products
+        ]
+    })
 
 # 21. TAO CO SO DU LIEU
 
@@ -814,9 +884,78 @@ def create_admin():
 
 if __name__ == "__main__":
 
+@click.command("add-aodai")
+@click.option("--code", prompt="Mã áo dài", help="Mã định danh sản phẩm áo dài")
+@click.option("--name", prompt="Tên mẫu áo dài", help="Tên sản phẩm áo dài")
+@click.option("--material", default="Lụa", show_default=True, prompt="Chất liệu", help="Chất liệu vải")
+@click.option("--color", prompt="Màu sắc", help="Màu sắc áo dài")
+@click.option("--size", default="M", show_default=True, prompt="Size", help="Kích thước (S, M, L, XL, Free)")
+@click.option("--price", prompt="Giá bán (VNĐ)", help="Giá bán sản phẩm")
+@click.option("--quantity", default=1, show_default=True, prompt="Số lượng tồn", help="Số lượng ban đầu")
+def add_aodai(code, name, material, color, size, price, quantity):
+    """Thêm một sản phẩm áo dài mới vào hệ thống."""
+    clean_code = code.strip().upper()
+    clean_name = name.strip()
+    clean_material = material.strip()
+    clean_color = color.strip()
+    clean_size = size.strip().upper()
+
+    if not clean_code or not clean_name:
+        click.echo("Mã áo dài và tên sản phẩm không được để trống!")
+        return
+
+    parsed_price = _parse_price(price)
+    if parsed_price is None:
+        click.echo("Giá bán phải là số lớn hơn 0!")
+        return
+
+    parsed_quantity = _parse_quantity(quantity)
+    if parsed_quantity is None:
+        click.echo("Số lượng tồn phải là số nguyên không âm!")
+        return
+
+    # Lưu ý: Đổi tên AoDai, db và tên các cột nếu file app.py/model của nhóm đặt tên khác
+    existing = AoDai.query.filter_by(code=clean_code).first()
+    if existing:
+        click.echo(f"Mã áo dài '{clean_code}' đã tồn tại!")
+        return
+
+    new_aodai = AoDai(
+        code=clean_code,
+        name=clean_name,
+        material=clean_material,
+        color=clean_color,
+        size=clean_size,
+        price=parsed_price,
+        quantity=parsed_quantity,
+    )
+
+    try:
+        db.session.add(new_aodai)
+        db.session.commit()
+        click.echo(f"Thêm sản phẩm áo dài thành công: [{new_aodai.code}] {new_aodai.name} - {new_aodai.price} VNĐ")
+    except Exception as exc:
+        db.session.rollback()
+        click.echo(f"Lỗi khi lưu sản phẩm áo dài: {exc}")       
+
+# ĐĂNG KÝ CÁC CHỨC NĂNG QUẢN LÝ SẢN PHẨM
+from product_routes import register_product_routes
+
+register_product_routes(
+    app,
+    db,
+    Product,
+    permission_required,
+    get_request_data
+)
+
+
+# 23. CHẠY ỨNG DỤNG
+if __name__ == "__main__":
     app.run(
         host="127.0.0.1",
         port=5000,
         debug=True
     )
 
+    )
