@@ -5,3 +5,4 @@ Flask-Login
 Werkzeug
 pytest
 click
+pyodbc
