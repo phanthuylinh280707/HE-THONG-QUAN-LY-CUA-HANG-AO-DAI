@@ -3,8 +3,10 @@ import os
 from functools import wraps
 
 import click
-from flask import Flask, request, jsonify
+
+from flask import Flask, jsonify, request, render_template
 from flask_sqlalchemy import SQLAlchemy
+
 from flask_login import (
     LoginManager,
     UserMixin,
@@ -278,17 +280,9 @@ def count_active_admins():
 
 
 # 7. TRANG CHU KIEM TRA HE THONG
-
 @app.route("/", methods=["GET"])
 def home():
-
-    return jsonify({
-        "success": True,
-        "message": "Hệ thống quản lý cửa hàng áo dài đang hoạt động.",
-        "version": "1.0",
-        "module": "Quản lý tài khoản và phân quyền"
-    })
-
+    return render_template("index.html")
 
 # 8. DANG NHAP
 
