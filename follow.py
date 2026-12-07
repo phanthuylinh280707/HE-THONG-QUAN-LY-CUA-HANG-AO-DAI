@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Optional
 import pyodbc # type: ignore
 
-
 @dataclass
 class InventoryItem:
     ma_chi_tiet_sp: str
