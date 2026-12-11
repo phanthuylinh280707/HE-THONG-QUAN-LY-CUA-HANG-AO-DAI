@@ -1,0 +1,279 @@
+from datetime import datetime
+
+from flask_login import UserMixin
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
+
+db = SQLAlchemy()
+
+ROLES = ["admin", "manager", "employee"]
+ROLE_NAMES = {
+    "admin": "Quản trị viên",
+    "manager": "Quản lý",
+    "employee": "Nhân viên",
+}
+ROLE_PERMISSIONS = {
+    "admin": {
+        "manage_accounts",
+        "manage_products",
+        "manage_inventory",
+        "manage_customers",
+        "manage_orders",
+        "view_reports",
+    },
+    "manager": {
+        "manage_products",
+        "manage_inventory",
+        "manage_customers",
+        "manage_orders",
+        "view_reports",
+    },
+    "employee": {
+        "manage_customers",
+        "manage_orders",
+    },
+}
+
+ORDER_STATUSES = [
+    "Chờ xác nhận",
+    "Đã xác nhận",
+    "Đang chuẩn bị hàng",
+    "Đang giao hàng",
+    "Hoàn thành",
+    "Đã hủy",
+]
+
+PAYMENT_METHODS = [
+    "Thanh toán khi nhận hàng (COD)",
+    "Chuyển khoản ngân hàng",
+    "Thanh toán tại cửa hàng",
+]
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    full_name = db.Column(db.String(100), nullable=False)
+    role = db.Column(db.String(20), nullable=False, default="employee")
+    is_active_account = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    @property
+    def is_active(self):
+        return self.is_active_account
+
+    def set_password(self, raw_password: str):
+        self.password_hash = generate_password_hash(raw_password)
+
+    def check_password(self, raw_password: str) -> bool:
+        return check_password_hash(self.password_hash, raw_password)
+
+    def has_permission(self, perm: str) -> bool:
+        return perm in ROLE_PERMISSIONS.get(self.role, set())
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "username": self.username,
+            "full_name": self.full_name,
+            "role": self.role,
+            "role_name": ROLE_NAMES.get(self.role, self.role),
+            "permissions": sorted(ROLE_PERMISSIONS.get(self.role, set())),
+            "is_active": self.is_active_account,
+        }
+
+
+class AoDaiProduct(db.Model):
+    __tablename__ = "san_pham_ao_dai"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_sp = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    ten_sp = db.Column(db.String(150), nullable=False)
+    loai_sp = db.Column(db.String(80), nullable=False, default="Áo dài truyền thống")
+    chat_lieu = db.Column(db.String(80), nullable=False, default="Lụa tơ tằm")
+    kich_co = db.Column(db.String(20), nullable=False, default="M")
+    mau_sac = db.Column(db.String(50), nullable=False, default="Đỏ đô")
+    mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
+    gia_ban = db.Column(db.Float, nullable=False)
+    so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
+    nguong_toi_thieu = db.Column(db.Integer, nullable=False, default=5)
+    trang_thai = db.Column(db.String(30), nullable=False, default="Đang kinh doanh")
+    mo_ta = db.Column(db.Text, nullable=True)
+
+    @property
+    def can_canh_bao(self) -> bool:
+        return self.trang_thai == "Đang kinh doanh" and self.so_luong_ton <= self.nguong_toi_thieu
+
+    @property
+    def trang_thai_ton(self) -> str:
+        if self.so_luong_ton <= 0:
+            return "Hết hàng"
+        if self.so_luong_ton <= self.nguong_toi_thieu:
+            return "Sắp hết hàng"
+        return "Còn hàng"
+
+    def to_dict(self):
+        thieu_hut = max(0, self.nguong_toi_thieu - self.so_luong_ton)
+        goi_y_nhap = (self.nguong_toi_thieu * 2 - self.so_luong_ton) if self.can_canh_bao else 0
+        return {
+            "id": self.id,
+            "ma_sp": self.ma_sp,
+            "ten_sp": self.ten_sp,
+            "loai_sp": self.loai_sp,
+            "chat_lieu": self.chat_lieu,
+            "kich_co": self.kich_co,
+            "mau_sac": self.mau_sac,
+            "mau_hex": self.mau_hex or "#8b1e24",
+            "gia_ban": self.gia_ban,
+            "so_luong_ton": self.so_luong_ton,
+            "nguong_toi_thieu": self.nguong_toi_thieu,
+            "thieu_hut": thieu_hut,
+            "goi_y_nhap": max(0, goi_y_nhap),
+            "trang_thai": self.trang_thai,
+            "trang_thai_ton": self.trang_thai_ton,
+            "can_canh_bao": self.can_canh_bao,
+            "mo_ta": self.mo_ta or "",
+        }
+
+
+class Customer(db.Model):
+    __tablename__ = "khach_hang"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_kh = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    ho_ten = db.Column(db.String(120), nullable=False)
+    so_dien_thoai = db.Column(db.String(20), nullable=True, index=True)
+    email = db.Column(db.String(120), nullable=True)
+    dia_chi = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def to_dict(self):
+        valid_orders = [o for o in self.don_hangs if o.trang_thai != "Đã hủy"]
+        return {
+            "id": self.id,
+            "ma_kh": self.ma_kh,
+            "ho_ten": self.ho_ten,
+            "so_dien_thoai": self.so_dien_thoai or "",
+            "email": self.email or "",
+            "dia_chi": self.dia_chi or "",
+            "so_don_hang": len(self.don_hangs),
+            "tong_chi_tieu": sum(o.thanh_toan for o in valid_orders),
+        }
+
+
+class Order(db.Model):
+    __tablename__ = "don_hang"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_don_hang = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    khach_hang_id = db.Column(db.Integer, db.ForeignKey("khach_hang.id"), nullable=False)
+    tong_tien = db.Column(db.Float, nullable=False, default=0.0)
+    giam_gia = db.Column(db.Float, nullable=False, default=0.0)
+    ma_giam_gia = db.Column(db.String(30), nullable=True)
+    thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
+    phuong_thuc_tt = db.Column(
+        db.String(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
+    )
+    kenh_ban = db.Column(db.String(30), nullable=False, default="Online")
+    dia_chi_giao = db.Column(db.String(255), nullable=False)
+    so_dien_thoai_nhan = db.Column(db.String(20), nullable=False, index=True)
+    trang_thai = db.Column(db.String(40), nullable=False, default="Chờ xác nhận")
+    ghi_chu = db.Column(db.Text, nullable=True)
+    ngay_dat = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    khach_hang = db.relationship("Customer", backref="don_hangs")
+    items = db.relationship(
+        "OrderItem",
+        backref="don_hang",
+        cascade="all, delete-orphan",
+        lazy="select",
+    )
+
+    def to_dict(self):
+        item_list = [item.to_dict() for item in self.items]
+        total_qty = sum(item.so_luong for item in self.items)
+        summary = ", ".join(f"{item.ten_sp} (x{item.so_luong})" for item in self.items)
+        return {
+            "id": self.id,
+            "ma_don_hang": self.ma_don_hang,
+            "khach_hang_id": self.khach_hang_id,
+            "ten_khach_hang": self.khach_hang.ho_ten if self.khach_hang else "",
+            "items": item_list,
+            "tom_tat_sp": summary,
+            "tong_so_luong": total_qty,
+            "tong_tien": self.tong_tien,
+            "giam_gia": self.giam_gia,
+            "ma_giam_gia": self.ma_giam_gia or "",
+            "thanh_toan": self.thanh_toan,
+            "phuong_thuc_tt": self.phuong_thuc_tt,
+            "kenh_ban": self.kenh_ban,
+            "dia_chi_giao": self.dia_chi_giao,
+            "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
+            "trang_thai": self.trang_thai,
+            "ghi_chu": self.ghi_chu or "",
+            "ngay_dat": self.ngay_dat.strftime("%Y-%m-%d %H:%M"),
+        }
+
+
+class OrderItem(db.Model):
+    __tablename__ = "chi_tiet_don_hang"
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("don_hang.id"), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
+    ma_sp = db.Column(db.String(30), nullable=False)
+    ten_sp = db.Column(db.String(150), nullable=False)
+    kich_co = db.Column(db.String(20), nullable=False, default="M")
+    mau_sac = db.Column(db.String(50), nullable=False, default="")
+    so_luong = db.Column(db.Integer, nullable=False, default=1)
+    don_gia = db.Column(db.Float, nullable=False)
+    thanh_tien = db.Column(db.Float, nullable=False)
+
+    san_pham = db.relationship("AoDaiProduct", backref="order_items")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "product_id": self.product_id,
+            "ma_sp": self.ma_sp,
+            "ten_sp": self.ten_sp,
+            "kich_co": self.kich_co,
+            "mau_sac": self.mau_sac,
+            "so_luong": self.so_luong,
+            "don_gia": self.don_gia,
+            "thanh_tien": self.thanh_tien,
+        }
+
+
+class StockReceipt(db.Model):
+    __tablename__ = "phieu_nhap"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_phieu = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    nha_cung_cap = db.Column(db.String(150), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
+    so_luong_nhap = db.Column(db.Integer, nullable=False)
+    don_gia_nhap = db.Column(db.Float, nullable=False)
+    tong_tien = db.Column(db.Float, nullable=False)
+    ghi_chu = db.Column(db.Text, nullable=True)
+    ngay_nhap = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    san_pham = db.relationship("AoDaiProduct", backref="phieu_nhaps")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ma_phieu": self.ma_phieu,
+            "nha_cung_cap": self.nha_cung_cap,
+            "product_id": self.product_id,
+            "ma_sp": self.san_pham.ma_sp if self.san_pham else "",
+            "ten_sp": self.san_pham.ten_sp if self.san_pham else "",
+            "so_luong_nhap": self.so_luong_nhap,
+            "don_gia_nhap": self.don_gia_nhap,
+            "tong_tien": self.tong_tien,
+            "ghi_chu": self.ghi_chu or "",
+            "ngay_nhap": self.ngay_nhap.strftime("%Y-%m-%d %H:%M"),
+        }
