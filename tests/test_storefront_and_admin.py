@@ -1,4 +1,8 @@
+import os
+
 import pytest
+
+os.environ["DATABASE_URL"] = "sqlite://"
 
 import app as aodai_app
 from models import AoDaiProduct, db

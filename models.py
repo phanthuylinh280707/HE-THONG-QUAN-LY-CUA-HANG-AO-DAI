@@ -56,7 +56,7 @@ class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(50), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
-    full_name = db.Column(db.String(100), nullable=False)
+    full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
@@ -91,17 +91,17 @@ class AoDaiProduct(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     ma_sp = db.Column(db.String(30), unique=True, nullable=False, index=True)
-    ten_sp = db.Column(db.String(150), nullable=False)
-    loai_sp = db.Column(db.String(80), nullable=False, default="Áo dài truyền thống")
-    chat_lieu = db.Column(db.String(80), nullable=False, default="Lụa tơ tằm")
-    kich_co = db.Column(db.String(20), nullable=False, default="M")
-    mau_sac = db.Column(db.String(50), nullable=False, default="Đỏ đô")
+    ten_sp = db.Column(db.Unicode(150), nullable=False)
+    loai_sp = db.Column(db.Unicode(80), nullable=False, default="Áo dài truyền thống")
+    chat_lieu = db.Column(db.Unicode(80), nullable=False, default="Lụa tơ tằm")
+    kich_co = db.Column(db.Unicode(20), nullable=False, default="M")
+    mau_sac = db.Column(db.Unicode(50), nullable=False, default="Đỏ đô")
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
     gia_ban = db.Column(db.Float, nullable=False)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
     nguong_toi_thieu = db.Column(db.Integer, nullable=False, default=5)
-    trang_thai = db.Column(db.String(30), nullable=False, default="Đang kinh doanh")
-    mo_ta = db.Column(db.Text, nullable=True)
+    trang_thai = db.Column(db.Unicode(30), nullable=False, default="Đang kinh doanh")
+    mo_ta = db.Column(db.UnicodeText, nullable=True)
 
     @property
     def can_canh_bao(self) -> bool:
@@ -144,10 +144,10 @@ class Customer(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     ma_kh = db.Column(db.String(30), unique=True, nullable=False, index=True)
-    ho_ten = db.Column(db.String(120), nullable=False)
+    ho_ten = db.Column(db.Unicode(120), nullable=False)
     so_dien_thoai = db.Column(db.String(20), nullable=True, index=True)
     email = db.Column(db.String(120), nullable=True)
-    dia_chi = db.Column(db.String(255), nullable=True)
+    dia_chi = db.Column(db.Unicode(255), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def to_dict(self):
@@ -175,13 +175,13 @@ class Order(db.Model):
     ma_giam_gia = db.Column(db.String(30), nullable=True)
     thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
     phuong_thuc_tt = db.Column(
-        db.String(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
+        db.Unicode(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
     )
-    kenh_ban = db.Column(db.String(30), nullable=False, default="Online")
-    dia_chi_giao = db.Column(db.String(255), nullable=False)
+    kenh_ban = db.Column(db.Unicode(30), nullable=False, default="Online")
+    dia_chi_giao = db.Column(db.Unicode(255), nullable=False)
     so_dien_thoai_nhan = db.Column(db.String(20), nullable=False, index=True)
-    trang_thai = db.Column(db.String(40), nullable=False, default="Chờ xác nhận")
-    ghi_chu = db.Column(db.Text, nullable=True)
+    trang_thai = db.Column(db.Unicode(40), nullable=False, default="Chờ xác nhận")
+    ghi_chu = db.Column(db.UnicodeText, nullable=True)
     ngay_dat = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     khach_hang = db.relationship("Customer", backref="don_hangs")
@@ -225,9 +225,9 @@ class OrderItem(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey("don_hang.id"), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
     ma_sp = db.Column(db.String(30), nullable=False)
-    ten_sp = db.Column(db.String(150), nullable=False)
-    kich_co = db.Column(db.String(20), nullable=False, default="M")
-    mau_sac = db.Column(db.String(50), nullable=False, default="")
+    ten_sp = db.Column(db.Unicode(150), nullable=False)
+    kich_co = db.Column(db.Unicode(20), nullable=False, default="M")
+    mau_sac = db.Column(db.Unicode(50), nullable=False, default="")
     so_luong = db.Column(db.Integer, nullable=False, default=1)
     don_gia = db.Column(db.Float, nullable=False)
     thanh_tien = db.Column(db.Float, nullable=False)
@@ -253,12 +253,12 @@ class StockReceipt(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     ma_phieu = db.Column(db.String(30), unique=True, nullable=False, index=True)
-    nha_cung_cap = db.Column(db.String(150), nullable=False)
+    nha_cung_cap = db.Column(db.Unicode(150), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
     so_luong_nhap = db.Column(db.Integer, nullable=False)
     don_gia_nhap = db.Column(db.Float, nullable=False)
     tong_tien = db.Column(db.Float, nullable=False)
-    ghi_chu = db.Column(db.Text, nullable=True)
+    ghi_chu = db.Column(db.UnicodeText, nullable=True)
     ngay_nhap = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     san_pham = db.relationship("AoDaiProduct", backref="phieu_nhaps")

@@ -1,6 +1,13 @@
 import os
 from datetime import datetime
 from functools import wraps
+from urllib.parse import quote_plus
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 from flask import Flask, jsonify, render_template, request
 from flask_login import (
@@ -25,12 +32,80 @@ from models import (
     db,
 )
 
+def _pick_odbc_driver() -> str:
+    env_driver = os.environ.get("SQL_DRIVER", "").strip()
+    if env_driver:
+        return env_driver
+    try:
+        import pyodbc
+        installed = pyodbc.drivers()
+        for preferred in (
+            "ODBC Driver 17 for SQL Server",
+            "ODBC Driver 18 for SQL Server",
+            "SQL Server",
+        ):
+            if preferred in installed:
+                return preferred
+    except Exception:
+        pass
+    return "ODBC Driver 17 for SQL Server"
+
+
+def build_odbc_connection_string(database: str | None = None) -> str:
+    driver = _pick_odbc_driver()
+    server = os.environ.get("SQL_SERVER", r".\SQLEXPRESS").strip()
+    db_name = (database or os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai")).strip()
+    user = os.environ.get("SQL_USER", "").strip()
+    password = os.environ.get("SQL_PASSWORD", "").strip()
+
+    parts = [
+        f"DRIVER={{{driver}}}",
+        f"SERVER={server}",
+        f"DATABASE={db_name}",
+        "TrustServerCertificate=yes",
+    ]
+    if user:
+        parts.append(f"UID={user}")
+        parts.append(f"PWD={password}")
+    else:
+        parts.append("Trusted_Connection=yes")
+    return ";".join(parts) + ";"
+
+
+def build_database_uri() -> str:
+    # Ưu tiên biến DATABASE_URL nếu được cấu hình (ví dụ khi deploy trên Render Linux hoặc cloud DB)
+    direct_url = os.environ.get("DATABASE_URL", "").strip()
+    if direct_url:
+        return direct_url
+    odbc_str = build_odbc_connection_string()
+    return f"mssql+pyodbc:///?odbc_connect={quote_plus(odbc_str)}"
+
+
+def ensure_sqlserver_database():
+    """Tự động tạo database trên SQL Server nếu chưa tồn tại."""
+    if os.environ.get("DATABASE_URL", "").strip():
+        return
+    try:
+        import pyodbc
+        db_name = os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai").strip()
+        master_conn_str = build_odbc_connection_string(database="master")
+        conn = pyodbc.connect(master_conn_str, autocommit=True, timeout=5)
+        cursor = conn.cursor()
+        cursor.execute(
+            "IF DB_ID(?) IS NULL EXEC('CREATE DATABASE [' + ? + ']')",
+            (db_name, db_name),
+        )
+        cursor.close()
+        conn.close()
+    except Exception as exc:
+        print(f"[SQL Server] Không thể tự kiểm tra/tạo database: {exc}")
+
+
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "aodai-secret-key-2026")
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
-    "DATABASE_URL", "sqlite:///quan_ly_cua_hang_ao_dai_v2.db"
-)
+app.config["SQLALCHEMY_DATABASE_URI"] = build_database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
@@ -1056,11 +1131,23 @@ def seed_data():
     db.session.commit()
 
 
-with app.app_context():
-    seed_data()
+def init_database():
+    if app.config.get("_DB_INITIALIZED") or app.config.get("TESTING"):
+        return
+    ensure_sqlserver_database()
+    with app.app_context():
+        seed_data()
+    app.config["_DB_INITIALIZED"] = True
+
+
+@app.before_request
+def _ensure_db_ready():
+    if not app.config.get("_DB_INITIALIZED") and not app.config.get("TESTING"):
+        init_database()
 
 
 if __name__ == "__main__":
+    init_database()
     port = int(os.environ.get("PORT", 5000))
     app.run(
         host="0.0.0.0",
