@@ -1,4 +1,5 @@
 const CART_STORAGE_KEY = "aodai_store_cart_v2";
+const WISHLIST_STORAGE_KEY = "aodai_store_wishlist_v1";
 const ORDER_STATUSES = [
   "Chờ xác nhận",
   "Đã xác nhận",
@@ -12,6 +13,9 @@ let storeProducts = [];
 let adminProducts = [];
 let currentUser = null;
 let cart = [];
+let wishlist = [];
+let showWishlistOnly = false;
+let activeDetailProductId = null;
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
@@ -79,6 +83,59 @@ function switchView(view) {
   if (view === "admin") checkAdminSession();
 }
 
+// ==================== WISHLIST (YÊU THÍCH) ====================
+function loadWishlist() {
+  try {
+    wishlist = JSON.parse(localStorage.getItem(WISHLIST_STORAGE_KEY) || "[]");
+    if (!Array.isArray(wishlist)) wishlist = [];
+  } catch {
+    wishlist = [];
+  }
+  updateWishlistUI();
+}
+
+function saveWishlist() {
+  localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
+  updateWishlistUI();
+}
+
+function isWishlisted(productId) {
+  return wishlist.includes(productId);
+}
+
+function updateWishlistUI() {
+  const countEl = document.getElementById("wishlistCount");
+  const btn = document.getElementById("btnFilterWishlist");
+  if (countEl) countEl.textContent = wishlist.length;
+  if (btn) {
+    btn.classList.toggle("active", showWishlistOnly);
+    btn.innerHTML = `${showWishlistOnly ? "❤️" : "🤍"} Yêu thích (<span id="wishlistCount">${wishlist.length}</span>)`;
+  }
+}
+
+function toggleWishlist(productId, event) {
+  if (event) event.stopPropagation();
+  const idx = wishlist.indexOf(productId);
+  if (idx === -1) {
+    wishlist.push(productId);
+    showToast("Đã thêm mẫu áo dài vào danh sách yêu thích ❤️");
+  } else {
+    wishlist.splice(idx, 1);
+    showToast("Đã bỏ khỏi danh sách yêu thích.");
+  }
+  saveWishlist();
+  renderStoreGrid();
+  if (activeDetailProductId === productId) {
+    openProductDetail(productId);
+  }
+}
+
+function toggleWishlistFilter() {
+  showWishlistOnly = !showWishlistOnly;
+  updateWishlistUI();
+  renderStoreGrid();
+}
+
 // ==================== STOREFRONT ====================
 async function loadStoreProducts() {
   const params = new URLSearchParams({
@@ -86,6 +143,7 @@ async function loadStoreProducts() {
     loai_sp: document.getElementById("storeCategory").value,
     kich_co: document.getElementById("storeSize").value,
     stock: document.getElementById("storeStock").value,
+    price_range: document.getElementById("storePriceRange").value,
     sort: document.getElementById("storeSort").value,
   });
 
@@ -120,33 +178,54 @@ async function loadStoreProducts() {
 
 function renderStoreGrid() {
   const grid = document.getElementById("storeGrid");
-  if (!storeProducts.length) {
-    grid.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1;">Không tìm thấy mẫu áo dài phù hợp.</div>`;
+  const displayList = showWishlistOnly
+    ? storeProducts.filter((p) => isWishlisted(p.id))
+    : storeProducts;
+
+  if (!displayList.length) {
+    const emptyMsg = showWishlistOnly
+      ? "Bạn chưa lưu mẫu áo dài yêu thích nào (hoặc không khớp bộ lọc hiện tại)."
+      : "Không tìm thấy mẫu áo dài phù hợp.";
+    grid.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1;">${emptyMsg}</div>`;
     return;
   }
 
-  grid.innerHTML = storeProducts
+  grid.innerHTML = displayList
     .map((p) => {
       const outOfStock = p.so_luong_ton <= 0;
+      const liked = isWishlisted(p.id);
       const stockBadge = outOfStock
         ? `<span class="badge badge-err">Hết hàng</span>`
         : p.can_canh_bao
         ? `<span class="badge badge-warn">Sắp hết (${p.so_luong_ton})</span>`
         : `<span class="badge badge-ok">Còn hàng (${p.so_luong_ton})</span>`;
       const hex = escapeHtml(p.mau_hex || "#8b1e24");
+      const imgHtml = p.image_url
+        ? `<img class="product-visual-img" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
+        : "";
 
       return `
         <article class="product-card">
-          <div class="product-visual" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+          <div class="product-visual" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);" onclick="openProductDetail(${p.id})">
+            ${imgHtml}
+            <div class="product-visual-overlay"></div>
             <div class="product-visual-top">
               <span class="product-code">${escapeHtml(p.ma_sp)}</span>
-              ${stockBadge}
+              <div class="product-visual-right">
+                ${stockBadge}
+                <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" onclick="toggleWishlist(${p.id}, event)">
+                  ${liked ? "❤️" : "🤍"}
+                </button>
+              </div>
             </div>
-            <div class="product-motif">Áo Dài • ${escapeHtml(p.mau_sac)}</div>
+            <div class="product-motif">
+              <span>${escapeHtml(p.mau_sac)}</span>
+              <span class="view-detail-hint">Xem chi tiết</span>
+            </div>
           </div>
           <div class="product-body">
             <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
-            <h3 class="product-title">${escapeHtml(p.ten_sp)}</h3>
+            <h3 class="product-title" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
             <div class="product-meta">
               <span class="meta-tag">🧵 ${escapeHtml(p.chat_lieu)}</span>
               <span class="meta-tag">📏 Size ${escapeHtml(p.kich_co)}</span>
@@ -170,6 +249,78 @@ function renderStoreGrid() {
       `;
     })
     .join("");
+}
+
+function openProductDetail(productId) {
+  const p = storeProducts.find((item) => item.id === productId);
+  if (!p) return;
+  activeDetailProductId = productId;
+
+  const outOfStock = p.so_luong_ton <= 0;
+  const liked = isWishlisted(p.id);
+  const hex = escapeHtml(p.mau_hex || "#8b1e24");
+  const imgHtml = p.image_url
+    ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
+    : "";
+
+  document.getElementById("productDetailContent").innerHTML = `
+    <div class="detail-layout">
+      <div class="detail-media" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+        ${imgHtml}
+        <div class="product-visual-overlay"></div>
+        <div class="detail-media-caption">
+          <div style="font-size:12px;font-family:'Be Vietnam Pro',sans-serif;opacity:0.85;">${escapeHtml(p.ma_sp)} • ${escapeHtml(p.loai_sp)}</div>
+          <div>${escapeHtml(p.mau_sac)}</div>
+        </div>
+      </div>
+      <div class="detail-info">
+        <div>
+          <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
+          <h3 style="font-family:'Playfair Display',serif;font-size:23px;color:var(--text);">${escapeHtml(p.ten_sp)}</h3>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:24px;font-weight:700;color:var(--crimson);">${fmtMoney(p.gia_ban)}</span>
+          <span class="badge ${outOfStock ? "badge-err" : p.can_canh_bao ? "badge-warn" : "badge-ok"}">
+            ${escapeHtml(p.trang_thai_ton)} (Còn ${p.so_luong_ton})
+          </span>
+        </div>
+        <div class="detail-specs">
+          <div><strong>Mã SP:</strong> ${escapeHtml(p.ma_sp)}</div>
+          <div><strong>Kích cỡ:</strong> Size ${escapeHtml(p.kich_co)}</div>
+          <div><strong>Chất liệu:</strong> ${escapeHtml(p.chat_lieu)}</div>
+          <div><strong>Màu sắc:</strong> ${escapeHtml(p.mau_sac)}</div>
+        </div>
+        <p style="font-size:13px;color:var(--muted);line-height:1.6;">
+          ${escapeHtml(p.mo_ta || "Thiết kế áo dài thủ công tinh xảo, tôn dáng thanh lịch cho mọi dịp lễ, cưới hỏi và sự kiện.")}
+        </p>
+        <div class="size-guide">
+          <strong>📏 Gợi ý chọn size áo dài chuẩn</strong>
+          • Size S: 42–48kg (Ngực 80–84, Eo 62–66)<br/>
+          • Size M: 49–54kg (Ngực 85–89, Eo 67–71)<br/>
+          • Size L: 55–61kg (Ngực 90–94, Eo 72–76)<br/>
+          • Size XL: 62–68kg (Ngực 95–100, Eo 77–82)
+        </div>
+        <div class="detail-actions">
+          <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
+            ${liked ? "❤️ Đã thích" : "🤍 Yêu thích"}
+          </button>
+          <button type="button" class="btn btn-outline" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
+            + Thêm vào giỏ
+          </button>
+          <button type="button" class="btn btn-primary" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="closeProductDetail(); addToCart(${p.id}, true)">
+            Mua ngay
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("productDetailModal").classList.add("open");
+}
+
+function closeProductDetail() {
+  activeDetailProductId = null;
+  document.getElementById("productDetailModal").classList.remove("open");
 }
 
 function pickVoucher(code) {
@@ -652,6 +803,7 @@ function openProductModal(prodId = null) {
     document.getElementById("pmStock").value = p.so_luong_ton;
     document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
     document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
+    document.getElementById("pmImageUrl").value = p.image_url || "";
     document.getElementById("pmStatus").value = p.trang_thai;
     document.getElementById("pmDesc").value = p.mo_ta || "";
   } else {
@@ -679,6 +831,7 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
     so_luong_ton: Number(document.getElementById("pmStock").value),
     nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
     mau_hex: document.getElementById("pmHex").value,
+    image_url: document.getElementById("pmImageUrl").value.trim(),
     trang_thai: document.getElementById("pmStatus").value,
     mo_ta: document.getElementById("pmDesc").value.trim(),
   };
@@ -938,4 +1091,5 @@ async function toggleUserActive(userId, active) {
 
 // ==================== INIT ====================
 loadCart();
+loadWishlist();
 loadStoreProducts();

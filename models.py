@@ -97,6 +97,7 @@ class AoDaiProduct(db.Model):
     kich_co = db.Column(db.Unicode(20), nullable=False, default="M")
     mau_sac = db.Column(db.Unicode(50), nullable=False, default="Đỏ đô")
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
+    image_url = db.Column(db.String(500), nullable=True)
     gia_ban = db.Column(db.Float, nullable=False)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
     nguong_toi_thieu = db.Column(db.Integer, nullable=False, default=5)
@@ -127,6 +128,7 @@ class AoDaiProduct(db.Model):
             "kich_co": self.kich_co,
             "mau_sac": self.mau_sac,
             "mau_hex": self.mau_hex or "#8b1e24",
+            "image_url": self.image_url or "",
             "gia_ban": self.gia_ban,
             "so_luong_ton": self.so_luong_ton,
             "nguong_toi_thieu": self.nguong_toi_thieu,

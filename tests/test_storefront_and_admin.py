@@ -123,3 +123,28 @@ def test_role_permissions(client):
     # Staff không có quyền xem tài khoản hay tạo sản phẩm
     assert client.get("/api/admin/users").status_code == 403
     assert client.post("/api/products", json={"ma_sp": "AD999", "ten_sp": "Test", "gia_ban": 500000}).status_code == 403
+
+
+def test_price_range_filter_and_image_url(client):
+    under = client.get("/api/store/products?price_range=under_1m").get_json()["products"]
+    mid = client.get("/api/store/products?price_range=1m_2m").get_json()["products"]
+    over = client.get("/api/store/products?price_range=over_2m").get_json()["products"]
+
+    assert len(under) >= 1 and all(p["gia_ban"] < 1000000 for p in under)
+    assert len(mid) >= 1 and all(1000000 <= p["gia_ban"] <= 2000000 for p in mid)
+    assert len(over) >= 1 and all(p["gia_ban"] > 2000000 for p in over)
+
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+    created = client.post(
+        "/api/products",
+        json={
+            "ma_sp": "AD099",
+            "ten_sp": "Áo Dài Ảnh Test",
+            "gia_ban": 1500000,
+            "so_luong_ton": 5,
+            "image_url": "https://example.com/aodai.jpg",
+        },
+    )
+    assert created.status_code == 201
+    assert created.get_json()["product"]["image_url"] == "https://example.com/aodai.jpg"

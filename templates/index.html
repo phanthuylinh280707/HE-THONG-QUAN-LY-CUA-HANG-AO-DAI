@@ -55,11 +55,20 @@
           <option value="">Tất cả trạng thái</option>
           <option value="in_stock">Chỉ xem còn hàng</option>
         </select>
+        <select id="storePriceRange" onchange="loadStoreProducts()">
+          <option value="">Tất cả mức giá</option>
+          <option value="under_1m">Dưới 1.000.000 đ</option>
+          <option value="1m_2m">1.000.000 đ – 2.000.000 đ</option>
+          <option value="over_2m">Trên 2.000.000 đ</option>
+        </select>
         <select id="storeSort" onchange="loadStoreProducts()">
           <option value="default">Sắp xếp mặc định</option>
           <option value="price_asc">Giá: Thấp → Cao</option>
           <option value="price_desc">Giá: Cao → Thấp</option>
         </select>
+        <button id="btnFilterWishlist" type="button" class="btn btn-outline wishlist-filter-btn" onclick="toggleWishlistFilter()">
+          🤍 Yêu thích (<span id="wishlistCount">0</span>)
+        </button>
       </div>
 
       <div id="storeGrid" class="product-grid"></div>
@@ -532,6 +541,10 @@
           </div>
         </div>
         <div class="field">
+          <label>Link ảnh sản phẩm (URL — để trống sẽ dùng nền màu)</label>
+          <input id="pmImageUrl" type="url" placeholder="https://example.com/ao-dai.jpg" />
+        </div>
+        <div class="field">
           <label>Mô tả chi tiết</label>
           <textarea id="pmDesc" rows="2" placeholder="Mô tả phom dáng, chất liệu, họa tiết..."></textarea>
         </div>
@@ -542,6 +555,45 @@
       </form>
     </div>
   </div>
+
+  <!-- ==================== PRODUCT DETAIL MODAL ==================== -->
+  <div id="productDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeProductDetail()">
+    <div class="modal detail-modal">
+      <button class="detail-close-btn" onclick="closeProductDetail()" aria-label="Đóng">×</button>
+      <div id="productDetailContent"></div>
+    </div>
+  </div>
+
+  <!-- ==================== STORE FOOTER ==================== -->
+  <footer class="store-footer">
+    <div class="footer-inner">
+      <div class="footer-col">
+        <div class="footer-brand">🌸 Tiệm Áo Dài Di Sản</div>
+        <p class="footer-desc">
+          Gìn giữ nét đẹp truyền thống Việt Nam qua từng tà áo dài lụa tơ tằm, gấm hoàng gia và áo dài cách tân thủ công tinh tế.
+        </p>
+      </div>
+      <div class="footer-col">
+        <h4>Thông tin liên hệ</h4>
+        <ul class="footer-list">
+          <li>📍 128 Lê Lợi, Phường Phú Hội, TP. Huế</li>
+          <li>📞 Hotline: <strong>0905 888 999</strong></li>
+          <li>✉️ Email: cskh@aodaidisan.vn</li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Giờ mở cửa & Dịch vụ</h4>
+        <ul class="footer-list">
+          <li>🕒 Thứ 2 – Chủ Nhật: 08:30 – 21:00</li>
+          <li>🪡 Nhận may đo riêng & chỉnh sửa miễn phí</li>
+          <li>🚚 Giao hàng toàn quốc, kiểm tra trước khi thanh toán</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      © 2026 Tiệm Áo Dài Di Sản — Hệ Thống Quản Lý & Bán Hàng Áo Dài Trực Tuyến.
+    </div>
+  </footer>
 
   <div id="toast" class="toast"></div>
 

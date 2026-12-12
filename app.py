@@ -254,6 +254,7 @@ def api_store_products():
     loai_sp = (request.args.get("loai_sp") or "").strip()
     kich_co = (request.args.get("kich_co") or "").strip().upper()
     stock_filter = (request.args.get("stock") or "").strip()
+    price_range = (request.args.get("price_range") or "").strip()
     sort_by = (request.args.get("sort") or "default").strip()
 
     query = AoDaiProduct.query.filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
@@ -275,6 +276,14 @@ def api_store_products():
         query = query.filter(AoDaiProduct.kich_co == kich_co)
     if stock_filter == "in_stock":
         query = query.filter(AoDaiProduct.so_luong_ton > 0)
+    if price_range == "under_1m":
+        query = query.filter(AoDaiProduct.gia_ban < 1000000)
+    elif price_range == "1m_2m":
+        query = query.filter(
+            AoDaiProduct.gia_ban >= 1000000, AoDaiProduct.gia_ban <= 2000000
+        )
+    elif price_range == "over_2m":
+        query = query.filter(AoDaiProduct.gia_ban > 2000000)
 
     if sort_by == "price_asc":
         query = query.order_by(AoDaiProduct.gia_ban.asc())
@@ -614,6 +623,7 @@ def api_create_product():
         kich_co=(data.get("kich_co") or "M").strip().upper(),
         mau_sac=(data.get("mau_sac") or "Đỏ son").strip(),
         mau_hex=(data.get("mau_hex") or "#8b1e24").strip(),
+        image_url=(data.get("image_url") or "").strip() or None,
         gia_ban=gia_ban,
         so_luong_ton=so_luong_ton,
         nguong_toi_thieu=nguong_toi_thieu,
@@ -645,6 +655,8 @@ def api_update_product(prod_id):
         prod.mau_sac = str(data["mau_sac"] or "").strip()
     if "mau_hex" in data and str(data["mau_hex"]).strip():
         prod.mau_hex = str(data["mau_hex"]).strip()
+    if "image_url" in data:
+        prod.image_url = str(data["image_url"] or "").strip() or None
     if "gia_ban" in data:
         val = parse_float(data["gia_ban"])
         if val is None or val <= 0:
