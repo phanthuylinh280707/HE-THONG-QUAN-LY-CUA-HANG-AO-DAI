@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tiệm Áo Dài Di Sản — Mua Sắm & Quản Lý Cửa Hàng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <!-- TOP NAVIGATION -->
+  <header class="navbar">
+    <div class="brand" onclick="switchView('store')">
+      <div class="brand-icon">🌸</div>
+      <div>
+        <h1>Tiệm Áo Dài Di Sản</h1>
+        <p>Tinh Hoa Áo Dài Việt • Mua Sắm Online & Quản Lý Cửa Hàng</p>
+      </div>
+    </div>
+    <nav class="nav-links">
+      <button id="navStore" class="nav-btn active" onclick="switchView('store')">🛍️ Cửa hàng</button>
+      <button id="navTrack" class="nav-btn" onclick="switchView('track')">🔍 Tra cứu đơn</button>
+      <button id="navAdmin" class="nav-btn" onclick="switchView('admin')">⚙️ Quản trị</button>
+      <button class="cart-trigger" onclick="openCart()">
+        🛒 Giỏ hàng <span id="cartBadge" class="cart-badge">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ==================== 1. STOREFRONT VIEW ==================== -->
+    <section id="view-store" class="section-view active">
+      <div class="hero">
+        <div>
+          <h2>Bộ Sưu Tập Áo Dài Thủ Công 2026</h2>
+          <p>
+            Chọn mẫu áo dài ưng ý, thêm vào giỏ hàng và đặt mua trực tuyến nhanh chóng.
+            Hỗ trợ giao hàng toàn quốc, kiểm tra hàng trước khi thanh toán.
+          </p>
+          <div id="voucherStrip" class="voucher-strip"></div>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <input id="storeSearch" type="text" placeholder="Tìm theo tên áo dài, chất liệu, màu sắc..." oninput="loadStoreProducts()" />
+        <select id="storeCategory" onchange="loadStoreProducts()">
+          <option value="Tất cả">Tất cả loại áo dài</option>
+        </select>
+        <select id="storeSize" onchange="loadStoreProducts()">
+          <option value="Tất cả">Tất cả kích cỡ</option>
+        </select>
+        <select id="storeStock" onchange="loadStoreProducts()">
+          <option value="">Tất cả trạng thái</option>
+          <option value="in_stock">Chỉ xem còn hàng</option>
+        </select>
+        <select id="storePriceRange" onchange="loadStoreProducts()">
+          <option value="">Tất cả mức giá</option>
+          <option value="under_1m">Dưới 1.000.000 đ</option>
+          <option value="1m_2m">1.000.000 đ – 2.000.000 đ</option>
+          <option value="over_2m">Trên 2.000.000 đ</option>
+        </select>
+        <select id="storeSort" onchange="loadStoreProducts()">
+          <option value="default">Sắp xếp mặc định</option>
+          <option value="price_asc">Giá: Thấp → Cao</option>
+          <option value="price_desc">Giá: Cao → Thấp</option>
+        </select>
+        <button id="btnFilterWishlist" type="button" class="btn btn-outline wishlist-filter-btn" onclick="toggleWishlistFilter()">
+          🤍 Yêu thích (<span id="wishlistCount">0</span>)
+        </button>
+      </div>
+
+      <div id="storeGrid" class="product-grid"></div>
+    </section>
+
+    <!-- ==================== 2. ORDER LOOKUP VIEW ==================== -->
+    <section id="view-track" class="section-view">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>🔍 Tra cứu đơn hàng của bạn</h3>
+        </div>
+        <form id="trackForm" class="filter-bar" style="box-shadow:none;margin-bottom:16px;">
+          <input id="trackInput" type="text" required placeholder="Nhập mã đơn hàng (VD: DH261211001) hoặc Số điện thoại đặt hàng..." />
+          <button type="submit" class="btn btn-primary">Tra cứu ngay</button>
+        </form>
+        <div id="trackResults">
+          <div class="empty-state">Nhập mã đơn hàng hoặc số điện thoại để xem tiến độ xử lý & chi tiết sản phẩm.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. ADMIN PORTAL VIEW ==================== -->
+    <section id="view-admin" class="section-view">
+      <!-- Login box -->
+      <div id="adminLoginBox" class="login-card">
+        <h2>Đăng nhập Quản trị</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:18px;">
+          Dành cho Quản trị viên, Quản lý và Nhân viên cửa hàng.
+        </p>
+        <form id="adminLoginForm">
+          <div class="field">
+            <label for="loginUsername">Tên đăng nhập</label>
+            <input id="loginUsername" type="text" required placeholder="admin / manager / staff" />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Mật khẩu</label>
+            <input id="loginPassword" type="password" required placeholder="Nhập mật khẩu" />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Đăng nhập</button>
+        </form>
+        <div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--border);">
+          <div style="font-size:12px;color:var(--muted);">Đăng nhập nhanh tài khoản mẫu:</div>
+          <div class="quick-grid">
+            <button type="button" class="quick-btn" onclick="quickAdminLogin('admin','Admin@123')">Admin</button>
+            <button type="button" class="quick-btn" onclick="quickAdminLogin('manager','Manager@123')">Quản lý</button>
+            <button type="button" class="quick-btn" onclick="quickAdminLogin('staff','Staff@123')">Nhân viên</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Authenticated admin dashboard -->
+      <div id="adminAppBox" style="display:none;">
+        <div class="panel" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div>
+            <strong id="adminUserName" style="color:var(--crimson);"></strong>
+            <span id="adminUserRole" class="badge badge-info" style="margin-left:8px;"></span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-outline btn-sm" onclick="refreshAdminData()">↻ Làm mới dữ liệu</button>
+            <button class="btn btn-danger btn-sm" onclick="adminLogout()">Đăng xuất</button>
+          </div>
+        </div>
+
+        <div class="admin-tabs">
+          <button class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan</button>
+          <button class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
+          <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
+          <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
+          <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
+          <button id="tabUsersBtn" class="tab-btn" data-tab="users" onclick="switchAdminTab('users')" style="display:none;">🔐 Tài khoản</button>
+        </div>
+
+        <!-- TAB: DASHBOARD -->
+        <div id="admin-tab-dashboard" class="admin-tab-panel">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Doanh thu (không gồm hủy)</div>
+              <div id="kpiRevenue" class="kpi-value">0 đ</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Tổng đơn hàng (Online)</div>
+              <div id="kpiOrders" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Đơn chờ xác nhận</div>
+              <div id="kpiPending" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Tổng mẫu / Tổng tồn</div>
+              <div id="kpiStock" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Cảnh báo tồn thấp</div>
+              <div id="kpiLowStock" class="kpi-value">0</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>⚠️ Cảnh báo sản phẩm sắp hết / hết hàng</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã SP</th>
+                    <th>Tên sản phẩm</th>
+                    <th>Tồn kho</th>
+                    <th>Ngưỡng tối thiểu</th>
+                    <th>Gợi ý nhập</th>
+                    <th>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody id="alertsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: PRODUCTS -->
+        <div id="admin-tab-products" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>👗 Quản lý sản phẩm Áo Dài</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="adminProdSearch" type="text" placeholder="Tìm mã, tên, màu..." oninput="loadAdminProducts()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;" />
+                <button id="btnOpenAddProduct" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Thêm sản phẩm</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã SP</th>
+                    <th>Tên áo dài</th>
+                    <th>Loại / Chất liệu</th>
+                    <th>Size / Màu</th>
+                    <th>Giá bán</th>
+                    <th>Tồn / Ngưỡng</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="adminProductsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: STOCK RECEIPTS -->
+        <div id="admin-tab-receipts" class="admin-tab-panel" style="display:none;">
+          <div class="panel" id="receiptFormPanel">
+            <div class="panel-head">
+              <h3>📦 Tạo phiếu nhập hàng</h3>
+            </div>
+            <form id="receiptForm" class="grid-3">
+              <div class="field">
+                <label>Mã phiếu (để trống tự tạo)</label>
+                <input id="rcMaPhieu" type="text" placeholder="VD: PN001" />
+              </div>
+              <div class="field">
+                <label>Nhà cung cấp *</label>
+                <input id="rcNcc" type="text" required placeholder="Xưởng Lụa Hà Đông" />
+              </div>
+              <div class="field">
+                <label>Sản phẩm *</label>
+                <select id="rcProduct" required></select>
+              </div>
+              <div class="field">
+                <label>Số lượng nhập *</label>
+                <input id="rcQty" type="number" min="1" value="10" required />
+              </div>
+              <div class="field">
+                <label>Đơn giá nhập (VNĐ) *</label>
+                <input id="rcPrice" type="number" min="0" step="1000" value="650000" required />
+              </div>
+              <div class="field">
+                <label>Ghi chú</label>
+                <input id="rcNote" type="text" placeholder="Nhập đợt mới" />
+              </div>
+              <div style="grid-column:1/-1;">
+                <button type="submit" class="btn btn-primary">+ Lưu phiếu nhập & cộng tồn kho</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Lịch sử phiếu nhập kho</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã phiếu</th>
+                    <th>Ngày nhập</th>
+                    <th>Nhà cung cấp</th>
+                    <th>Sản phẩm</th>
+                    <th>SL</th>
+                    <th>Đơn giá</th>
+                    <th>Tổng tiền</th>
+                  </tr>
+                </thead>
+                <tbody id="receiptsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: ORDERS -->
+        <div id="admin-tab-orders" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>🧾 Danh sách đơn hàng (Online & Tại quầy)</h3>
+              <select id="orderStatusFilter" onchange="loadAdminOrders()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
+                <option value="Tất cả">Tất cả trạng thái</option>
+                <option value="Chờ xác nhận">Chờ xác nhận</option>
+                <option value="Đã xác nhận">Đã xác nhận</option>
+                <option value="Đang chuẩn bị hàng">Đang chuẩn bị hàng</option>
+                <option value="Đang giao hàng">Đang giao hàng</option>
+                <option value="Hoàn thành">Hoàn thành</option>
+                <option value="Đã hủy">Đã hủy</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã đơn / Kênh</th>
+                    <th>Khách hàng & SĐT</th>
+                    <th>Sản phẩm đặt mua</th>
+                    <th>Thanh toán</th>
+                    <th>Trạng thái</th>
+                    <th>Cập nhật</th>
+                  </tr>
+                </thead>
+                <tbody id="adminOrdersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: CUSTOMERS -->
+        <div id="admin-tab-customers" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head"><h3>👥 Thêm khách hàng mới</h3></div>
+            <form id="customerForm" class="grid-3">
+              <div class="field">
+                <label>Họ và tên *</label>
+                <input id="custName" type="text" required placeholder="Nguyễn Thị Hoa" />
+              </div>
+              <div class="field">
+                <label>Số điện thoại</label>
+                <input id="custPhone" type="text" placeholder="0901234567" />
+              </div>
+              <div class="field">
+                <label>Email</label>
+                <input id="custEmail" type="email" placeholder="hoa@example.com" />
+              </div>
+              <div class="field" style="grid-column:span 2;">
+                <label>Địa chỉ</label>
+                <input id="custAddress" type="text" placeholder="Số nhà, quận/huyện, tỉnh/thành" />
+              </div>
+              <div style="display:flex;align-items:flex-end;margin-bottom:12px;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">+ Thêm khách hàng</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Danh sách khách hàng</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã KH</th>
+                    <th>Họ tên</th>
+                    <th>SĐT</th>
+                    <th>Địa chỉ</th>
+                    <th>Số đơn</th>
+                    <th>Tổng chi tiêu</th>
+                  </tr>
+                </thead>
+                <tbody id="customersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: USERS (ADMIN ONLY) -->
+        <div id="admin-tab-users" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head"><h3>🔐 Tạo tài khoản nhân sự</h3></div>
+            <form id="userForm" class="grid-3">
+              <div class="field">
+                <label>Tên đăng nhập *</label>
+                <input id="uUsername" type="text" required placeholder="nhanvien01" />
+              </div>
+              <div class="field">
+                <label>Họ và tên *</label>
+                <input id="uFullName" type="text" required placeholder="Trần Thu Thảo" />
+              </div>
+              <div class="field">
+                <label>Mật khẩu (>= 8 ký tự) *</label>
+                <input id="uPassword" type="password" minlength="8" required placeholder="••••••••" />
+              </div>
+              <div class="field">
+                <label>Vai trò</label>
+                <select id="uRole">
+                  <option value="employee">Nhân viên</option>
+                  <option value="manager">Quản lý</option>
+                  <option value="admin">Quản trị viên</option>
+                </select>
+              </div>
+              <div style="display:flex;align-items:flex-end;margin-bottom:12px;">
+                <button type="submit" class="btn btn-primary">+ Tạo tài khoản</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Danh sách tài khoản hệ thống</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Họ tên</th>
+                    <th>Vai trò</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="usersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== CART DRAWER ==================== -->
+  <div id="cartDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeCart()">
+    <div class="drawer">
+      <div class="drawer-head">
+        <h3>🛒 Giỏ hàng của bạn</h3>
+        <button class="icon-close" onclick="closeCart()">×</button>
+      </div>
+      <div class="drawer-body">
+        <div id="cartItemsList"></div>
+
+        <div id="cartCheckoutArea" style="display:none;">
+          <div class="voucher-row">
+            <input id="voucherInput" type="text" placeholder="Nhập mã giảm giá (VD: AODAI10)" />
+            <button type="button" class="btn btn-gold" onclick="applyVoucher()">Áp dụng</button>
+          </div>
+          <div id="voucherMsg" style="font-size:12px;margin-bottom:10px;"></div>
+
+          <div class="summary-box">
+            <div class="summary-line"><span>Tạm tính:</span><strong id="cartSubtotal">0 đ</strong></div>
+            <div class="summary-line"><span>Giảm giá:</span><strong id="cartDiscount" style="color:var(--success);">0 đ</strong></div>
+            <div class="summary-line summary-total"><span>Tổng thanh toán:</span><span id="cartTotal">0 đ</span></div>
+          </div>
+
+          <h4 style="font-family:'Playfair Display',serif;color:var(--crimson);margin-bottom:10px;">Thông tin đặt hàng</h4>
+          <form id="checkoutForm">
+            <div class="field">
+              <label>Họ và tên người nhận *</label>
+              <input id="coName" type="text" required placeholder="Nguyễn Thị Minh" />
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label>Số điện thoại *</label>
+                <input id="coPhone" type="text" required placeholder="09xxxxxxxx" />
+              </div>
+              <div class="field">
+                <label>Email</label>
+                <input id="coEmail" type="email" placeholder="email@example.com" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Địa chỉ giao hàng *</label>
+              <input id="coAddress" type="text" required placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP" />
+            </div>
+            <div class="field">
+              <label>Phương thức thanh toán</label>
+              <select id="coPayment">
+                <option value="Thanh toán khi nhận hàng (COD)">Thanh toán khi nhận hàng (COD)</option>
+                <option value="Chuyển khoản ngân hàng">Chuyển khoản ngân hàng</option>
+                <option value="Thanh toán tại cửa hàng">Thanh toán tại cửa hàng</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Ghi chú (số đo, giờ giao hàng...)</label>
+              <textarea id="coNote" rows="2" placeholder="VD: Giao giờ hành chính, chiều cao 1m60..."></textarea>
+            </div>
+            <button id="checkoutSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;padding:12px;font-size:14px;">
+              ✅ Xác nhận đặt mua hàng
+            </button>
+          </form>
+        </div>
+
+        <div id="checkoutSuccessBox" style="display:none;text-align:center;padding:24px 10px;">
+          <div style="font-size:44px;margin-bottom:8px;">🎉</div>
+          <h3 style="font-family:'Playfair Display',serif;color:var(--success);margin-bottom:8px;">Đặt hàng thành công!</h3>
+          <p id="checkoutSuccessText" style="font-size:14px;color:var(--text);margin-bottom:16px;"></p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="goTrackLastOrder()">🔍 Xem đơn vừa đặt</button>
+            <button class="btn btn-outline" onclick="closeCart()">Tiếp tục mua sắm</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PRODUCT ADD/EDIT MODAL ==================== -->
+  <div id="productModal" class="modal-backdrop" onclick="if(event.target===this) closeProductModal()">
+    <div class="modal">
+      <h4 id="prodModalTitle">Thêm sản phẩm Áo Dài</h4>
+      <form id="productForm">
+        <input id="pmId" type="hidden" />
+        <div class="grid-2">
+          <div class="field">
+            <label>Mã sản phẩm *</label>
+            <input id="pmCode" type="text" required placeholder="AD007" />
+          </div>
+          <div class="field">
+            <label>Loại áo dài *</label>
+            <input id="pmType" type="text" required value="Áo dài truyền thống" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Tên sản phẩm *</label>
+          <input id="pmName" type="text" required placeholder="Áo Dài Lụa Hoa Sen" />
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label>Chất liệu</label>
+            <input id="pmMaterial" type="text" value="Lụa tơ tằm" />
+          </div>
+          <div class="field">
+            <label>Kích cỡ</label>
+            <input id="pmSize" type="text" value="M" />
+          </div>
+          <div class="field">
+            <label>Màu sắc</label>
+            <input id="pmColor" type="text" value="Đỏ son" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label>Giá bán (VNĐ) *</label>
+            <input id="pmPrice" type="number" min="1000" step="1000" required />
+          </div>
+          <div class="field">
+            <label>Số lượng tồn *</label>
+            <input id="pmStock" type="number" min="0" value="10" required />
+          </div>
+          <div class="field">
+            <label>Ngưỡng cảnh báo</label>
+            <input id="pmThreshold" type="number" min="0" value="5" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Màu thẻ hiển thị</label>
+            <input id="pmHex" type="color" value="#8b1e24" style="height:38px;padding:4px;" />
+          </div>
+          <div class="field">
+            <label>Trạng thái</label>
+            <select id="pmStatus">
+              <option value="Đang kinh doanh">Đang kinh doanh</option>
+              <option value="Ngừng kinh doanh">Ngừng kinh doanh</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Link ảnh sản phẩm (URL — để trống sẽ dùng nền màu)</label>
+          <input id="pmImageUrl" type="url" placeholder="https://example.com/ao-dai.jpg" />
+        </div>
+        <div class="field">
+          <label>Mô tả chi tiết</label>
+          <textarea id="pmDesc" rows="2" placeholder="Mô tả phom dáng, chất liệu, họa tiết..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+          <button type="button" class="btn btn-outline" onclick="closeProductModal()">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu sản phẩm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== PRODUCT DETAIL MODAL ==================== -->
+  <div id="productDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeProductDetail()">
+    <div class="modal detail-modal">
+      <button class="detail-close-btn" onclick="closeProductDetail()" aria-label="Đóng">×</button>
+      <div id="productDetailContent"></div>
+    </div>
+  </div>
+
+  <!-- ==================== STORE FOOTER ==================== -->
+  <footer class="store-footer">
+    <div class="footer-inner">
+      <div class="footer-col">
+        <div class="footer-brand">🌸 Tiệm Áo Dài Di Sản</div>
+        <p class="footer-desc">
+          Gìn giữ nét đẹp truyền thống Việt Nam qua từng tà áo dài lụa tơ tằm, gấm hoàng gia và áo dài cách tân thủ công tinh tế.
+        </p>
+      </div>
+      <div class="footer-col">
+        <h4>Thông tin liên hệ</h4>
+        <ul class="footer-list">
+          <li>📍 128 Lê Lợi, Phường Phú Hội, TP. Huế</li>
+          <li>📞 Hotline: <strong>0905 888 999</strong></li>
+          <li>✉️ Email: cskh@aodaidisan.vn</li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Giờ mở cửa & Dịch vụ</h4>
+        <ul class="footer-list">
+          <li>🕒 Thứ 2 – Chủ Nhật: 08:30 – 21:00</li>
+          <li>🪡 Nhận may đo riêng & chỉnh sửa miễn phí</li>
+          <li>🚚 Giao hàng toàn quốc, kiểm tra trước khi thanh toán</li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      © 2026 Tiệm Áo Dài Di Sản — Hệ Thống Quản Lý & Bán Hàng Áo Dài Trực Tuyến.
+    </div>
+  </footer>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
