@@ -1,0 +1,63 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý sản phẩm áo dài</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/products.css') }}">
+</head>
+
+<body>
+    <div class="container">
+        <h1>Quản lý sản phẩm áo dài</h1>
+        <p class="subtitle">Danh sách sản phẩm hiện có trong cửa hàng</p>
+
+        {% if products %}
+        <div class="product-grid">
+            {% for product in products %}
+            <div class="product-card">
+
+                {% if product.image_url %}
+                    <img src="{{ product.image_url }}"
+                         alt="{{ product.ten_sp }}">
+                {% else %}
+                    <div class="no-image">Chưa có hình ảnh</div>
+                {% endif %}
+
+                <div class="product-info">
+                    <div class="product-code">
+                        Mã: {{ product.ma_sp }}
+                    </div>
+
+                    <h3 class="product-name">
+                        {{ product.ten_sp }}
+                    </h3>
+
+                    <p>Chất liệu: {{ product.chat_lieu or "Chưa cập nhật" }}</p>
+                    <p>Màu sắc: {{ product.mau_sac or "Chưa cập nhật" }}</p>
+                    <p>Kích cỡ: {{ product.kich_co or "Chưa cập nhật" }}</p>
+
+                    <div class="price">
+                        {{ "{:,.0f}".format(product.gia_ban or 0) }} VNĐ
+                    </div>
+
+                    <div class="stock">
+                        Số lượng tồn: {{ product.so_luong_ton }}
+                    </div>
+
+                    <p>Trạng thái: {{ product.trang_thai }}</p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty">
+            Chưa có sản phẩm nào trong cơ sở dữ liệu.
+        </div>
+        {% endif %}
+    </div>
+</body>
+</html>

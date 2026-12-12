@@ -1,822 +1,1194 @@
-
 import os
+from datetime import datetime
 from functools import wraps
+from urllib.parse import quote_plus
 
-import click
-from flask import Flask, request, jsonify
-from flask_sqlalchemy import SQLAlchemy
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+from flask import Flask, jsonify, render_template, request
 from flask_login import (
     LoginManager,
-    UserMixin,
-    login_user,
+    current_user,
     login_required,
+    login_user,
     logout_user,
-    current_user
 )
-from werkzeug.security import (
-    generate_password_hash,
-    check_password_hash
+from sqlalchemy import inspect, or_, text
+
+from models import (
+    ORDER_STATUSES,
+    PAYMENT_METHODS,
+    ROLES,
+    AoDaiProduct,
+    Customer,
+    Order,
+    OrderItem,
+    StockReceipt,
+    User,
+    db,
 )
 
+def _pick_odbc_driver() -> str:
+    env_driver = os.environ.get("SQL_DRIVER", "").strip()
+    if env_driver:
+        return env_driver
+    try:
+        import pyodbc
+        installed = pyodbc.drivers()
+        for preferred in (
+            "ODBC Driver 17 for SQL Server",
+            "ODBC Driver 18 for SQL Server",
+            "SQL Server",
+        ):
+            if preferred in installed:
+                return preferred
+    except Exception:
+        pass
+    return "ODBC Driver 17 for SQL Server"
 
-# 1. KHOI TAO UNG DUNG
+
+def build_odbc_connection_string(database: str | None = None) -> str:
+    driver = _pick_odbc_driver()
+    server = os.environ.get("SQL_SERVER", r".\SQLEXPRESS").strip()
+    db_name = (database or os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai")).strip()
+    user = os.environ.get("SQL_USER", "").strip()
+    password = os.environ.get("SQL_PASSWORD", "").strip()
+
+    parts = [
+        f"DRIVER={{{driver}}}",
+        f"SERVER={server}",
+        f"DATABASE={db_name}",
+        "TrustServerCertificate=yes",
+    ]
+    if user:
+        parts.append(f"UID={user}")
+        parts.append(f"PWD={password}")
+    else:
+        parts.append("Trusted_Connection=yes")
+    return ";".join(parts) + ";"
+
+
+def build_database_uri() -> str:
+    # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình
+    direct_url = os.environ.get("DATABASE_URL", "").strip()
+    if direct_url:
+        return direct_url
+
+    # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
+    has_explicit_sql_server = bool(os.environ.get("SQL_SERVER", "").strip())
+    if os.name == "nt" or has_explicit_sql_server:
+        try:
+            import pyodbc  # noqa: F401
+            odbc_str = build_odbc_connection_string()
+            return f"mssql+pyodbc:///?odbc_connect={quote_plus(odbc_str)}"
+        except ImportError:
+            pass
+
+    # 3. Fallback an toàn cho môi trường Linux cloud (như Render Free) khi chưa cấu hình DATABASE_URL
+    return "sqlite:///quan_ly_cua_hang_ao_dai_v2.db"
+
+
+def ensure_sqlserver_database():
+    """Tự động tạo database trên SQL Server nếu đang dùng mssql+pyodbc."""
+    uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    if not uri.startswith("mssql+pyodbc"):
+        return
+    try:
+        import pyodbc
+        db_name = os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai").strip()
+        master_conn_str = build_odbc_connection_string(database="master")
+        conn = pyodbc.connect(master_conn_str, autocommit=True, timeout=5)
+        cursor = conn.cursor()
+        cursor.execute(
+            "IF DB_ID(?) IS NULL EXEC('CREATE DATABASE [' + ? + ']')",
+            (db_name, db_name),
+        )
+        cursor.close()
+        conn.close()
+    except Exception as exc:
+        print(f"[SQL Server] Không thể tự kiểm tra/tạo database: {exc}")
+
 
 app = Flask(__name__)
-
-app.config["SECRET_KEY"] = os.environ.get(
-    "SECRET_KEY",
-    "development-secret-key-change-this"
-)
-
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///ao_dai.db"
-
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "aodai-secret-key-2026")
+app.config["SQLALCHEMY_DATABASE_URI"] = build_database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-db = SQLAlchemy(app)
+db.init_app(app)
 
 login_manager = LoginManager()
 login_manager.init_app(app)
 
 
-# 2. KHAI BAO VAI TRO VA QUYEN HAN
+# =========================================================
+# VOUCHER & HELPER UTILITIES
+# =========================================================
 
-ROLES = ["admin", "manager", "employee"]
-
-ROLE_PERMISSIONS = {
-    "admin": [
-        "manage_accounts",
-        "manage_products",
-        "manage_inventory",
-        "manage_customers",
-        "manage_orders",
-        "view_reports"
-    ],
-
-    "manager": [
-        "manage_products",
-        "manage_inventory",
-        "manage_customers",
-        "manage_orders",
-        "view_reports"
-    ],
-
-    "employee": [
-        "view_products",
-        "manage_orders",
-        "view_customers"
-    ]
-}
-
-ROLE_NAMES = {
-    "admin": "Quản trị viên",
-    "manager": "Quản lý",
-    "employee": "Nhân viên"
+VOUCHERS = {
+    "AODAI10": {
+        "type": "percent",
+        "value": 10,
+        "max_discount": 500000,
+        "min_order": 500000,
+        "label": "Giảm 10% (tối đa 500.000đ) cho đơn từ 500.000đ",
+    },
+    "TET2026": {
+        "type": "fixed",
+        "value": 100000,
+        "min_order": 1000000,
+        "label": "Giảm 100.000đ cho đơn từ 1.000.000đ",
+    },
+    "CHAOBAO": {
+        "type": "fixed",
+        "value": 50000,
+        "min_order": 0,
+        "label": "Giảm 50.000đ chào khách hàng mới",
+    },
 }
 
 
-# 3. XAY DUNG BANG TAI KHOAN NGUOI DUNG
-
-class User(UserMixin, db.Model):
-
-    __tablename__ = "users"
-
-    id = db.Column(
-        db.Integer,
-        primary_key=True
-    )
-
-    username = db.Column(
-        db.String(50),
-        unique=True,
-        nullable=False
-    )
-
-    password = db.Column(
-        db.String(255),
-        nullable=False
-    )
-
-    full_name = db.Column(
-        db.String(100),
-        nullable=False
-    )
-
-    role = db.Column(
-        db.String(20),
-        nullable=False,
-        default="employee"
-    )
-
-    is_active_account = db.Column(
-        db.Boolean,
-        nullable=False,
-        default=True
-    )
-
-    def set_password(self, password):
-        self.password = generate_password_hash(password)
-
-    def check_password(self, password):
-        return check_password_hash(self.password, password)
-
-    @property
-    def is_active(self):
-        return self.is_active_account
-
-    def has_permission(self, permission):
-        return permission in ROLE_PERMISSIONS.get(
-            self.role, []
-        )
-
-    def to_dict(self):
-
-        return {
-            "id": self.id,
-            "username": self.username,
-            "full_name": self.full_name,
-            "role": self.role,
-            "role_name": ROLE_NAMES.get(self.role),
-            "is_active": self.is_active_account
-        }
+def calculate_voucher_discount(code: str, subtotal: float):
+    clean = (code or "").strip().upper()
+    if not clean:
+        return 0.0, "", None
+    rule = VOUCHERS.get(clean)
+    if not rule:
+        return 0.0, "", f"Mã giảm giá '{clean}' không tồn tại."
+    if subtotal < rule.get("min_order", 0):
+        min_v = int(rule["min_order"])
+        return 0.0, "", f"Mã '{clean}' áp dụng cho đơn từ {min_v:,}đ.".replace(",", ".")
+    if rule["type"] == "percent":
+        discount = subtotal * (rule["value"] / 100.0)
+        if rule.get("max_discount"):
+            discount = min(discount, rule["max_discount"])
+    else:
+        discount = float(rule["value"])
+    discount = min(discount, subtotal)
+    return round(discount, 0), clean, None
 
 
-# 4. LOAD THONG TIN NGUOI DUNG
+def json_body():
+    return request.get_json(silent=True) or {}
 
+
+def parse_int(val, default=None):
+    try:
+        if isinstance(val, bool):
+            return default
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_float(val, default=None):
+    try:
+        if isinstance(val, bool):
+            return default
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def count_active_admins() -> int:
+    return User.query.filter_by(role="admin", is_active_account=True).count()
+
+
+def generate_code(prefix: str, model, column_name: str) -> str:
+    stamp = datetime.utcnow().strftime("%y%m%d")
+    base_count = model.query.count() + 1
+    while True:
+        candidate = f"{prefix}{stamp}{base_count:03d}"
+        exists = model.query.filter(getattr(model, column_name) == candidate).first()
+        if not exists:
+            return candidate
+        base_count += 1
+
+
+# =========================================================
+# AUTH & PERMISSION DECORATORS
+# =========================================================
 
 @login_manager.user_loader
 def load_user(user_id):
-
-    try:
-        return db.session.get(User, int(user_id))
-    except (ValueError, TypeError):
+    uid = parse_int(user_id)
+    if uid is None:
         return None
+    return db.session.get(User, uid)
 
 
 @login_manager.unauthorized_handler
 def unauthorized():
-
-    return jsonify({
-        "success": False,
-        "message": "Vui lòng đăng nhập để sử dụng chức năng này."
-    }), 401
+    return jsonify({"success": False, "message": "Vui lòng đăng nhập để sử dụng."}), 401
 
 
-# 5. HAM KIEM TRA QUYEN
-
-def role_required(*allowed_roles):
-
-    def decorator(func):
-
-        @wraps(func)
+def permission_required(permission: str):
+    def decorator(fn):
+        @wraps(fn)
         @login_required
         def wrapper(*args, **kwargs):
-
-            if current_user.role not in allowed_roles:
-
-                return jsonify({
-                    "success": False,
-                    "message": "Bạn không có quyền thực hiện chức năng này."
-                }), 403
-
-            return func(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
-
-
-def permission_required(permission):
-
-    def decorator(func):
-
-        @wraps(func)
-        @login_required
-        def wrapper(*args, **kwargs):
-
             if not current_user.has_permission(permission):
-
-                return jsonify({
-                    "success": False,
-                    "message": "Bạn không có quyền thực hiện thao tác này."
-                }), 403
-
-            return func(*args, **kwargs)
-
+                return jsonify(
+                    {"success": False, "message": "Bạn không có quyền thực hiện thao tác này."}
+                ), 403
+            return fn(*args, **kwargs)
         return wrapper
-
     return decorator
 
 
-# 6. HAM KIEM TRA DU LIEU
+# =========================================================
+# MAIN WEB ROUTE
+# =========================================================
 
-def get_request_data():
-
-    return request.get_json(silent=True) or {}
-
-
-def find_user(user_id):
-
-    user = db.session.get(User, user_id)
-
-    if user is None:
-        return None
-
-    return user
+@app.get("/")
+def index():
+    return render_template("index.html")
 
 
-def count_active_admins():
-
-    return User.query.filter_by(
-        role="admin",
-        is_active_account=True
-    ).count()
+@app.get("/api/health")
+def api_health():
+    return jsonify({"success": True, "status": "ok"})
 
 
-# 7. TRANG CHU KIEM TRA HE THONG
+# =========================================================
+# PUBLIC STOREFRONT & CART CHECKOUT APIs (KHÁCH HÀNG)
+# =========================================================
 
-@app.route("/", methods=["GET"])
-def home():
+@app.get("/api/store/products")
+def api_store_products():
+    q = (request.args.get("q") or "").strip()
+    loai_sp = (request.args.get("loai_sp") or "").strip()
+    kich_co = (request.args.get("kich_co") or "").strip().upper()
+    stock_filter = (request.args.get("stock") or "").strip()
+    price_range = (request.args.get("price_range") or "").strip()
+    sort_by = (request.args.get("sort") or "default").strip()
 
-    return jsonify({
-        "success": True,
-        "message": "Hệ thống quản lý cửa hàng áo dài đang hoạt động.",
-        "version": "1.0",
-        "module": "Quản lý tài khoản và phân quyền"
-    })
+    query = AoDaiProduct.query.filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                AoDaiProduct.ten_sp.ilike(pattern),
+                AoDaiProduct.ma_sp.ilike(pattern),
+                AoDaiProduct.chat_lieu.ilike(pattern),
+                AoDaiProduct.mau_sac.ilike(pattern),
+                AoDaiProduct.mo_ta.ilike(pattern),
+            )
+        )
+    if loai_sp and loai_sp != "Tất cả":
+        query = query.filter(AoDaiProduct.loai_sp == loai_sp)
+    if kich_co and kich_co != "TẤT CẢ":
+        query = query.filter(AoDaiProduct.kich_co == kich_co)
+    if stock_filter == "in_stock":
+        query = query.filter(AoDaiProduct.so_luong_ton > 0)
+    if price_range == "under_1m":
+        query = query.filter(AoDaiProduct.gia_ban < 1000000)
+    elif price_range == "1m_2m":
+        query = query.filter(
+            AoDaiProduct.gia_ban >= 1000000, AoDaiProduct.gia_ban <= 2000000
+        )
+    elif price_range == "over_2m":
+        query = query.filter(AoDaiProduct.gia_ban > 2000000)
+
+    if sort_by == "price_asc":
+        query = query.order_by(AoDaiProduct.gia_ban.asc())
+    elif sort_by == "price_desc":
+        query = query.order_by(AoDaiProduct.gia_ban.desc())
+    else:
+        query = query.order_by(AoDaiProduct.id.asc())
+
+    products = query.all()
+    all_categories = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.loai_sp)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+        }
+    )
+    all_sizes = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.kich_co)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+        }
+    )
+
+    return jsonify(
+        {
+            "success": True,
+            "products": [p.to_dict() for p in products],
+            "categories": all_categories,
+            "sizes": all_sizes,
+            "vouchers": [
+                {"code": code, "label": info["label"]} for code, info in VOUCHERS.items()
+            ],
+        }
+    )
 
 
-# 8. DANG NHAP
+@app.post("/api/store/voucher")
+def api_check_voucher():
+    data = json_body()
+    code = data.get("code") or ""
+    subtotal = parse_float(data.get("subtotal"), 0.0)
+    if subtotal < 0:
+        return jsonify({"success": False, "message": "Tổng tiền không hợp lệ."}), 400
 
-@app.route("/login", methods=["POST"])
-def login():
+    discount, applied_code, err = calculate_voucher_discount(code, subtotal)
+    if err:
+        return jsonify({"success": False, "message": err}), 400
+    return jsonify(
+        {
+            "success": True,
+            "code": applied_code,
+            "discount": discount,
+            "final_total": max(0.0, subtotal - discount),
+            "message": f"Áp dụng mã {applied_code} thành công (-{int(discount):,}đ).".replace(
+                ",", "."
+            ),
+        }
+    )
 
-    data = get_request_data()
 
-    username = data.get("username", "").strip()
-    password = data.get("password", "")
+@app.post("/api/store/checkout")
+def api_store_checkout():
+    data = json_body()
+    ho_ten = (data.get("ho_ten") or "").strip()
+    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
+    email = (data.get("email") or "").strip()
+    dia_chi_giao = (data.get("dia_chi_giao") or "").strip()
+    phuong_thuc_tt = (data.get("phuong_thuc_tt") or PAYMENT_METHODS[0]).strip()
+    ghi_chu = (data.get("ghi_chu") or "").strip()
+    voucher_code = (data.get("ma_giam_gia") or "").strip()
+    raw_items = data.get("items") or []
 
+    if not ho_ten or not so_dien_thoai or not dia_chi_giao:
+        return jsonify(
+            {
+                "success": False,
+                "message": "Vui lòng nhập đầy đủ họ tên, số điện thoại và địa chỉ giao hàng.",
+            }
+        ), 400
+
+    if not isinstance(raw_items, list) or len(raw_items) == 0:
+        return jsonify({"success": False, "message": "Giỏ hàng đang trống."}), 400
+
+    if phuong_thuc_tt not in PAYMENT_METHODS:
+        phuong_thuc_tt = PAYMENT_METHODS[0]
+
+    # Gộp sản phẩm trùng ID trong giỏ để kiểm tra tồn kho chính xác
+    merged_qty = {}
+    for entry in raw_items:
+        pid = parse_int(entry.get("product_id"))
+        qty = parse_int(entry.get("so_luong"))
+        if pid is None or qty is None or qty <= 0:
+            return jsonify(
+                {"success": False, "message": "Sản phẩm hoặc số lượng trong giỏ không hợp lệ."}
+            ), 400
+        merged_qty[pid] = merged_qty.get(pid, 0) + qty
+
+    order_items = []
+    subtotal = 0.0
+
+    for pid, qty in merged_qty.items():
+        prod = db.session.get(AoDaiProduct, pid)
+        if not prod or prod.trang_thai != "Đang kinh doanh":
+            return jsonify(
+                {"success": False, "message": "Một sản phẩm trong giỏ không còn kinh doanh."}
+            ), 404
+        if prod.so_luong_ton < qty:
+            return jsonify(
+                {
+                    "success": False,
+                    "message": f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm trong kho.",
+                }
+            ), 400
+        line_total = prod.gia_ban * qty
+        subtotal += line_total
+        order_items.append((prod, qty, line_total))
+
+    discount, applied_code, voucher_err = calculate_voucher_discount(voucher_code, subtotal)
+    if voucher_err:
+        return jsonify({"success": False, "message": voucher_err}), 400
+
+    thanh_toan = max(0.0, subtotal - discount)
+
+    try:
+        # Tìm hoặc tạo khách hàng theo SĐT
+        customer = Customer.query.filter_by(so_dien_thoai=so_dien_thoai).first()
+        if not customer:
+            customer = Customer(
+                ma_kh=generate_code("KH", Customer, "ma_kh"),
+                ho_ten=ho_ten,
+                so_dien_thoai=so_dien_thoai,
+                email=email,
+                dia_chi=dia_chi_giao,
+            )
+            db.session.add(customer)
+            db.session.flush()
+        else:
+            customer.ho_ten = ho_ten
+            if email:
+                customer.email = email
+            customer.dia_chi = dia_chi_giao
+
+        order = Order(
+            ma_don_hang=generate_code("DH", Order, "ma_don_hang"),
+            khach_hang_id=customer.id,
+            tong_tien=subtotal,
+            giam_gia=discount,
+            ma_giam_gia=applied_code or None,
+            thanh_toan=thanh_toan,
+            phuong_thuc_tt=phuong_thuc_tt,
+            kenh_ban="Online",
+            dia_chi_giao=dia_chi_giao,
+            so_dien_thoai_nhan=so_dien_thoai,
+            trang_thai="Chờ xác nhận",
+            ghi_chu=ghi_chu,
+        )
+        db.session.add(order)
+        db.session.flush()
+
+        for prod, qty, line_total in order_items:
+            prod.so_luong_ton -= qty
+            db.session.add(
+                OrderItem(
+                    order_id=order.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    kich_co=prod.kich_co,
+                    mau_sac=prod.mau_sac,
+                    so_luong=qty,
+                    don_gia=prod.gia_ban,
+                    thanh_tien=line_total,
+                )
+            )
+
+        db.session.commit()
+        return jsonify(
+            {
+                "success": True,
+                "message": f"Đặt hàng thành công! Mã đơn của bạn là {order.ma_don_hang}.",
+                "order": order.to_dict(),
+            }
+        ), 201
+    except Exception:
+        db.session.rollback()
+        return jsonify(
+            {"success": False, "message": "Không thể tạo đơn hàng lúc này. Vui lòng thử lại."}
+        ), 500
+
+
+@app.get("/api/store/orders/lookup")
+def api_store_order_lookup():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify(
+            {"success": False, "message": "Vui lòng nhập mã đơn hàng hoặc số điện thoại."}
+        ), 400
+
+    orders = (
+        Order.query.filter(
+            or_(
+                Order.ma_don_hang.ilike(q),
+                Order.so_dien_thoai_nhan == q,
+            )
+        )
+        .order_by(Order.id.desc())
+        .all()
+    )
+    return jsonify({"success": True, "orders": [o.to_dict() for o in orders]})
+
+
+# =========================================================
+# AUTH ROUTES (QUẢN TRỊ)
+# =========================================================
+
+@app.post("/api/auth/login")
+def api_login():
+    data = json_body()
+    username = (data.get("username") or "").strip().lower()
+    password = data.get("password") or ""
     if not username or not password:
+        return jsonify({"success": False, "message": "Vui lòng nhập tài khoản và mật khẩu."}), 400
 
-        return jsonify({
-            "success": False,
-            "message": "Vui lòng nhập tên đăng nhập và mật khẩu."
-        }), 400
-
-    user = User.query.filter_by(
-        username=username
-    ).first()
-
-    if user is None or not user.check_password(password):
-
-        return jsonify({
-            "success": False,
-            "message": "Tên đăng nhập hoặc mật khẩu không chính xác."
-        }), 401
-
+    user = User.query.filter_by(username=username).first()
+    if not user or not user.check_password(password):
+        return jsonify({"success": False, "message": "Sai tài khoản hoặc mật khẩu."}), 401
     if not user.is_active_account:
-
-        return jsonify({
-            "success": False,
-            "message": "Tài khoản đã bị khóa."
-        }), 403
+        return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
     login_user(user)
-
-    return jsonify({
-        "success": True,
-        "message": "Đăng nhập thành công.",
-        "user": user.to_dict()
-    })
+    return jsonify({"success": True, "message": "Đăng nhập thành công.", "user": user.to_dict()})
 
 
-# 9. DANG XUAT
-
-@app.route("/logout", methods=["POST"])
+@app.post("/api/auth/logout")
 @login_required
-def logout():
-
+def api_logout():
     logout_user()
-
-    return jsonify({
-        "success": True,
-        "message": "Đăng xuất thành công."
-    })
+    return jsonify({"success": True, "message": "Đã đăng xuất."})
 
 
-# 10. XEM THONG TIN TAI KHOAN DANG DANG NHAP
-
-@app.route("/profile", methods=["GET"])
+@app.get("/api/auth/me")
 @login_required
-def profile():
-
-    return jsonify({
-        "success": True,
-        "user": current_user.to_dict()
-    })
+def api_me():
+    return jsonify({"success": True, "user": current_user.to_dict()})
 
 
-# 11. TRANG QUAN TRI
+# =========================================================
+# DASHBOARD & ANALYTICS
+# =========================================================
 
-@app.route("/admin", methods=["GET"])
-@role_required("admin")
-def admin_dashboard():
+@app.get("/api/dashboard")
+@login_required
+def api_dashboard():
+    products = AoDaiProduct.query.all()
+    orders = Order.query.all()
+    customers_count = Customer.query.count()
 
-    return jsonify({
-        "success": True,
-        "message": "Chào mừng quản trị viên.",
-        "total_users": User.query.count()
-    })
+    alerts = [p.to_dict() for p in products if p.can_canh_bao]
+    valid_orders = [o for o in orders if o.trang_thai != "Đã hủy"]
+    revenue = sum(o.thanh_toan for o in valid_orders)
+    online_orders = sum(1 for o in orders if o.kenh_ban == "Online")
+    pending_orders = sum(1 for o in orders if o.trang_thai == "Chờ xác nhận")
 
-
-
-# 12. ADMIN XEM DANH SACH TAI KHOAN
-
-@app.route("/admin/users", methods=["GET"])
-@role_required("admin")
-def get_users():
-
-    users = User.query.order_by(User.id.asc()).all()
-
-    return jsonify({
-        "success": True,
-        "message": "Lấy danh sách tài khoản thành công.",
-        "users": [user.to_dict() for user in users]
-    })
-
-
-# 13. ADMIN TAO TAI KHOAN NHAN VIEN
-
-@app.route("/admin/users", methods=["POST"])
-@role_required("admin")
-def create_user():
-
-    data = get_request_data()
-
-    username = data.get("username", "").strip()
-    password = data.get("password", "")
-    full_name = data.get("full_name", "").strip()
-    role = data.get("role", "employee")
-
-    if not username or not password or not full_name:
-
-        return jsonify({
-            "success": False,
-            "message": "Vui lòng nhập đầy đủ thông tin."
-        }), 400
-
-    if len(password) < 8:
-
-        return jsonify({
-            "success": False,
-            "message": "Mật khẩu phải có ít nhất 8 ký tự."
-        }), 400
-
-    if role not in ROLES:
-
-        return jsonify({
-            "success": False,
-            "message": "Vai trò không hợp lệ."
-        }), 400
-
-    existing_user = User.query.filter_by(
-        username=username
-    ).first()
-
-    if existing_user:
-
-        return jsonify({
-            "success": False,
-            "message": "Tên đăng nhập đã tồn tại."
-        }), 409
-
-    new_user = User(
-        username=username,
-        full_name=full_name,
-        role=role,
-        is_active_account=True
-    )
-
-    new_user.set_password(password)
-
-    try:
-
-        db.session.add(new_user)
-        db.session.commit()
-
-        return jsonify({
+    return jsonify(
+        {
             "success": True,
-            "message": "Tạo tài khoản thành công.",
-            "user": new_user.to_dict()
-        }), 201
-
-    except Exception:
-
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể tạo tài khoản."
-        }), 500
-
-
-# 14. ADMIN CHINH SUA THONG TIN NHAN VIEN
-
-@app.route("/admin/users/<int:user_id>", methods=["PUT"])
-@role_required("admin")
-def update_user(user_id):
-
-    user = find_user(user_id)
-
-    if user is None:
-
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy tài khoản."
-        }), 404
-
-    data = get_request_data()
-
-    full_name = data.get("full_name")
-
-    if full_name is not None:
-
-        if not isinstance(full_name, str) or not full_name.strip():
-
-            return jsonify({
-                "success": False,
-                "message": "Họ tên không hợp lệ."
-            }), 400
-
-        user.full_name = full_name.strip()
-
-    try:
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Cập nhật thông tin thành công.",
-            "user": user.to_dict()
-        })
-
-    except Exception:
-
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể cập nhật thông tin."
-        }), 500
-
-
-# 15. ADMIN THAY DOI VAI TRO TAI KHOAN
-
-@app.route("/admin/users/<int:user_id>/role", methods=["PUT"])
-@role_required("admin")
-def update_user_role(user_id):
-
-    user = find_user(user_id)
-
-    if user is None:
-
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy tài khoản."
-        }), 404
-
-    data = get_request_data()
-
-    new_role = data.get("role")
-
-    if new_role not in ROLES:
-
-        return jsonify({
-            "success": False,
-            "message": "Vai trò không hợp lệ."
-        }), 400
-
-    # Khong cho phep Admin tu ha quyen cua minh
-    if user.id == current_user.id and new_role != "admin":
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể tự thay đổi vai trò Admin của mình."
-        }), 400
-
-    # Khong cho phep ha quyen Admin cuoi cung
-    if (
-        user.role == "admin"
-        and new_role != "admin"
-        and user.is_active_account
-        and count_active_admins() <= 1
-    ):
-
-        return jsonify({
-            "success": False,
-            "message": "Hệ thống phải có ít nhất một Admin hoạt động."
-        }), 400
-
-    user.role = new_role
-
-    try:
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Thay đổi vai trò thành công.",
-            "user": user.to_dict()
-        })
-
-    except Exception:
-
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể thay đổi vai trò."
-        }), 500
-
-
-# 16. ADMIN KHOA HOAC MO KHOA TAI KHOAN
-
-@app.route("/admin/users/<int:user_id>/status", methods=["PUT"])
-@role_required("admin")
-def update_user_status(user_id):
-
-    user = find_user(user_id)
-
-    if user is None:
-
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy tài khoản."
-        }), 404
-
-    data = get_request_data()
-
-    if "active" not in data or not isinstance(data["active"], bool):
-
-        return jsonify({
-            "success": False,
-            "message": "Trạng thái phải là true hoặc false."
-        }), 400
-
-    new_status = data["active"]
-
-    # Khong cho phep tu khoa tai khoan cua minh
-    if user.id == current_user.id and new_status is False:
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể tự khóa tài khoản đang đăng nhập."
-        }), 400
-
-    # Khong cho phep khoa Admin cuoi cung
-    if (
-        user.role == "admin"
-        and user.is_active_account
-        and new_status is False
-        and count_active_admins() <= 1
-    ):
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể khóa Admin hoạt động cuối cùng."
-        }), 400
-
-    user.is_active_account = new_status
-
-    try:
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": (
-                "Mở khóa tài khoản thành công."
-                if new_status
-                else "Khóa tài khoản thành công."
-            ),
-            "user": user.to_dict()
-        })
-
-    except Exception:
-
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể cập nhật trạng thái tài khoản."
-        }), 500
-
-
-# 17. ADMIN XOA TAI KHOAN
-
-
-@app.route("/admin/users/<int:user_id>", methods=["DELETE"])
-@role_required("admin")
-def delete_user(user_id):
-
-    user = find_user(user_id)
-
-    if user is None:
-
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy tài khoản."
-        }), 404
-
-    if user.id == current_user.id:
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể tự xóa tài khoản đang đăng nhập."
-        }), 400
-
-    if (
-        user.role == "admin"
-        and user.is_active_account
-        and count_active_admins() <= 1
-    ):
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể xóa Admin hoạt động cuối cùng."
-        }), 400
-
-    try:
-
-        db.session.delete(user)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Xóa tài khoản thành công."
-        })
-
-    except Exception:
-
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể xóa tài khoản."
-        }), 500
-
-
-
-# 18. XEM DANH SACH QUYEN THEO VAI TRO
-
-@app.route("/admin/permissions", methods=["GET"])
-@role_required("admin")
-def get_permissions():
-
-    return jsonify({
-        "success": True,
-        "permissions": {
-            role: {
-                "role_name": ROLE_NAMES[role],
-                "permissions": ROLE_PERMISSIONS[role]
-            }
-            for role in ROLES
+            "kpi": {
+                "total_products": len(products),
+                "total_stock": sum(p.so_luong_ton for p in products),
+                "low_stock_count": len(alerts),
+                "total_orders": len(orders),
+                "online_orders": online_orders,
+                "pending_orders": pending_orders,
+                "total_customers": customers_count,
+                "revenue": revenue,
+            },
+            "alerts": alerts,
         }
-    })
+    )
 
 
-# 19. KIEM TRA QUYEN CUA NGUOI DUNG
+# =========================================================
+# PRODUCTS CRUD & THRESHOLD
+# =========================================================
 
-@app.route("/check-permission/<string:permission>", methods=["GET"])
+@app.get("/api/products")
 @login_required
-def check_user_permission(permission):
-
-    allowed = current_user.has_permission(permission)
-
-    return jsonify({
-        "success": True,
-        "username": current_user.username,
-        "role": current_user.role,
-        "permission": permission,
-        "allowed": allowed,
-        "message": (
-            "Bạn được phép thực hiện chức năng này."
-            if allowed
-            else "Bạn không có quyền thực hiện chức năng này."
+def api_get_products():
+    q = (request.args.get("q") or "").strip()
+    query = AoDaiProduct.query
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                AoDaiProduct.ma_sp.ilike(pattern),
+                AoDaiProduct.ten_sp.ilike(pattern),
+                AoDaiProduct.loai_sp.ilike(pattern),
+                AoDaiProduct.mau_sac.ilike(pattern),
+            )
         )
-    })
+    items = query.order_by(AoDaiProduct.id.asc()).all()
+    return jsonify({"success": True, "products": [p.to_dict() for p in items]})
 
 
-# 20. CHUC NANG QUAN LY SAN PHAM (VI DU PHAN QUYEN)
-
-@app.route("/manage-products", methods=["GET"])
+@app.post("/api/products")
 @permission_required("manage_products")
-def manage_products():
+def api_create_product():
+    data = json_body()
+    ma_sp = (data.get("ma_sp") or "").strip().upper()
+    ten_sp = (data.get("ten_sp") or "").strip()
+    if not ma_sp or not ten_sp:
+        return jsonify(
+            {"success": False, "message": "Mã sản phẩm và tên sản phẩm không được để trống."}
+        ), 400
+    if AoDaiProduct.query.filter_by(ma_sp=ma_sp).first():
+        return jsonify({"success": False, "message": f"Mã sản phẩm '{ma_sp}' đã tồn tại."}), 409
 
-    return jsonify({
-        "success": True,
-        "message": "Bạn được phép quản lý sản phẩm áo dài."
-    })
+    gia_ban = parse_float(data.get("gia_ban"))
+    so_luong_ton = parse_int(data.get("so_luong_ton"), 0)
+    nguong_toi_thieu = parse_int(data.get("nguong_toi_thieu"), 5)
+
+    if gia_ban is None or gia_ban <= 0 or so_luong_ton is None or so_luong_ton < 0 or nguong_toi_thieu is None or nguong_toi_thieu < 0:
+        return jsonify(
+            {"success": False, "message": "Giá bán phải > 0 và số lượng/ngưỡng không được âm."}
+        ), 400
+
+    prod = AoDaiProduct(
+        ma_sp=ma_sp,
+        ten_sp=ten_sp,
+        loai_sp=(data.get("loai_sp") or "Áo dài truyền thống").strip(),
+        chat_lieu=(data.get("chat_lieu") or "Lụa tơ tằm").strip(),
+        kich_co=(data.get("kich_co") or "M").strip().upper(),
+        mau_sac=(data.get("mau_sac") or "Đỏ son").strip(),
+        mau_hex=(data.get("mau_hex") or "#8b1e24").strip(),
+        image_url=(data.get("image_url") or "").strip() or None,
+        gia_ban=gia_ban,
+        so_luong_ton=so_luong_ton,
+        nguong_toi_thieu=nguong_toi_thieu,
+        trang_thai=(data.get("trang_thai") or "Đang kinh doanh").strip(),
+        mo_ta=(data.get("mo_ta") or "").strip(),
+    )
+    db.session.add(prod)
+    db.session.commit()
+    return jsonify({"success": True, "product": prod.to_dict()}), 201
 
 
-@app.route("/view-products", methods=["GET"])
+@app.put("/api/products/<int:prod_id>")
+@permission_required("manage_products")
+def api_update_product(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+
+    data = json_body()
+    if "ten_sp" in data and str(data["ten_sp"]).strip():
+        prod.ten_sp = str(data["ten_sp"]).strip()
+    if "loai_sp" in data:
+        prod.loai_sp = str(data["loai_sp"] or "").strip()
+    if "chat_lieu" in data:
+        prod.chat_lieu = str(data["chat_lieu"] or "").strip()
+    if "kich_co" in data:
+        prod.kich_co = str(data["kich_co"] or "").strip().upper()
+    if "mau_sac" in data:
+        prod.mau_sac = str(data["mau_sac"] or "").strip()
+    if "mau_hex" in data and str(data["mau_hex"]).strip():
+        prod.mau_hex = str(data["mau_hex"]).strip()
+    if "image_url" in data:
+        prod.image_url = str(data["image_url"] or "").strip() or None
+    if "gia_ban" in data:
+        val = parse_float(data["gia_ban"])
+        if val is None or val <= 0:
+            return jsonify({"success": False, "message": "Giá bán phải > 0."}), 400
+        prod.gia_ban = val
+    if "so_luong_ton" in data:
+        val = parse_int(data["so_luong_ton"])
+        if val is None or val < 0:
+            return jsonify({"success": False, "message": "Số lượng tồn không được âm."}), 400
+        prod.so_luong_ton = val
+    if "nguong_toi_thieu" in data:
+        val = parse_int(data["nguong_toi_thieu"])
+        if val is None or val < 0:
+            return jsonify({"success": False, "message": "Ngưỡng tối thiểu không được âm."}), 400
+        prod.nguong_toi_thieu = val
+    if "trang_thai" in data:
+        prod.trang_thai = str(data["trang_thai"] or "Đang kinh doanh").strip()
+    if "mo_ta" in data:
+        prod.mo_ta = str(data["mo_ta"] or "").strip()
+
+    db.session.commit()
+    return jsonify({"success": True, "product": prod.to_dict()})
+
+
+@app.put("/api/products/<int:prod_id>/threshold")
+@permission_required("manage_inventory")
+def api_update_threshold(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+    val = parse_int(json_body().get("nguong_toi_thieu"))
+    if val is None or val < 0:
+        return jsonify({"success": False, "message": "Ngưỡng tồn kho tối thiểu không hợp lệ."}), 400
+    prod.nguong_toi_thieu = val
+    db.session.commit()
+    return jsonify({"success": True, "product": prod.to_dict()})
+
+
+@app.delete("/api/products/<int:prod_id>")
+@permission_required("manage_products")
+def api_delete_product(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+    if prod.order_items or prod.phieu_nhaps:
+        return jsonify(
+            {"success": False, "message": "Không thể xóa sản phẩm đã có đơn hàng hoặc phiếu nhập."}
+        ), 400
+    db.session.delete(prod)
+    db.session.commit()
+    return jsonify({"success": True, "message": "Đã xóa sản phẩm."})
+
+
+# =========================================================
+# STOCK RECEIPTS (NHẬP HÀNG)
+# =========================================================
+
+@app.get("/api/stock-receipts")
 @login_required
-def view_products():
-
-    if not (
-        current_user.has_permission("view_products")
-        or current_user.has_permission("manage_products")
-    ):
-
-        return jsonify({
-            "success": False,
-            "message": "Bạn không có quyền xem sản phẩm."
-        }), 403
-
-    return jsonify({
-        "success": True,
-        "message": "Bạn được phép xem danh sách sản phẩm."
-    })
+def api_get_receipts():
+    rows = StockReceipt.query.order_by(StockReceipt.id.desc()).all()
+    return jsonify({"success": True, "receipts": [r.to_dict() for r in rows]})
 
 
-# 21. TAO CO SO DU LIEU
-
-@app.cli.command("init-db")
-def init_db():
-
-    db.create_all()
-
-    click.echo("Đã khởi tạo cơ sở dữ liệu thành công!")
-
-
-# 22. TAO TAI KHOAN ADMIN DAU TIEN
-
-
-@app.cli.command("create-admin")
-def create_admin():
-
-    db.create_all()
-
-    username = click.prompt("Tên đăng nhập")
-    full_name = click.prompt("Họ và tên")
-    password = click.prompt(
-        "Mật khẩu",
-        hide_input=True,
-        confirmation_prompt=True
+@app.post("/api/stock-receipts")
+@permission_required("manage_inventory")
+def api_create_receipt():
+    data = json_body()
+    ma_phieu = (data.get("ma_phieu") or "").strip().upper() or generate_code(
+        "PN", StockReceipt, "ma_phieu"
     )
+    nha_cung_cap = (data.get("nha_cung_cap") or "").strip()
+    product_id = parse_int(data.get("product_id"))
+    if not nha_cung_cap or product_id is None:
+        return jsonify({"success": False, "message": "Thiếu nhà cung cấp hoặc sản phẩm."}), 400
+    if StockReceipt.query.filter_by(ma_phieu=ma_phieu).first():
+        return jsonify({"success": False, "message": f"Mã phiếu '{ma_phieu}' đã tồn tại."}), 409
 
-    if not username.strip() or not full_name.strip():
+    prod = db.session.get(AoDaiProduct, product_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
 
-        click.echo("Tên đăng nhập và họ tên không được để trống.")
-        return
+    sl = parse_int(data.get("so_luong_nhap"))
+    don_gia = parse_float(data.get("don_gia_nhap"))
+    if sl is None or sl <= 0 or don_gia is None or don_gia < 0:
+        return jsonify(
+            {"success": False, "message": "Số lượng nhập phải > 0 và đơn giá không được âm."}
+        ), 400
 
-    if len(password) < 8:
-
-        click.echo("Mật khẩu phải có ít nhất 8 ký tự.")
-        return
-
-    existing_user = User.query.filter_by(
-        username=username.strip()
-    ).first()
-
-    if existing_user:
-
-        click.echo("Tên đăng nhập đã tồn tại!")
-        return
-
-    admin = User(
-        username=username.strip(),
-        full_name=full_name.strip(),
-        role="admin",
-        is_active_account=True
+    tong_tien = sl * don_gia
+    prod.so_luong_ton += sl
+    receipt = StockReceipt(
+        ma_phieu=ma_phieu,
+        nha_cung_cap=nha_cung_cap,
+        product_id=prod.id,
+        so_luong_nhap=sl,
+        don_gia_nhap=don_gia,
+        tong_tien=tong_tien,
+        ghi_chu=(data.get("ghi_chu") or "").strip(),
     )
+    db.session.add(receipt)
+    db.session.commit()
+    return jsonify({"success": True, "receipt": receipt.to_dict()}), 201
 
-    admin.set_password(password)
 
+# =========================================================
+# CUSTOMERS (KHÁCH HÀNG)
+# =========================================================
+
+@app.get("/api/customers")
+@login_required
+def api_get_customers():
+    q = (request.args.get("q") or "").strip()
+    query = Customer.query
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                Customer.ma_kh.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+                Customer.so_dien_thoai.ilike(pattern),
+            )
+        )
+    rows = query.order_by(Customer.id.desc()).all()
+    return jsonify({"success": True, "customers": [c.to_dict() for c in rows]})
+
+
+@app.post("/api/customers")
+@permission_required("manage_customers")
+def api_create_customer():
+    data = json_body()
+    ma_kh = (data.get("ma_kh") or "").strip().upper() or generate_code("KH", Customer, "ma_kh")
+    ho_ten = (data.get("ho_ten") or "").strip()
+    if not ho_ten:
+        return jsonify({"success": False, "message": "Họ tên khách hàng không được để trống."}), 400
+    if Customer.query.filter_by(ma_kh=ma_kh).first():
+        return jsonify({"success": False, "message": f"Mã khách hàng '{ma_kh}' đã tồn tại."}), 409
+
+    cust = Customer(
+        ma_kh=ma_kh,
+        ho_ten=ho_ten,
+        so_dien_thoai=(data.get("so_dien_thoai") or "").strip(),
+        email=(data.get("email") or "").strip(),
+        dia_chi=(data.get("dia_chi") or "").strip(),
+    )
+    db.session.add(cust)
+    db.session.commit()
+    return jsonify({"success": True, "customer": cust.to_dict()}), 201
+
+
+# =========================================================
+# ORDERS (QUẢN LÝ ĐƠN HÀNG)
+# =========================================================
+
+@app.get("/api/orders")
+@login_required
+def api_get_orders():
+    status = (request.args.get("status") or "").strip()
+    query = Order.query
+    if status and status != "Tất cả":
+        query = query.filter(Order.trang_thai == status)
+    rows = query.order_by(Order.id.desc()).all()
+    return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+
+@app.post("/api/orders")
+@permission_required("manage_orders")
+def api_create_order():
+    data = json_body()
+    ma_don_hang = (data.get("ma_don_hang") or "").strip().upper() or generate_code(
+        "DH", Order, "ma_don_hang"
+    )
+    khach_hang_id = parse_int(data.get("khach_hang_id"))
+    dia_chi_giao = (data.get("dia_chi_giao") or "").strip()
+    sdt_nhan = (data.get("so_dien_thoai_nhan") or "").strip()
+
+    # Hỗ trợ cả mảng `items` lẫn dạng đơn lẻ `product_id` + `so_luong`
+    raw_items = data.get("items")
+    if not raw_items and data.get("product_id"):
+        raw_items = [{"product_id": data.get("product_id"), "so_luong": data.get("so_luong", 1)}]
+
+    if khach_hang_id is None or not raw_items or not dia_chi_giao or not sdt_nhan:
+        return jsonify({"success": False, "message": "Vui lòng nhập đầy đủ thông tin đơn hàng."}), 400
+    if Order.query.filter_by(ma_don_hang=ma_don_hang).first():
+        return jsonify({"success": False, "message": f"Mã đơn hàng '{ma_don_hang}' đã tồn tại."}), 409
+
+    cust = db.session.get(Customer, khach_hang_id)
+    if not cust:
+        return jsonify({"success": False, "message": "Khách hàng không tồn tại."}), 404
+
+    giam_gia = parse_float(data.get("giam_gia"), 0.0)
+    if giam_gia is None or giam_gia < 0:
+        return jsonify({"success": False, "message": "Giảm giá không được âm."}), 400
+
+    parsed_items = []
+    tong_tien = 0.0
+    for entry in raw_items:
+        pid = parse_int(entry.get("product_id"))
+        sl = parse_int(entry.get("so_luong"), 1)
+        if pid is None or sl is None or sl <= 0:
+            return jsonify({"success": False, "message": "Sản phẩm hoặc số lượng không hợp lệ."}), 400
+        prod = db.session.get(AoDaiProduct, pid)
+        if not prod:
+            return jsonify({"success": False, "message": "Sản phẩm không tồn tại."}), 404
+        if prod.so_luong_ton < sl:
+            return jsonify(
+                {"success": False, "message": f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm."}
+            ), 400
+        line_total = prod.gia_ban * sl
+        tong_tien += line_total
+        parsed_items.append((prod, sl, line_total))
+
+    if giam_gia > tong_tien:
+        return jsonify({"success": False, "message": "Giảm giá không được lớn hơn tổng tiền."}), 400
+
+    thanh_toan = tong_tien - giam_gia
+    order = Order(
+        ma_don_hang=ma_don_hang,
+        khach_hang_id=cust.id,
+        tong_tien=tong_tien,
+        giam_gia=giam_gia,
+        thanh_toan=thanh_toan,
+        phuong_thuc_tt=(data.get("phuong_thuc_tt") or "Thanh toán tại cửa hàng").strip(),
+        kenh_ban="Tại quầy",
+        dia_chi_giao=dia_chi_giao,
+        so_dien_thoai_nhan=sdt_nhan,
+        trang_thai="Chờ xác nhận",
+        ghi_chu=(data.get("ghi_chu") or "").strip(),
+    )
+    db.session.add(order)
+    db.session.flush()
+
+    for prod, sl, line_total in parsed_items:
+        prod.so_luong_ton -= sl
+        db.session.add(
+            OrderItem(
+                order_id=order.id,
+                product_id=prod.id,
+                ma_sp=prod.ma_sp,
+                ten_sp=prod.ten_sp,
+                kich_co=prod.kich_co,
+                mau_sac=prod.mau_sac,
+                so_luong=sl,
+                don_gia=prod.gia_ban,
+                thanh_tien=line_total,
+            )
+        )
+
+    db.session.commit()
+    return jsonify({"success": True, "order": order.to_dict()}), 201
+
+
+@app.put("/api/orders/<int:order_id>/status")
+@permission_required("manage_orders")
+def api_update_order_status(order_id):
+    order = db.session.get(Order, order_id)
+    if not order:
+        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+    new_status = (json_body().get("trang_thai") or "").strip()
+    if new_status not in ORDER_STATUSES:
+        return jsonify({"success": False, "message": "Trạng thái không hợp lệ."}), 400
+
+    # Nếu chuyển sang Đã hủy -> hoàn tồn kho cho toàn bộ sản phẩm trong đơn
+    if order.trang_thai != "Đã hủy" and new_status == "Đã hủy":
+        for item in order.items:
+            if item.san_pham:
+                item.san_pham.so_luong_ton += item.so_luong
+
+    # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tồn kho rồi trừ lại
+    elif order.trang_thai == "Đã hủy" and new_status != "Đã hủy":
+        for item in order.items:
+            if not item.san_pham or item.san_pham.so_luong_ton < item.so_luong:
+                return jsonify(
+                    {
+                        "success": False,
+                        "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'.",
+                    }
+                ), 400
+        for item in order.items:
+            item.san_pham.so_luong_ton -= item.so_luong
+
+    order.trang_thai = new_status
+    db.session.commit()
+    return jsonify({"success": True, "order": order.to_dict()})
+
+
+# =========================================================
+# ADMIN ACCOUNT MANAGEMENT
+# =========================================================
+
+@app.get("/api/admin/users")
+@permission_required("manage_accounts")
+def api_get_users():
+    users = User.query.order_by(User.id.asc()).all()
+    return jsonify({"success": True, "users": [u.to_dict() for u in users]})
+
+
+@app.post("/api/admin/users")
+@permission_required("manage_accounts")
+def api_create_user():
+    data = json_body()
+    username = (data.get("username") or "").strip().lower()
+    full_name = (data.get("full_name") or "").strip()
+    password = data.get("password") or ""
+    role = data.get("role") or "employee"
+
+    if not username or not full_name or len(password) < 8 or role not in ROLES:
+        return jsonify(
+            {"success": False, "message": "Thông tin không hợp lệ (mật khẩu tối thiểu 8 ký tự)."}
+        ), 400
+    if User.query.filter_by(username=username).first():
+        return jsonify({"success": False, "message": "Tên đăng nhập đã tồn tại."}), 409
+
+    u = User(username=username, full_name=full_name, role=role, is_active_account=True)
+    u.set_password(password)
+    db.session.add(u)
+    db.session.commit()
+    return jsonify({"success": True, "user": u.to_dict()}), 201
+
+
+@app.put("/api/admin/users/<int:user_id>/status")
+@permission_required("manage_accounts")
+def api_update_user_status(user_id):
+    u = db.session.get(User, user_id)
+    if not u:
+        return jsonify({"success": False, "message": "Không tìm thấy tài khoản."}), 404
+    active = json_body().get("active")
+    if not isinstance(active, bool):
+        return jsonify({"success": False, "message": "Trạng thái phải là true/false."}), 400
+    if u.id == current_user.id and not active:
+        return jsonify(
+            {"success": False, "message": "Không thể tự khóa tài khoản đang đăng nhập."}
+        ), 400
+    if u.role == "admin" and u.is_active_account and not active and count_active_admins() <= 1:
+        return jsonify(
+            {"success": False, "message": "Không thể khóa Admin hoạt động cuối cùng."}
+        ), 400
+
+    u.is_active_account = active
+    db.session.commit()
+    return jsonify({"success": True, "user": u.to_dict()})
+
+
+@app.put("/api/admin/users/<int:user_id>/role")
+@permission_required("manage_accounts")
+def api_update_user_role(user_id):
+    u = db.session.get(User, user_id)
+    if not u:
+        return jsonify({"success": False, "message": "Không tìm thấy tài khoản."}), 404
+    role = (json_body().get("role") or "").strip()
+    if role not in ROLES:
+        return jsonify({"success": False, "message": "Vai trò không hợp lệ."}), 400
+    if u.role == "admin" and role != "admin" and u.is_active_account and count_active_admins() <= 1:
+        return jsonify(
+            {"success": False, "message": "Không thể hạ quyền Admin hoạt động cuối cùng."}
+        ), 400
+
+    u.role = role
+    db.session.commit()
+    return jsonify({"success": True, "user": u.to_dict()})
+
+
+# =========================================================
+# SEED INITIAL DATA & RUN
+# =========================================================
+
+def _ensure_missing_columns():
+    """Tự động bổ sung cột mới nếu bảng đã tồn tại từ bản trước."""
     try:
-
-        db.session.add(admin)
-        db.session.commit()
-
-        click.echo("Tạo tài khoản Admin thành công!")
-
-    except Exception:
-
-        db.session.rollback()
-
-        click.echo("Không thể tạo tài khoản Admin.")
+        inspector = inspect(db.engine)
+        if inspector.has_table("san_pham_ao_dai"):
+            cols = {col["name"] for col in inspector.get_columns("san_pham_ao_dai")}
+            if "image_url" not in cols:
+                with db.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE san_pham_ao_dai ADD image_url VARCHAR(500)"))
+    except Exception as exc:
+        print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
 
 
-# 23. CHAY UNG DUNG
+def seed_data():
+    db.create_all()
+    _ensure_missing_columns()
+    if not User.query.first():
+        seed_users = [
+            ("admin", "Quản Trị Viên", "Admin@123", "admin"),
+            ("manager", "Quản Lý Cửa Hàng", "Manager@123", "manager"),
+            ("staff", "Nhân Viên Bán Hàng", "Staff@123", "employee"),
+        ]
+        for uname, fname, pwd, role in seed_users:
+            u = User(username=uname, full_name=fname, role=role, is_active_account=True)
+            u.set_password(pwd)
+            db.session.add(u)
+
+    if not AoDaiProduct.query.first():
+        db.session.add_all(
+            [
+                AoDaiProduct(
+                    ma_sp="AD001",
+                    ten_sp="Áo Dài Lụa Tơ Tằm Tím Huế",
+                    loai_sp="Áo dài truyền thống",
+                    chat_lieu="Lụa tơ tằm Hà Đông",
+                    kich_co="M",
+                    mau_sac="Tím Huế",
+                    mau_hex="#6d3b7d",
+                    gia_ban=1450000,
+                    so_luong_ton=12,
+                    nguong_toi_thieu=5,
+                    mo_ta="Áo dài truyền thống mềm mại, tà rủ thướt tha, phù hợp dự lễ và chụp ảnh.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD002",
+                    ten_sp="Áo Dài Cách Tân Thêu Sen Vàng",
+                    loai_sp="Áo dài cách tân",
+                    chat_lieu="Đũi tơ cao cấp",
+                    kich_co="S",
+                    mau_sac="Vàng nhạt",
+                    mau_hex="#d4a03e",
+                    gia_ban=1150000,
+                    so_luong_ton=4,
+                    nguong_toi_thieu=5,
+                    mo_ta="Thiết kế tay lỡ trẻ trung, họa tiết sen thêu tay tinh xảo.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD003",
+                    ten_sp="Áo Dài Cưới Gấm Hoàng Gia Đỏ Son",
+                    loai_sp="Áo dài cưới hỏi",
+                    chat_lieu="Gấm Thượng Hải",
+                    kich_co="L",
+                    mau_sac="Đỏ son",
+                    mau_hex="#9c1c22",
+                    gia_ban=2950000,
+                    so_luong_ton=6,
+                    nguong_toi_thieu=3,
+                    mo_ta="Gấm dệt phượng hoàng sang trọng, đính kết thủ công cao cấp cho ngày trọng đại.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD004",
+                    ten_sp="Áo Dài Tơ Organza Trắng Ngọc Trai",
+                    loai_sp="Áo dài cách tân",
+                    chat_lieu="Tơ Organza",
+                    kich_co="M",
+                    mau_sac="Trắng ngọc",
+                    mau_hex="#cfc6b8",
+                    gia_ban=1350000,
+                    so_luong_ton=15,
+                    nguong_toi_thieu=5,
+                    mo_ta="Phom 4 tà bay bổng, cổ tròn đính ngọc trai nhẹ nhàng, thanh lịch.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD005",
+                    ten_sp="Áo Dài Nhung The Xanh Cổ Vịt",
+                    loai_sp="Áo dài dạ hội",
+                    chat_lieu="Nhung mềm co giãn",
+                    kich_co="L",
+                    mau_sac="Xanh cổ vịt",
+                    mau_hex="#145c63",
+                    gia_ban=2350000,
+                    so_luong_ton=2,
+                    nguong_toi_thieu=4,
+                    mo_ta="Chất nhung mịn sang trọng, tôn dáng, thích hợp cho sự kiện và trung niên.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD006",
+                    ten_sp="Áo Dài Nữ Sinh Lụa Thái Tuấn",
+                    loai_sp="Áo dài truyền thống",
+                    chat_lieu="Lụa Thái Tuấn",
+                    kich_co="S",
+                    mau_sac="Trắng tinh khôi",
+                    mau_hex="#e6dfd3",
+                    gia_ban=790000,
+                    so_luong_ton=20,
+                    nguong_toi_thieu=6,
+                    mo_ta="Vải thoáng mát, ít nhăn, giữ phom đẹp suốt cả ngày dài.",
+                ),
+            ]
+        )
+
+    if not Customer.query.first():
+        db.session.add_all(
+            [
+                Customer(
+                    ma_kh="KH001",
+                    ho_ten="Nguyễn Thị Lan",
+                    so_dien_thoai="0912345678",
+                    email="lan@example.com",
+                    dia_chi="12 Lê Lợi, TP. Huế",
+                ),
+                Customer(
+                    ma_kh="KH002",
+                    ho_ten="Lê Hoàng Hà",
+                    so_dien_thoai="0987654321",
+                    email="ha@example.com",
+                    dia_chi="45 Bạch Đằng, Hải Châu, Đà Nẵng",
+                ),
+            ]
+        )
+
+    db.session.commit()
+
+
+def init_database():
+    if app.config.get("_DB_INITIALIZED") or app.config.get("TESTING"):
+        return
+    ensure_sqlserver_database()
+    with app.app_context():
+        seed_data()
+    app.config["_DB_INITIALIZED"] = True
+
+
+@app.before_request
+def _ensure_db_ready():
+    if not app.config.get("_DB_INITIALIZED") and not app.config.get("TESTING"):
+        init_database()
 
 
 if __name__ == "__main__":
-
+    init_database()
+    port = int(os.environ.get("PORT", 5000))
     app.run(
-        host="127.0.0.1",
-        port=5000,
-        debug=True
+        host="0.0.0.0",
+        port=port,
+        debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true",
     )
-
