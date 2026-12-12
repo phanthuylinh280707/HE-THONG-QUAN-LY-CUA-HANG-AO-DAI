@@ -6,8 +6,11 @@ import pyodbc # type: ignore
 
 <<<<<<< HEAD
 =======
+<<<<<<< HEAD
+=======
 
 >>>>>>> origin/develop
+>>>>>>> 0ce3b2109aa9f41ea67e7b727b7b9d824b14808c
 @dataclass
 class InventoryItem:
     ma_chi_tiet_sp: str
