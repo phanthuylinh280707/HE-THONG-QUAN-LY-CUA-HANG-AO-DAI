@@ -17,7 +17,7 @@ from flask_login import (
     login_user,
     logout_user,
 )
-from sqlalchemy import or_
+from sqlalchemy import inspect, or_, text
 
 from models import (
     ORDER_STATUSES,
@@ -73,17 +73,29 @@ def build_odbc_connection_string(database: str | None = None) -> str:
 
 
 def build_database_uri() -> str:
-    # Ưu tiên biến DATABASE_URL nếu được cấu hình (ví dụ khi deploy trên Render Linux hoặc cloud DB)
+    # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình
     direct_url = os.environ.get("DATABASE_URL", "").strip()
     if direct_url:
         return direct_url
-    odbc_str = build_odbc_connection_string()
-    return f"mssql+pyodbc:///?odbc_connect={quote_plus(odbc_str)}"
+
+    # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
+    has_explicit_sql_server = bool(os.environ.get("SQL_SERVER", "").strip())
+    if os.name == "nt" or has_explicit_sql_server:
+        try:
+            import pyodbc  # noqa: F401
+            odbc_str = build_odbc_connection_string()
+            return f"mssql+pyodbc:///?odbc_connect={quote_plus(odbc_str)}"
+        except ImportError:
+            pass
+
+    # 3. Fallback an toàn cho môi trường Linux cloud (như Render Free) khi chưa cấu hình DATABASE_URL
+    return "sqlite:///quan_ly_cua_hang_ao_dai_v2.db"
 
 
 def ensure_sqlserver_database():
-    """Tự động tạo database trên SQL Server nếu chưa tồn tại."""
-    if os.environ.get("DATABASE_URL", "").strip():
+    """Tự động tạo database trên SQL Server nếu đang dùng mssql+pyodbc."""
+    uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    if not uri.startswith("mssql+pyodbc"):
         return
     try:
         import pyodbc
@@ -1023,8 +1035,22 @@ def api_update_user_role(user_id):
 # SEED INITIAL DATA & RUN
 # =========================================================
 
+def _ensure_missing_columns():
+    """Tự động bổ sung cột mới nếu bảng đã tồn tại từ bản trước."""
+    try:
+        inspector = inspect(db.engine)
+        if inspector.has_table("san_pham_ao_dai"):
+            cols = {col["name"] for col in inspector.get_columns("san_pham_ao_dai")}
+            if "image_url" not in cols:
+                with db.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE san_pham_ao_dai ADD image_url VARCHAR(500)"))
+    except Exception as exc:
+        print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
+
+
 def seed_data():
     db.create_all()
+    _ensure_missing_columns()
     if not User.query.first():
         seed_users = [
             ("admin", "Quản Trị Viên", "Admin@123", "admin"),
