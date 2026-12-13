@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import quote_plus
 
@@ -416,25 +416,112 @@ def api_dashboard():
     orders = Order.query.all()
     customers_count = Customer.query.count()
 
-    alerts = [p.to_dict() for p in products if p.can_canh_bao]
+    can_view_reports = current_user.has_permission("view_reports")
+    alerts_objs = sorted(
+        [p for p in products if p.can_canh_bao],
+        key=lambda p: (p.so_luong_ton, -(p.nguong_toi_thieu - p.so_luong_ton)),
+    )
+    alerts = [p.to_dict() for p in alerts_objs]
+    out_of_stock_count = sum(1 for p in alerts_objs if p.so_luong_ton <= 0)
+
     valid_orders = [o for o in orders if o.trang_thai != "Đã hủy"]
-    revenue = sum(o.thanh_toan for o in valid_orders)
-    online_orders = sum(1 for o in orders if o.kenh_ban == "Online")
+    completed_orders = [o for o in valid_orders if o.trang_thai == "Hoàn thành"]
+    processing_orders = [o for o in valid_orders if o.trang_thai != "Hoàn thành"]
+    cancelled_orders = [o for o in orders if o.trang_thai == "Đã hủy"]
+
+    online_orders = [o for o in valid_orders if o.kenh_ban == "Online"]
+    pos_orders = [o for o in valid_orders if o.kenh_ban != "Online"]
     pending_orders = sum(1 for o in orders if o.trang_thai == "Chờ xác nhận")
+
+    kpi = {
+        "total_products": len(products),
+        "total_stock": sum(p.so_luong_ton for p in products),
+        "low_stock_count": len(alerts),
+        "out_of_stock_count": out_of_stock_count,
+        "total_orders": len(orders),
+        "valid_orders": len(valid_orders),
+        "online_orders": len(online_orders),
+        "pos_orders": len(pos_orders),
+        "pending_orders": pending_orders,
+        "completed_orders": len(completed_orders),
+        "cancelled_orders": len(cancelled_orders),
+        "total_customers": customers_count,
+    }
+
+    revenue_by_day = []
+    top_products = []
+
+    if can_view_reports:
+        revenue = sum(float(o.thanh_toan or 0) for o in valid_orders)
+        completed_revenue = sum(float(o.thanh_toan or 0) for o in completed_orders)
+        processing_revenue = sum(float(o.thanh_toan or 0) for o in processing_orders)
+        online_revenue = sum(float(o.thanh_toan or 0) for o in online_orders)
+        pos_revenue = sum(float(o.thanh_toan or 0) for o in pos_orders)
+        total_discount = sum(float(o.giam_gia or 0) for o in valid_orders)
+        avg_order_value = round(revenue / len(valid_orders), 0) if valid_orders else 0.0
+        inventory_value = sum(float(p.gia_ban or 0) * int(p.so_luong_ton or 0) for p in products)
+
+        kpi.update(
+            {
+                "revenue": revenue,
+                "completed_revenue": completed_revenue,
+                "processing_revenue": processing_revenue,
+                "online_revenue": online_revenue,
+                "pos_revenue": pos_revenue,
+                "total_discount": total_discount,
+                "avg_order_value": avg_order_value,
+                "inventory_value": inventory_value,
+            }
+        )
+
+        # Doanh thu theo 7 ngày gần nhất
+        today = datetime.now(timezone.utc).date()
+        day_buckets = {}
+        for i in range(6, -1, -1):
+            d = today - timedelta(days=i)
+            key = d.strftime("%Y-%m-%d")
+            day_buckets[key] = {"key": key, "label": d.strftime("%d/%m"), "revenue": 0.0, "orders": 0}
+        for o in valid_orders:
+            if o.ngay_dat:
+                k = o.ngay_dat.strftime("%Y-%m-%d")
+                if k in day_buckets:
+                    day_buckets[k]["revenue"] += float(o.thanh_toan or 0)
+                    day_buckets[k]["orders"] += 1
+        revenue_by_day = list(day_buckets.values())
+
+        # Top 5 sản phẩm bán chạy nhất (không gồm đơn hủy)
+        prod_stats = {}
+        prod_stock_map = {p.id: p.so_luong_ton for p in products}
+        for o in valid_orders:
+            for item in o.items:
+                entry = prod_stats.setdefault(
+                    item.product_id,
+                    {
+                        "product_id": item.product_id,
+                        "ma_sp": item.ma_sp,
+                        "ten_sp": item.ten_sp,
+                        "so_luong_ban": 0,
+                        "doanh_thu": 0.0,
+                        "so_luong_ton": prod_stock_map.get(item.product_id, 0),
+                    },
+                )
+                entry["so_luong_ban"] += int(item.so_luong or 0)
+                entry["doanh_thu"] += float(item.thanh_tien or 0)
+
+        top_products = sorted(
+            prod_stats.values(),
+            key=lambda x: (x["so_luong_ban"], x["doanh_thu"]),
+            reverse=True,
+        )[:5]
 
     return jsonify(
         {
             "success": True,
-            "kpi": {
-                "total_products": len(products),
-                "total_stock": sum(p.so_luong_ton for p in products),
-                "low_stock_count": len(alerts),
-                "total_orders": len(orders),
-                "online_orders": online_orders,
-                "pending_orders": pending_orders,
-                "total_customers": customers_count,
-                "revenue": revenue,
-            },
+            "role": current_user.role,
+            "can_view_reports": can_view_reports,
+            "kpi": kpi,
+            "revenue_by_day": revenue_by_day,
+            "top_products": top_products,
             "alerts": alerts,
         }
     )
@@ -1077,6 +1164,99 @@ def seed_data():
         )
 
     seed_default_vouchers()
+    db.session.flush()
+
+    if not Order.query.first():
+        kh1 = Customer.query.filter_by(ma_kh="KH001").first()
+        kh2 = Customer.query.filter_by(ma_kh="KH002").first()
+        p_map = {p.ma_sp: p for p in AoDaiProduct.query.all()}
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if kh1 and kh2 and all(k in p_map for k in ("AD001", "AD003", "AD007", "AD008", "AD009")):
+            sample_specs = [
+                {
+                    "ma_don_hang": "DH260001",
+                    "customer": kh1,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Chuyển khoản ngân hàng",
+                    "trang_thai": "Hoàn thành",
+                    "ma_giam_gia": "AODAI10",
+                    "giam_gia": 295000.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=3),
+                    "items": [(p_map["AD003"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260002",
+                    "customer": kh2,
+                    "kenh_ban": "Tại quầy",
+                    "phuong_thuc_tt": "Thanh toán tại cửa hàng",
+                    "trang_thai": "Hoàn thành",
+                    "ma_giam_gia": None,
+                    "giam_gia": 0.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=2),
+                    "items": [(p_map["AD001"], 1), (p_map["AD007"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260003",
+                    "customer": kh1,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Thanh toán khi nhận hàng (COD)",
+                    "trang_thai": "Đang giao hàng",
+                    "ma_giam_gia": "TET2026",
+                    "giam_gia": 100000.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=1),
+                    "items": [(p_map["AD008"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260004",
+                    "customer": kh2,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Chuyển khoản ngân hàng",
+                    "trang_thai": "Chờ xác nhận",
+                    "ma_giam_gia": "CHAOBAO",
+                    "giam_gia": 50000.0,
+                    "phi_ship": 30000.0,
+                    "ngay_dat": now_utc,
+                    "items": [(p_map["AD009"], 1)],
+                },
+            ]
+            for spec in sample_specs:
+                sub = sum(prod.gia_ban * qty for prod, qty in spec["items"])
+                pay = max(0.0, sub - spec["giam_gia"]) + spec["phi_ship"]
+                ord_obj = Order(
+                    ma_don_hang=spec["ma_don_hang"],
+                    khach_hang_id=spec["customer"].id,
+                    tong_tien=sub,
+                    giam_gia=spec["giam_gia"],
+                    ma_giam_gia=spec["ma_giam_gia"],
+                    phi_ship=spec["phi_ship"],
+                    thanh_toan=pay,
+                    phuong_thuc_tt=spec["phuong_thuc_tt"],
+                    kenh_ban=spec["kenh_ban"],
+                    dia_chi_giao=spec["customer"].dia_chi or "TP. Huế",
+                    so_dien_thoai_nhan=spec["customer"].so_dien_thoai or "0912345678",
+                    trang_thai=spec["trang_thai"],
+                    ngay_dat=spec["ngay_dat"],
+                )
+                db.session.add(ord_obj)
+                db.session.flush()
+                for prod, qty in spec["items"]:
+                    db.session.add(
+                        OrderItem(
+                            order_id=ord_obj.id,
+                            product_id=prod.id,
+                            ma_sp=prod.ma_sp,
+                            ten_sp=prod.ten_sp,
+                            kich_co=prod.kich_co,
+                            mau_sac=prod.mau_sac,
+                            so_luong=qty,
+                            don_gia=prod.gia_ban,
+                            thanh_tien=prod.gia_ban * qty,
+                        )
+                    )
+
     db.session.commit()
 
 

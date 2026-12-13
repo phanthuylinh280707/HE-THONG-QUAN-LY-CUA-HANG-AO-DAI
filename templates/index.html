@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261213b" />
 </head>
 <body>
   <!-- TOP NAVIGATION -->
@@ -155,8 +155,11 @@
       <div id="adminAppBox" style="display:none;">
         <div class="panel" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
           <div>
-            <strong id="adminUserName" style="color:var(--crimson);"></strong>
-            <span id="adminUserRole" class="badge badge-info" style="margin-left:8px;"></span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong id="adminUserName" style="color:var(--crimson);font-size:16px;"></strong>
+              <span id="adminUserRole" class="badge badge-info"></span>
+            </div>
+            <div id="adminRoleScope" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
           </div>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-outline btn-sm" onclick="refreshAdminData()">↻ Làm mới dữ liệu</button>
@@ -165,43 +168,121 @@
         </div>
 
         <div class="admin-tabs">
-          <button class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan</button>
-          <button class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
+          <button id="tabDashboardBtn" class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan & Doanh thu</button>
+          <button id="tabProductsBtn" class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
           <button id="tabAddAoDaiBtn" class="tab-btn" data-tab="add-aodai" onclick="switchAdminTab('add-aodai')" style="display:none;">➕ Thêm Áo Dài & Ảnh</button>
-          <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
-          <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
-          <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
+          <button id="tabReceiptsBtn" class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
+          <button id="tabOrdersBtn" class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
+          <button id="tabCustomersBtn" class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
           <button id="tabVouchersBtn" class="tab-btn" data-tab="vouchers" onclick="switchAdminTab('vouchers')" style="display:none;">🎟️ Mã giảm giá</button>
           <button id="tabUsersBtn" class="tab-btn" data-tab="users" onclick="switchAdminTab('users')" style="display:none;">🔐 Tài khoản</button>
         </div>
 
         <!-- TAB: DASHBOARD -->
         <div id="admin-tab-dashboard" class="admin-tab-panel">
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-label">Doanh thu (không gồm hủy)</div>
-              <div id="kpiRevenue" class="kpi-value">0 đ</div>
+          <!-- KPI DÀNH CHO ADMIN / QUẢN LÝ (CÓ QUYỀN XEM DOANH THU) -->
+          <div id="revenueDashboardSection">
+            <div class="kpi-grid">
+              <div class="kpi-card kpi-highlight">
+                <div class="kpi-label">💰 Tổng doanh thu (không gồm hủy)</div>
+                <div id="kpiRevenue" class="kpi-value">0 đ</div>
+                <div id="kpiRevenueSub" class="kpi-sub"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">🛒 Doanh thu Online / Tại quầy</div>
+                <div id="kpiChannelRevenue" class="kpi-value" style="font-size:17px;">0 đ</div>
+                <div id="kpiChannelSub" class="kpi-sub"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">🧾 Tổng đơn hàng / Chờ xác nhận</div>
+                <div id="kpiOrders" class="kpi-value">0</div>
+                <div id="kpiOrdersSub" class="kpi-sub">Chờ xác nhận: <strong id="kpiPending">0</strong></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">👗 Tổng mẫu / Tồn kho</div>
+                <div id="kpiStock" class="kpi-value">0</div>
+                <div id="kpiStockSub" class="kpi-sub"></div>
+              </div>
+              <div class="kpi-card kpi-alert-card">
+                <div class="kpi-label">⚠️ Cảnh báo tồn kho thấp</div>
+                <div id="kpiLowStock" class="kpi-value">0</div>
+                <div id="kpiLowStockSub" class="kpi-sub"></div>
+              </div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Tổng đơn hàng (Online)</div>
-              <div id="kpiOrders" class="kpi-value">0</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Đơn chờ xác nhận</div>
-              <div id="kpiPending" class="kpi-value">0</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Tổng mẫu / Tổng tồn</div>
-              <div id="kpiStock" class="kpi-value">0</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Cảnh báo tồn thấp</div>
-              <div id="kpiLowStock" class="kpi-value">0</div>
+
+            <div class="dashboard-analytics-grid">
+              <div class="panel" style="margin-bottom:0;">
+                <div class="panel-head">
+                  <h3>📈 Doanh thu 7 ngày gần nhất</h3>
+                  <span id="kpiAvgOrder" class="badge badge-info">TB/đơn: 0 đ</span>
+                </div>
+                <div id="revenueChartBox" class="rev-chart-box"></div>
+                <div id="channelSplitBox" class="channel-split-box"></div>
+              </div>
+
+              <div class="panel" style="margin-bottom:0;">
+                <div class="panel-head">
+                  <h3>🏆 Top 5 mẫu Áo Dài bán chạy</h3>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Mẫu áo dài</th>
+                        <th>Đã bán</th>
+                        <th>Doanh thu</th>
+                        <th>Tồn</th>
+                      </tr>
+                    </thead>
+                    <tbody id="topProductsBody"></tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="panel">
+
+          <!-- TỔNG QUAN DÀNH RIÊNG CHO NHÂN VIÊN BÁN HÀNG (ẨN DOANH THU) -->
+          <div id="staffDashboardSection" style="display:none;">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">⏳ Đơn chờ xác nhận</div>
+                <div id="staffKpiPending" class="kpi-value">0</div>
+                <div class="kpi-sub">Cần liên hệ xác nhận sớm</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">🧾 Tổng đơn hàng</div>
+                <div id="staffKpiOrders" class="kpi-value">0</div>
+                <div class="kpi-sub">Online & Tại quầy</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">👥 Tổng khách hàng</div>
+                <div id="staffKpiCustomers" class="kpi-value">0</div>
+                <div class="kpi-sub">Đang chăm sóc</div>
+              </div>
+              <div class="kpi-card kpi-alert-card">
+                <div class="kpi-label">⚠️ Mẫu sắp hết / hết hàng</div>
+                <div id="staffKpiLowStock" class="kpi-value">0</div>
+                <div class="kpi-sub">Lưu ý khi tư vấn khách</div>
+              </div>
+            </div>
+            <div class="panel" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+              <div>
+                <strong style="color:var(--crimson);">💼 Lối tắt công việc Nhân viên bán hàng</strong>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">Xử lý đơn đặt hàng Online, cập nhật trạng thái giao và quản lý thông tin khách hàng.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="switchAdminTab('orders')">🧾 Xử lý đơn hàng</button>
+                <button class="btn btn-outline btn-sm" onclick="switchAdminTab('customers')">👥 Quản lý khách hàng</button>
+                <button class="btn btn-outline btn-sm" onclick="switchAdminTab('products')">👗 Tra cứu sản phẩm</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:20px;">
             <div class="panel-head">
               <h3>⚠️ Cảnh báo sản phẩm sắp hết / hết hàng</h3>
+              <span id="alertsSummaryBadge" class="badge badge-warn">Đang kiểm tra...</span>
             </div>
             <div class="table-wrap">
               <table>
@@ -911,6 +992,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261213b"></script>
 </body>
 </html>
