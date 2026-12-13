@@ -149,3 +149,28 @@ def test_price_range_filter_and_image_url(client):
     )
     assert created.status_code == 201
     assert created.get_json()["product"]["image_url"] == "https://example.com/aodai.jpg"
+
+
+def test_checkout_same_product_with_different_sizes(client):
+    p1 = client.get("/api/store/products").get_json()["products"][0]
+    stock_before = p1["so_luong_ton"]
+
+    res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Trần Thanh Mai",
+            "so_dien_thoai": "0911223344",
+            "dia_chi_giao": "TP. Huế",
+            "items": [
+                {"product_id": p1["id"], "so_luong": 1, "kich_co": "S"},
+                {"product_id": p1["id"], "so_luong": 2, "kich_co": "XL"},
+            ],
+        },
+    )
+    assert res.status_code == 201
+    order = res.get_json()["order"]
+    assert len(order["items"]) == 2
+    sizes = {it["kich_co"]: it["so_luong"] for it in order["items"]}
+    assert sizes == {"S": 1, "XL": 2}
+    with aodai_app.app.app_context():
+        assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == stock_before - 3
