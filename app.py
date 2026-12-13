@@ -324,10 +324,43 @@ def api_store_products():
         }
     )
 
+    # Tính số lượng đã bán cho từng sản phẩm (từ các đơn không bị hủy)
+    sold_rows = (
+        db.session.query(OrderItem.product_id, db.func.sum(OrderItem.so_luong))
+        .join(Order, Order.id == OrderItem.order_id)
+        .filter(Order.trang_thai != "Đã hủy")
+        .group_by(OrderItem.product_id)
+        .all()
+    )
+    sold_map = {pid: int(qty or 0) for pid, qty in sold_rows}
+
+    def serialize_store_product(p):
+        d = p.to_dict()
+        d["da_ban"] = sold_map.get(p.id, 0)
+        return d
+
+    serialized_products = [serialize_store_product(p) for p in products]
+
+    # Top 3 sản phẩm nổi bật / bán chạy (ưu tiên bán nhiều + còn hàng + giá trị cao)
+    active_all = (
+        AoDaiProduct.query.filter(AoDaiProduct.trang_thai == "Đang kinh doanh").all()
+    )
+    featured_sorted = sorted(
+        active_all,
+        key=lambda p: (
+            1 if p.so_luong_ton > 0 else 0,
+            sold_map.get(p.id, 0),
+            p.gia_ban,
+        ),
+        reverse=True,
+    )[:3]
+    featured_products = [serialize_store_product(p) for p in featured_sorted]
+
     return jsonify(
         {
             "success": True,
-            "products": [p.to_dict() for p in products],
+            "products": serialized_products,
+            "featured_products": featured_products,
             "categories": all_categories,
             "sizes": all_sizes,
             "vouchers": [
@@ -1142,6 +1175,45 @@ def seed_data():
                     so_luong_ton=20,
                     nguong_toi_thieu=6,
                     mo_ta="Vải thoáng mát, ít nhăn, giữ phom đẹp suốt cả ngày dài.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD007",
+                    ten_sp="Áo Dài Lụa Thêu Hoa Đào Hồng Phấn",
+                    loai_sp="Áo dài cách tân",
+                    chat_lieu="Lụa tơ tằm",
+                    kich_co="M",
+                    mau_sac="Hồng phấn",
+                    mau_hex="#d4728c",
+                    gia_ban=1650000,
+                    so_luong_ton=9,
+                    nguong_toi_thieu=4,
+                    mo_ta="Sắc hồng phấn dịu dàng, thêu hoa đào nổi bật cho dịp lễ Tết và du xuân.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD008",
+                    ten_sp="Áo Dài Gấm Hoàng Yến Vàng Đồng",
+                    loai_sp="Áo dài dạ hội",
+                    chat_lieu="Gấm cao cấp",
+                    kich_co="XL",
+                    mau_sac="Vàng đồng",
+                    mau_hex="#b8862d",
+                    gia_ban=2450000,
+                    so_luong_ton=7,
+                    nguong_toi_thieu=3,
+                    mo_ta="Họa tiết dệt nổi sang trọng, đứng phom, phù hợp lễ cưới hỏi và sự kiện lớn.",
+                ),
+                AoDaiProduct(
+                    ma_sp="AD009",
+                    ten_sp="Áo Dài Voan Tơ Xanh Ngọc Bích",
+                    loai_sp="Áo dài truyền thống",
+                    chat_lieu="Voan tơ Nhật",
+                    kich_co="L",
+                    mau_sac="Xanh ngọc",
+                    mau_hex="#2d7d76",
+                    gia_ban=1280000,
+                    so_luong_ton=11,
+                    nguong_toi_thieu=4,
+                    mo_ta="Chất voan tơ nhẹ bay, mát mẻ, họa tiết vẽ tay tinh tế.",
                 ),
             ]
         )
