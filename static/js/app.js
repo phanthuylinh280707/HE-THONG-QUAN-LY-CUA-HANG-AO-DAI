@@ -851,6 +851,7 @@ async function loadDashboard() {
   try {
     const data = await apiFetch("/api/dashboard");
     const k = data.kpi;
+
     document.getElementById("kpiRevenue").textContent = fmtMoney(k.revenue);
     document.getElementById("kpiOrders").textContent = `${k.total_orders} (${k.online_orders} online)`;
     document.getElementById("kpiPending").textContent = k.pending_orders;
@@ -859,23 +860,132 @@ async function loadDashboard() {
 
     const tbody = document.getElementById("alertsBody");
     const alerts = data.alerts || [];
+
     if (!alerts.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Tồn kho ổn định, chưa có sản phẩm dưới ngưỡng cảnh báo.</td></tr>`;
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="empty-state">
+            Tồn kho ổn định, chưa có sản phẩm dưới ngưỡng cảnh báo.
+          </td>
+        </tr>`;
       return;
     }
-    tbody.innerHTML = alerts
-      .map(
-        (p) => `
-        <tr>
-          <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
-          <td>${escapeHtml(p.ten_sp)}</td>
-          <td><strong>${p.so_luong_ton}</strong></td>
-          <td>${p.nguong_toi_thieu}</td>
-          <td>+${p.goi_y_nhap} sản phẩm</td>
-          <td><span class="badge ${p.so_luong_ton <= 0 ? "badge-err" : "badge-warn"}">${escapeHtml(p.trang_thai_ton)}</span></td>
-        </tr>`
-      )
-      .join("");
+
+    tbody.innerHTML = alerts.map((p) => `
+      <tr>
+        <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
+        <td>${escapeHtml(p.ten_sp)}</td>
+        <td><strong>${p.so_luong_ton}</strong></td>
+        <td>${p.nguong_toi_thieu}</td>
+        <td>+${p.goi_y_nhap} sản phẩm</td>
+        <td>
+          <span class="badge ${p.so_luong_ton <= 0 ? "badge-err" : "badge-warn"}">
+            ${escapeHtml(p.trang_thai_ton)}
+          </span>
+        </td>
+        <td>
+          ${hasPerm("manage_inventory")
+            ? `<button type="button" onclick="quickReceipt(${p.id}, ${p.goi_y_nhap})">Nhập nhanh</button>`
+            : ""}
+          ${hasPerm("manage_products")
+            ? `<button type="button" onclick="editAlertThreshold(${p.id}, ${p.nguong_toi_thieu})">Chỉnh ngưỡng</button>`
+            : ""}
+        </td>
+      </tr>
+    `).join("");
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function quickReceipt(productId, suggestedQty) {
+  try {
+    if (!hasPerm("manage_inventory")) {
+      showToast("Bạn không có quyền nhập kho!", "error");
+      return;
+    }
+
+    const data = await apiFetch("/api/products");
+    const products = data.products || [];
+
+    const select = document.getElementById("rcProduct");
+
+    select.innerHTML = products.map((p) => `
+      <option value="${p.id}">
+        ${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)} (tồn: ${p.so_luong_ton})
+      </option>
+    `).join("");
+
+    select.value = String(productId);
+
+    if (select.value !== String(productId)) {
+      showToast("Không tìm thấy sản phẩm!", "error");
+      return;
+    }
+
+    document.getElementById("rcQty").value =
+      Math.max(1, Number(suggestedQty) || 1);
+
+    switchAdminTab("receipts");
+
+    showToast("Đã chọn sản phẩm. Hãy hoàn tất thông tin phiếu nhập!");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function editAlertThreshold(productId, currentThreshold) {
+  try {
+    if (!hasPerm("manage_products")) {
+      showToast("Bạn không có quyền chỉnh sửa sản phẩm!", "error");
+      return;
+    }
+
+    const input = prompt("Nhập ngưỡng tồn kho tối thiểu mới:", currentThreshold);
+
+    if (input === null) return;
+
+    const newThreshold = Number(input);
+
+    if (!Number.isInteger(newThreshold) || newThreshold < 0) {
+      showToast("Ngưỡng phải là số nguyên không âm!", "error");
+      return;
+    }
+
+    const data = await apiFetch("/api/products");
+    const products = data.products || [];
+    const product = products.find(
+      (p) => Number(p.id) === Number(productId)
+    );
+
+    if (!product) {
+      showToast("Không tìm thấy sản phẩm!", "error");
+      return;
+    }
+
+    await apiFetch(`/api/products/${productId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        ma_sp: product.ma_sp,
+        loai_sp: product.loai_sp,
+        ten_sp: product.ten_sp,
+        chat_lieu: product.chat_lieu,
+        kich_co: product.kich_co,
+        mau_sac: product.mau_sac,
+        gia_ban: Number(product.gia_ban),
+        so_luong_ton: Number(product.so_luong_ton),
+        nguong_toi_thieu: newThreshold,
+        mau_hex: product.mau_hex,
+        image_url: product.image_url,
+        trang_thai: product.trang_thai,
+        mo_ta: product.mo_ta,
+      }),
+    });
+
+    showToast("Cập nhật ngưỡng cảnh báo thành công!");
+    await refreshAdminData();
+
   } catch (err) {
     showToast(err.message, "error");
   }
