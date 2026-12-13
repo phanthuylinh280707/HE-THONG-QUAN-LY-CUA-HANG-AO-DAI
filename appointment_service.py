@@ -56,3 +56,32 @@ def tim_lich_hen_theo_ma(self, ma_lich_hen):
         return False, "Khong tim thay lich hen!"
 
     return True, lich_hen
+
+    # Cap nhat thong tin lich hen
+def cap_nhat_lich_hen(self, lich_hen):
+
+    if not isinstance(lich_hen, LichHen):
+        return False, "Thong tin lich hen khong hop le!"
+
+    if not lich_hen.ma_lich_hen or not lich_hen.ma_lich_hen.strip():
+        return False, "Ma lich hen khong duoc de trong!"
+
+    if not lich_hen.ma_kh or not lich_hen.ma_kh.strip():
+        return False, "Ma khach hang khong duoc de trong!"
+
+    if not isinstance(lich_hen.ngay_thu_do, date):
+        return False, "Ngay thu do khong hop le!"
+
+    if lich_hen.ngay_hen_giao_ao is not None:
+        if not isinstance(lich_hen.ngay_hen_giao_ao, date):
+            return False, "Ngay hen giao ao khong hop le!"
+
+    if not lich_hen.trang_thai or not lich_hen.trang_thai.strip():
+        return False, "Trang thai lich hen khong duoc de trong!"
+
+    ket_qua = self.kho_lich_hen.cap_nhat_lich_hen(lich_hen)
+
+    if not ket_qua:
+        return False, "Khong tim thay lich hen de cap nhat!"
+
+    return True, "Cap nhat lich hen thanh cong!"

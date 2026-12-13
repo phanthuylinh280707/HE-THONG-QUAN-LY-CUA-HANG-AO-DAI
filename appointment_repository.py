@@ -26,6 +26,42 @@ class KhoLichHen:
             "Trusted_Connection=yes;"
             "TrustServerCertificate=yes;"
         )
+    # Cap nhat thong tin lich hen
+    def cap_nhat_lich_hen(self, lich_hen):
+
+        cau_lenh = """
+            UPDATE dbo.APPOINTMENT
+            SET MaKH = ?,
+                NgayThuDo = ?,
+                NgayHenGiaoAo = ?,
+                TrangThai = ?,
+                GhiChu = ?
+            WHERE MaLichHen = ?
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+            try:
+                con_tro = ket_noi.cursor()
+
+                con_tro.execute(
+                    cau_lenh,
+                    lich_hen.ma_kh,
+                    lich_hen.ngay_thu_do,
+                    lich_hen.ngay_hen_giao_ao,
+                    lich_hen.trang_thai,
+                    lich_hen.ghi_chu,
+                    lich_hen.ma_lich_hen
+                )
+
+                ket_noi.commit()
+                so_dong_cap_nhat = con_tro.rowcount
+                con_tro.close()
+
+            except Exception:
+                ket_noi.rollback()
+                raise
+
+        return so_dong_cap_nhat > 0
 
     # Ket noi voi SQL Server
     def ket_noi(self):
