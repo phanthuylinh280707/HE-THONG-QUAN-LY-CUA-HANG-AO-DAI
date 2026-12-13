@@ -1095,6 +1095,108 @@ th {
   font-weight: 700;
 }
 
+/* SIZE SELECTOR PILLS & MEASUREMENT ADVISOR */
+.size-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.size-picker-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.size-pill {
+  min-width: 32px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #fffdfb;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.size-pill:hover {
+  border-color: var(--crimson);
+  color: var(--crimson);
+}
+
+.size-pill.active {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+  box-shadow: 0 3px 8px rgba(139, 30, 36, 0.22);
+}
+
+.measure-advisor {
+  background: #fff8ef;
+  border: 1px solid #e7d1ae;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.measure-advisor-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--crimson);
+  margin-bottom: 8px;
+}
+
+.measure-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.measure-inputs label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.measure-inputs input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 12px;
+  background: #fff;
+}
+
+.measure-result {
+  font-size: 12px;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #eefaf2;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+  display: none;
+}
+
+.measure-result.show {
+  display: block;
+}
+
+@media (max-width: 540px) {
+  .measure-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* PAGINATION BAR */
 .pagination-bar {
   margin-top: 28px;

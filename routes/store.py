@@ -487,8 +487,10 @@ def api_store_checkout():
     if phuong_thuc_tt not in PAYMENT_METHODS:
         phuong_thuc_tt = PAYMENT_METHODS[0]
 
-    # Gộp sản phẩm trùng ID trong giỏ để kiểm tra tồn kho chính xác
-    merged_qty = {}
+    # Kiểm tra từng dòng sản phẩm (hỗ trợ mua nhiều size khác nhau của cùng 1 mẫu áo dài)
+    allowed_sizes = {"S", "M", "L", "XL", "XXL", "FREE", "MAY ĐO"}
+    merged_by_variant = {}
+    total_by_product = {}
     for entry in raw_items:
         if not isinstance(entry, dict):
             return jsonify(
@@ -496,31 +498,40 @@ def api_store_checkout():
             ), 400
         pid = _parse_int(entry.get("product_id"))
         qty = _parse_int(entry.get("so_luong"))
+        raw_size = _safe_str(entry.get("kich_co")).upper()
         if pid is None or qty is None or qty <= 0:
             return jsonify(
                 {"success": False, "message": "Sản phẩm hoặc số lượng trong giỏ không hợp lệ."}
             ), 400
-        merged_qty[pid] = merged_qty.get(pid, 0) + qty
+        chosen_size = raw_size if raw_size in allowed_sizes else ""
+        key = (pid, chosen_size)
+        merged_by_variant[key] = merged_by_variant.get(key, 0) + qty
+        total_by_product[pid] = total_by_product.get(pid, 0) + qty
 
-    order_items = []
-    subtotal = 0.0
-
-    for pid, qty in merged_qty.items():
+    product_map = {}
+    for pid, total_qty in total_by_product.items():
         prod = db.session.get(AoDaiProduct, pid)
         if not prod or prod.trang_thai != "Đang kinh doanh":
             return jsonify(
                 {"success": False, "message": "Một sản phẩm trong giỏ không còn kinh doanh."}
             ), 404
-        if prod.so_luong_ton < qty:
+        if prod.so_luong_ton < total_qty:
             return jsonify(
                 {
                     "success": False,
                     "message": f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm trong kho.",
                 }
             ), 400
+        product_map[pid] = prod
+
+    order_items = []
+    subtotal = 0.0
+    for (pid, chosen_size), qty in merged_by_variant.items():
+        prod = product_map[pid]
+        final_size = chosen_size or prod.kich_co
         line_total = prod.gia_ban * qty
         subtotal += line_total
-        order_items.append((prod, qty, line_total))
+        order_items.append((prod, final_size, qty, line_total))
 
     discount, applied_code, voucher_err, voucher_obj = calculate_voucher_discount(
         voucher_code, subtotal
@@ -574,7 +585,7 @@ def api_store_checkout():
         db.session.add(order)
         db.session.flush()
 
-        for prod, qty, line_total in order_items:
+        for prod, final_size, qty, line_total in order_items:
             prod.so_luong_ton -= qty
             db.session.add(
                 OrderItem(
@@ -582,7 +593,7 @@ def api_store_checkout():
                     product_id=prod.id,
                     ma_sp=prod.ma_sp,
                     ten_sp=prod.ten_sp,
-                    kich_co=prod.kich_co,
+                    kich_co=final_size,
                     mau_sac=prod.mau_sac,
                     so_luong=qty,
                     don_gia=prod.gia_ban,
