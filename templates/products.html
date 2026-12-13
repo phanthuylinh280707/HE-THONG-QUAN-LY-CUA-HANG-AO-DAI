@@ -49,6 +49,20 @@
                     </div>
 
                     <p>Trạng thái: {{ product.trang_thai }}</p>
+
+                    <button type="button"
+                        onclick='openEditForm({
+                            ma_sp: {{ product.ma_sp | tojson }},
+                            ten_sp: {{ product.ten_sp | tojson }},
+                            chat_lieu: {{ product.chat_lieu | tojson }},
+                            mau_sac: {{ product.mau_sac | tojson }},
+                            kich_co: {{ product.kich_co | tojson }},
+                            gia_ban: {{ product.gia_ban | tojson }},
+                            so_luong_ton: {{ product.so_luong_ton | tojson }},
+                            image_url: {{ product.image_url | tojson }}
+                        })'>
+                        Sửa
+                    </button>
                 </div>
             </div>
             {% endfor %}
@@ -59,5 +73,6 @@
         </div>
         {% endif %}
     </div>
+{% include 'product_form.html' %}
 </body>
 </html>
