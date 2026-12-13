@@ -17,11 +17,17 @@ class DichVuLichHen:
             return False, "Thong tin lich hen khong hop le!"
 
         # 2. Kiem tra ma lich hen
-        if not lich_hen.ma_lich_hen or not lich_hen.ma_lich_hen.strip():
+        if not isinstance(lich_hen.ma_lich_hen, str):
+            return False, "Ma lich hen khong hop le!"
+
+        if not lich_hen.ma_lich_hen.strip():
             return False, "Ma lich hen khong duoc de trong!"
 
         # 3. Kiem tra ma khach hang
-        if not lich_hen.ma_kh or not lich_hen.ma_kh.strip():
+        if not isinstance(lich_hen.ma_kh, str):
+            return False, "Ma khach hang khong hop le!"
+
+        if not lich_hen.ma_kh.strip():
             return False, "Ma khach hang khong duoc de trong!"
 
         # 4. Kiem tra ngay thu do
@@ -34,7 +40,10 @@ class DichVuLichHen:
                 return False, "Ngay hen giao ao khong hop le!"
 
         # 6. Kiem tra trang thai
-        if not lich_hen.trang_thai or not lich_hen.trang_thai.strip():
+        if not isinstance(lich_hen.trang_thai, str):
+            return False, "Trang thai lich hen khong hop le!"
+
+        if not lich_hen.trang_thai.strip():
             return False, "Trang thai lich hen khong duoc de trong!"
 
         # 7. Luu lich hen vao repository
@@ -63,10 +72,16 @@ def cap_nhat_lich_hen(self, lich_hen):
     if not isinstance(lich_hen, LichHen):
         return False, "Thong tin lich hen khong hop le!"
 
-    if not lich_hen.ma_lich_hen or not lich_hen.ma_lich_hen.strip():
+    if not isinstance(lich_hen.ma_lich_hen, str):
+        return False, "Ma lich hen khong hop le!"
+    
+    if not lich_hen.ma_lich_hen.strip():
         return False, "Ma lich hen khong duoc de trong!"
 
-    if not lich_hen.ma_kh or not lich_hen.ma_kh.strip():
+    if not isinstance(lich_hen.ma_kh, str):
+        return False, "Ma khach hang khong hop le!"
+
+    if not lich_hen.ma_kh.strip():
         return False, "Ma khach hang khong duoc de trong!"
 
     if not isinstance(lich_hen.ngay_thu_do, date):
@@ -76,7 +91,10 @@ def cap_nhat_lich_hen(self, lich_hen):
         if not isinstance(lich_hen.ngay_hen_giao_ao, date):
             return False, "Ngay hen giao ao khong hop le!"
 
-    if not lich_hen.trang_thai or not lich_hen.trang_thai.strip():
+    if not isinstance(lich_hen.trang_thai, str):
+        return False, "Trang thai lich hen khong hop le!"
+
+    if not lich_hen.trang_thai.strip():
         return False, "Trang thai lich hen khong duoc de trong!"
 
     ket_qua = self.kho_lich_hen.cap_nhat_lich_hen(lich_hen)
