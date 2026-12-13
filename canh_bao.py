@@ -138,4 +138,19 @@ class LowStockAlertService:
                 conn.rollback()
                 raise ValueError("Không tìm thấy mã chi tiết sản phẩm.")
 
-            cursor.execute
+            cursor.execute(
+                """
+                SELECT MaChiTietSP, SoLuongTon, SoLuongToiThieu
+                FROM dbo.CHI_TIET_SAN_PHAM
+                WHERE MaChiTietSP = ?
+                """,
+                (ma_chi_tiet_sp,),
+            )
+            row = cursor.fetchone()
+            conn.commit()
+
+        return {
+            "ma_chi_tiet_sp": row.MaChiTietSP if row else ma_chi_tiet_sp,
+            "so_luong_ton": int(row.SoLuongTon) if row else 0,
+            "so_luong_toi_thieu": int(row.SoLuongToiThieu) if row else so_luong_toi_thieu_moi,
+        }

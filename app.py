@@ -9,15 +9,7 @@ try:
 except ImportError:
     pass
 
-<<<<<<< HEAD
 from flask import Flask, jsonify, render_template, request
-=======
-import click
-
-from flask import Flask, jsonify, request, render_template
-from flask_sqlalchemy import SQLAlchemy
-
->>>>>>> 08b4da631d841e6ddddc485361d4077aaff18b4b
 from flask_login import (
     LoginManager,
     current_user,
@@ -37,7 +29,17 @@ from models import (
     OrderItem,
     StockReceipt,
     User,
+    Voucher,
     db,
+)
+from routes.store import (
+    BANK_TRANSFER_INFO,
+    FREE_SHIPPING_THRESHOLD,
+    SHIPPING_FEE,
+    calculate_voucher_discount,
+    get_active_vouchers,
+    seed_default_vouchers,
+    store_bp,
 )
 
 def _pick_odbc_driver() -> str:
@@ -134,56 +136,17 @@ db.init_app(app)
 login_manager = LoginManager()
 login_manager.init_app(app)
 
+app.register_blueprint(store_bp)
+
 
 # =========================================================
-# VOUCHER & HELPER UTILITIES
+# HELPER UTILITIES
 # =========================================================
-
-VOUCHERS = {
-    "AODAI10": {
-        "type": "percent",
-        "value": 10,
-        "max_discount": 500000,
-        "min_order": 500000,
-        "label": "Giảm 10% (tối đa 500.000đ) cho đơn từ 500.000đ",
-    },
-    "TET2026": {
-        "type": "fixed",
-        "value": 100000,
-        "min_order": 1000000,
-        "label": "Giảm 100.000đ cho đơn từ 1.000.000đ",
-    },
-    "CHAOBAO": {
-        "type": "fixed",
-        "value": 50000,
-        "min_order": 0,
-        "label": "Giảm 50.000đ chào khách hàng mới",
-    },
-}
-
-
-def calculate_voucher_discount(code: str, subtotal: float):
-    clean = (code or "").strip().upper()
-    if not clean:
-        return 0.0, "", None
-    rule = VOUCHERS.get(clean)
-    if not rule:
-        return 0.0, "", f"Mã giảm giá '{clean}' không tồn tại."
-    if subtotal < rule.get("min_order", 0):
-        min_v = int(rule["min_order"])
-        return 0.0, "", f"Mã '{clean}' áp dụng cho đơn từ {min_v:,}đ.".replace(",", ".")
-    if rule["type"] == "percent":
-        discount = subtotal * (rule["value"] / 100.0)
-        if rule.get("max_discount"):
-            discount = min(discount, rule["max_discount"])
-    else:
-        discount = float(rule["value"])
-    discount = min(discount, subtotal)
-    return round(discount, 0), clean, None
 
 
 def json_body():
-    return request.get_json(silent=True) or {}
+    raw = request.get_json(silent=True)
+    return raw if isinstance(raw, dict) else {}
 
 
 def parse_int(val, default=None):
@@ -371,165 +334,12 @@ def api_store_products():
             "featured_products": featured_products,
             "categories": all_categories,
             "sizes": all_sizes,
-            "vouchers": [
-                {"code": code, "label": info["label"]} for code, info in VOUCHERS.items()
-            ],
+            "vouchers": [v.to_dict() for v in get_active_vouchers()],
+            "shipping_fee": SHIPPING_FEE,
+            "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
+            "bank_info": BANK_TRANSFER_INFO,
         }
     )
-
-
-@app.post("/api/store/voucher")
-def api_check_voucher():
-    data = json_body()
-    code = data.get("code") or ""
-    subtotal = parse_float(data.get("subtotal"), 0.0)
-    if subtotal < 0:
-        return jsonify({"success": False, "message": "Tổng tiền không hợp lệ."}), 400
-
-    discount, applied_code, err = calculate_voucher_discount(code, subtotal)
-    if err:
-        return jsonify({"success": False, "message": err}), 400
-    return jsonify(
-        {
-            "success": True,
-            "code": applied_code,
-            "discount": discount,
-            "final_total": max(0.0, subtotal - discount),
-            "message": f"Áp dụng mã {applied_code} thành công (-{int(discount):,}đ).".replace(
-                ",", "."
-            ),
-        }
-    )
-
-
-@app.post("/api/store/checkout")
-def api_store_checkout():
-    data = json_body()
-    ho_ten = (data.get("ho_ten") or "").strip()
-    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
-    email = (data.get("email") or "").strip()
-    dia_chi_giao = (data.get("dia_chi_giao") or "").strip()
-    phuong_thuc_tt = (data.get("phuong_thuc_tt") or PAYMENT_METHODS[0]).strip()
-    ghi_chu = (data.get("ghi_chu") or "").strip()
-    voucher_code = (data.get("ma_giam_gia") or "").strip()
-    raw_items = data.get("items") or []
-
-    if not ho_ten or not so_dien_thoai or not dia_chi_giao:
-        return jsonify(
-            {
-                "success": False,
-                "message": "Vui lòng nhập đầy đủ họ tên, số điện thoại và địa chỉ giao hàng.",
-            }
-        ), 400
-
-    if not isinstance(raw_items, list) or len(raw_items) == 0:
-        return jsonify({"success": False, "message": "Giỏ hàng đang trống."}), 400
-
-    if phuong_thuc_tt not in PAYMENT_METHODS:
-        phuong_thuc_tt = PAYMENT_METHODS[0]
-
-    # Gộp sản phẩm trùng ID trong giỏ để kiểm tra tồn kho chính xác
-    merged_qty = {}
-    for entry in raw_items:
-        pid = parse_int(entry.get("product_id"))
-        qty = parse_int(entry.get("so_luong"))
-        if pid is None or qty is None or qty <= 0:
-            return jsonify(
-                {"success": False, "message": "Sản phẩm hoặc số lượng trong giỏ không hợp lệ."}
-            ), 400
-        merged_qty[pid] = merged_qty.get(pid, 0) + qty
-
-    order_items = []
-    subtotal = 0.0
-
-    for pid, qty in merged_qty.items():
-        prod = db.session.get(AoDaiProduct, pid)
-        if not prod or prod.trang_thai != "Đang kinh doanh":
-            return jsonify(
-                {"success": False, "message": "Một sản phẩm trong giỏ không còn kinh doanh."}
-            ), 404
-        if prod.so_luong_ton < qty:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm trong kho.",
-                }
-            ), 400
-        line_total = prod.gia_ban * qty
-        subtotal += line_total
-        order_items.append((prod, qty, line_total))
-
-    discount, applied_code, voucher_err = calculate_voucher_discount(voucher_code, subtotal)
-    if voucher_err:
-        return jsonify({"success": False, "message": voucher_err}), 400
-
-    thanh_toan = max(0.0, subtotal - discount)
-
-    try:
-        # Tìm hoặc tạo khách hàng theo SĐT
-        customer = Customer.query.filter_by(so_dien_thoai=so_dien_thoai).first()
-        if not customer:
-            customer = Customer(
-                ma_kh=generate_code("KH", Customer, "ma_kh"),
-                ho_ten=ho_ten,
-                so_dien_thoai=so_dien_thoai,
-                email=email,
-                dia_chi=dia_chi_giao,
-            )
-            db.session.add(customer)
-            db.session.flush()
-        else:
-            customer.ho_ten = ho_ten
-            if email:
-                customer.email = email
-            customer.dia_chi = dia_chi_giao
-
-        order = Order(
-            ma_don_hang=generate_code("DH", Order, "ma_don_hang"),
-            khach_hang_id=customer.id,
-            tong_tien=subtotal,
-            giam_gia=discount,
-            ma_giam_gia=applied_code or None,
-            thanh_toan=thanh_toan,
-            phuong_thuc_tt=phuong_thuc_tt,
-            kenh_ban="Online",
-            dia_chi_giao=dia_chi_giao,
-            so_dien_thoai_nhan=so_dien_thoai,
-            trang_thai="Chờ xác nhận",
-            ghi_chu=ghi_chu,
-        )
-        db.session.add(order)
-        db.session.flush()
-
-        for prod, qty, line_total in order_items:
-            prod.so_luong_ton -= qty
-            db.session.add(
-                OrderItem(
-                    order_id=order.id,
-                    product_id=prod.id,
-                    ma_sp=prod.ma_sp,
-                    ten_sp=prod.ten_sp,
-                    kich_co=prod.kich_co,
-                    mau_sac=prod.mau_sac,
-                    so_luong=qty,
-                    don_gia=prod.gia_ban,
-                    thanh_tien=line_total,
-                )
-            )
-
-        db.session.commit()
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Đặt hàng thành công! Mã đơn của bạn là {order.ma_don_hang}.",
-                "order": order.to_dict(),
-            }
-        ), 201
-    except Exception:
-        db.session.rollback()
-        return jsonify(
-            {"success": False, "message": "Không thể tạo đơn hàng lúc này. Vui lòng thử lại."}
-        ), 500
 
 
 @app.get("/api/store/orders/lookup")
@@ -1080,11 +890,24 @@ def _ensure_missing_columns():
     """Tự động bổ sung cột mới nếu bảng đã tồn tại từ bản trước."""
     try:
         inspector = inspect(db.engine)
+        is_mssql = db.engine.dialect.name == "mssql"
+        add_kw = "ADD" if is_mssql else "ADD COLUMN"
         if inspector.has_table("san_pham_ao_dai"):
             cols = {col["name"] for col in inspector.get_columns("san_pham_ao_dai")}
             if "image_url" not in cols:
                 with db.engine.begin() as conn:
-                    conn.execute(text("ALTER TABLE san_pham_ao_dai ADD image_url VARCHAR(500)"))
+                    conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} image_url VARCHAR(500)"))
+        if inspector.has_table("don_hang"):
+            order_cols = {col["name"] for col in inspector.get_columns("don_hang")}
+            with db.engine.begin() as conn:
+                if "phi_ship" not in order_cols:
+                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
+                if "goi_qua" not in order_cols:
+                    bool_type = "BIT" if is_mssql else "BOOLEAN"
+                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} goi_qua {bool_type} NOT NULL DEFAULT 0"))
+                if "loi_chuc_thiep" not in order_cols:
+                    text_type = "NVARCHAR(MAX)" if is_mssql else "TEXT"
+                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} loi_chuc_thiep {text_type}"))
     except Exception as exc:
         print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
 
@@ -1246,6 +1069,7 @@ def seed_data():
             ]
         )
 
+    seed_default_vouchers()
     db.session.commit()
 
 
