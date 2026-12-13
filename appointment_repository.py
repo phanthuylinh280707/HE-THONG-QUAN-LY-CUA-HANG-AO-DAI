@@ -63,3 +63,21 @@ class KhoLichHen:
                 raise
 
         return True
+    
+        # Tim lich hen theo ma
+    def tim_lich_hen_theo_ma(self, ma_lich_hen):
+
+        cau_lenh = """
+            SELECT MaLichHen, MaKH, NgayThuDo,
+                   NgayHenGiaoAo, TrangThai, GhiChu
+            FROM dbo.APPOINTMENT
+            WHERE MaLichHen = ?
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+            con_tro = ket_noi.cursor()
+            con_tro.execute(cau_lenh, ma_lich_hen)
+            ket_qua = con_tro.fetchone()
+            con_tro.close()
+
+        return ket_qua

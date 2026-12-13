@@ -41,3 +41,18 @@ class DichVuLichHen:
         self.kho_lich_hen.them_lich_hen(lich_hen)
 
         return True, "Them lich hen thanh cong!"
+
+# Tim lich hen theo ma
+def tim_lich_hen_theo_ma(self, ma_lich_hen):
+
+    if not ma_lich_hen or not ma_lich_hen.strip():
+        return False, "Ma lich hen khong duoc de trong!"
+
+    lich_hen = self.kho_lich_hen.tim_lich_hen_theo_ma(
+        ma_lich_hen
+    )
+
+    if lich_hen is None:
+        return False, "Khong tim thay lich hen!"
+
+    return True, lich_hen
