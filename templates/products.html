@@ -48,7 +48,25 @@
                         Số lượng tồn: {{ product.so_luong_ton }}
                     </div>
 
-                    <p>Trạng thái: {{ product.trang_thai }}</p>
+                    <p>
+                        Trạng thái:
+                        <strong>{{ product.trang_thai }}</strong>
+                    </p>
+
+                    <button type="button"
+                        class="btn-status {% if product.trang_thai == 'Đang kinh doanh' %}btn-stop{% else %}btn-active{% endif %}"
+                        onclick='toggleProductStatus(
+                            {{ product.id }},
+                            {{ product.trang_thai | tojson }}
+                        )'>
+
+                        {% if product.trang_thai == 'Đang kinh doanh' %}
+                            Ngừng kinh doanh
+                        {% else %}
+                            Bật kinh doanh
+                        {% endif %}
+
+</button>
 
                     <button type="button"
                         onclick='openEditForm({
@@ -73,6 +91,42 @@
         </div>
         {% endif %}
     </div>
-{% include 'product_form.html' %}
+<script>
+async function toggleProductStatus(productId, currentStatus) {
+    const newStatus = currentStatus === "Đang kinh doanh"
+        ? "Ngừng kinh doanh"
+        : "Đang kinh doanh";
+
+    if (!confirm("Bạn có chắc muốn đổi trạng thái kinh doanh?")) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/products/${productId}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                trang_thai: newStatus
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            alert(result.message || "Không thể cập nhật trạng thái.");
+            return;
+        }
+
+        alert("Cập nhật trạng thái thành công!");
+        location.reload();
+
+    } catch (error) {
+        alert("Có lỗi khi kết nối đến máy chủ.");
+        console.error(error);
+    }
+}
+</script>
 </body>
 </html>
