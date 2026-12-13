@@ -9,7 +9,15 @@ try:
 except ImportError:
     pass
 
+<<<<<<< HEAD
 from flask import Flask, jsonify, render_template, request
+=======
+import click
+
+from flask import Flask, jsonify, request, render_template
+from flask_sqlalchemy import SQLAlchemy
+
+>>>>>>> 08b4da631d841e6ddddc485361d4077aaff18b4b
 from flask_login import (
     LoginManager,
     current_user,
