@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
@@ -175,6 +175,7 @@ class Order(db.Model):
     tong_tien = db.Column(db.Float, nullable=False, default=0.0)
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
+    phi_ship = db.Column(db.Float, nullable=False, default=0.0)
     thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
     phuong_thuc_tt = db.Column(
         db.Unicode(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
@@ -183,6 +184,8 @@ class Order(db.Model):
     dia_chi_giao = db.Column(db.Unicode(255), nullable=False)
     so_dien_thoai_nhan = db.Column(db.String(20), nullable=False, index=True)
     trang_thai = db.Column(db.Unicode(40), nullable=False, default="Chờ xác nhận")
+    goi_qua = db.Column(db.Boolean, nullable=False, default=False)
+    loi_chuc_thiep = db.Column(db.UnicodeText, nullable=True)
     ghi_chu = db.Column(db.UnicodeText, nullable=True)
     ngay_dat = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -209,12 +212,15 @@ class Order(db.Model):
             "tong_tien": self.tong_tien,
             "giam_gia": self.giam_gia,
             "ma_giam_gia": self.ma_giam_gia or "",
+            "phi_ship": float(self.phi_ship or 0.0),
             "thanh_toan": self.thanh_toan,
             "phuong_thuc_tt": self.phuong_thuc_tt,
             "kenh_ban": self.kenh_ban,
             "dia_chi_giao": self.dia_chi_giao,
             "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
             "trang_thai": self.trang_thai,
+            "goi_qua": bool(self.goi_qua),
+            "loi_chuc_thiep": self.loi_chuc_thiep or "",
             "ghi_chu": self.ghi_chu or "",
             "ngay_dat": self.ngay_dat.strftime("%Y-%m-%d %H:%M"),
         }
@@ -278,4 +284,62 @@ class StockReceipt(db.Model):
             "tong_tien": self.tong_tien,
             "ghi_chu": self.ghi_chu or "",
             "ngay_nhap": self.ngay_nhap.strftime("%Y-%m-%d %H:%M"),
+        }
+
+
+class Voucher(db.Model):
+    __tablename__ = "ma_giam_gia"
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    discount_type = db.Column(db.String(20), nullable=False, default="fixed")
+    value = db.Column(db.Float, nullable=False)
+    max_discount = db.Column(db.Float, nullable=True)
+    min_order = db.Column(db.Float, nullable=False, default=0.0)
+    label = db.Column(db.Unicode(255), nullable=False, default="")
+    usage_limit = db.Column(db.Integer, nullable=True)
+    used_count = db.Column(db.Integer, nullable=False, default=0)
+    expires_at = db.Column(db.DateTime, nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
+    )
+
+    @property
+    def is_expired(self) -> bool:
+        return bool(self.expires_at and datetime.now(timezone.utc).replace(tzinfo=None) > self.expires_at)
+
+    @property
+    def is_exhausted(self) -> bool:
+        return bool(self.usage_limit is not None and self.used_count >= self.usage_limit)
+
+    @property
+    def remaining_uses(self):
+        if self.usage_limit is None:
+            return None
+        return max(0, self.usage_limit - self.used_count)
+
+    @property
+    def is_available(self) -> bool:
+        return bool(self.is_active and not self.is_expired and not self.is_exhausted)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "code": self.code,
+            "discount_type": self.discount_type,
+            "value": float(self.value or 0.0),
+            "max_discount": float(self.max_discount) if self.max_discount is not None else None,
+            "min_order": float(self.min_order or 0.0),
+            "label": self.label or "",
+            "usage_limit": self.usage_limit,
+            "used_count": int(self.used_count or 0),
+            "remaining_uses": self.remaining_uses,
+            "expires_at": self.expires_at.strftime("%Y-%m-%d %H:%M") if self.expires_at else "",
+            "expires_date": self.expires_at.strftime("%Y-%m-%d") if self.expires_at else "",
+            "is_active": bool(self.is_active),
+            "is_expired": self.is_expired,
+            "is_exhausted": self.is_exhausted,
+            "is_available": self.is_available,
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }

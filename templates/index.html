@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 <!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -171,6 +170,7 @@
           <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
           <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
           <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
+          <button id="tabVouchersBtn" class="tab-btn" data-tab="vouchers" onclick="switchAdminTab('vouchers')" style="display:none;">🎟️ Mã giảm giá</button>
           <button id="tabUsersBtn" class="tab-btn" data-tab="users" onclick="switchAdminTab('users')" style="display:none;">🔐 Tài khoản</button>
         </div>
 
@@ -387,6 +387,79 @@
           </div>
         </div>
 
+        <!-- TAB: VOUCHERS (ADMIN / MANAGER) -->
+        <div id="admin-tab-vouchers" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head">
+              <h3 id="voucherFormTitle">🎟️ Tạo mã giảm giá mới</h3>
+              <button id="btnResetVoucherForm" type="button" class="btn btn-outline btn-sm" style="display:none;" onclick="resetVoucherForm()">+ Tạo mã mới</button>
+            </div>
+            <form id="voucherAdminForm" class="grid-3">
+              <input id="vaId" type="hidden" />
+              <div class="field">
+                <label>Mã giảm giá *</label>
+                <input id="vaCode" type="text" required placeholder="VD: SALE20" style="text-transform:uppercase;" />
+              </div>
+              <div class="field">
+                <label>Loại giảm *</label>
+                <select id="vaType" onchange="onVoucherTypeChange()">
+                  <option value="fixed">Giảm tiền cố định (VNĐ)</option>
+                  <option value="percent">Giảm theo phần trăm (%)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label id="vaValueLabel">Giá trị giảm (VNĐ) *</label>
+                <input id="vaValue" type="number" min="1" step="any" required placeholder="50000" />
+              </div>
+              <div class="field" id="vaMaxDiscountField" style="display:none;">
+                <label>Giảm tối đa (VNĐ)</label>
+                <input id="vaMaxDiscount" type="number" min="0" step="1000" placeholder="500000" />
+              </div>
+              <div class="field">
+                <label>Đơn tối thiểu (VNĐ)</label>
+                <input id="vaMinOrder" type="number" min="0" step="1000" value="0" />
+              </div>
+              <div class="field">
+                <label>Giới hạn lượt dùng (trống = không giới hạn)</label>
+                <input id="vaUsageLimit" type="number" min="1" placeholder="VD: 100" />
+              </div>
+              <div class="field">
+                <label>Ngày hết hạn (trống = vô thời hạn)</label>
+                <input id="vaExpires" type="date" />
+              </div>
+              <div class="field" style="grid-column:span 2;">
+                <label>Mô tả hiển thị cho khách (để trống tự tạo)</label>
+                <input id="vaLabel" type="text" placeholder="VD: Giảm 10% cho đơn từ 500.000đ" />
+              </div>
+              <div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                <label class="checkbox-inline">
+                  <input id="vaActive" type="checkbox" checked />
+                  <span>Đang hoạt động</span>
+                </label>
+                <button id="vaSubmitBtn" type="submit" class="btn btn-primary">+ Lưu mã giảm giá</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Danh sách mã giảm giá</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã</th>
+                    <th>Ưu đãi & Điều kiện</th>
+                    <th>Lượt dùng</th>
+                    <th>Hạn dùng</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="adminVouchersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB: USERS (ADMIN ONLY) -->
         <div id="admin-tab-users" class="admin-tab-panel" style="display:none;">
           <div class="panel">
@@ -441,74 +514,149 @@
 
   <!-- ==================== CART DRAWER ==================== -->
   <div id="cartDrawer" class="drawer-backdrop" onclick="if(event.target===this) closeCart()">
-    <div class="drawer">
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="Giỏ hàng và thanh toán">
       <div class="drawer-head">
-        <h3>🛒 Giỏ hàng của bạn</h3>
-        <button class="icon-close" onclick="closeCart()">×</button>
+        <div>
+          <h3>🛒 Giỏ hàng của bạn</h3>
+          <div id="cartHeadSub" class="drawer-head-sub">Miễn phí ship đơn từ 1.500.000 đ</div>
+        </div>
+        <div class="drawer-head-actions">
+          <button id="clearCartBtn" type="button" class="drawer-clear-btn" onclick="clearCart()" style="display:none;" title="Xóa toàn bộ giỏ hàng">
+            🗑️ Xóa hết
+          </button>
+          <button class="icon-close" onclick="closeCart()" aria-label="Đóng giỏ hàng">×</button>
+        </div>
       </div>
       <div class="drawer-body">
+        <div id="cartSyncAlert" class="cart-sync-alert" style="display:none;"></div>
         <div id="cartItemsList"></div>
 
         <div id="cartCheckoutArea" style="display:none;">
+          <div id="freeShipNotice" class="freeship-notice"></div>
+
           <div class="voucher-row">
             <input id="voucherInput" type="text" placeholder="Nhập mã giảm giá (VD: AODAI10)" />
             <button type="button" class="btn btn-gold" onclick="applyVoucher()">Áp dụng</button>
           </div>
-          <div id="voucherMsg" style="font-size:12px;margin-bottom:10px;"></div>
+          <div id="voucherMsg" style="font-size:12px;margin-bottom:8px;"></div>
+          <div id="cartVoucherList" class="cart-voucher-list"></div>
 
           <div class="summary-box">
             <div class="summary-line"><span>Tạm tính:</span><strong id="cartSubtotal">0 đ</strong></div>
+            <div class="summary-line"><span>Phí giao hàng:</span><strong id="cartShippingFee">0 đ</strong></div>
             <div class="summary-line"><span>Giảm giá:</span><strong id="cartDiscount" style="color:var(--success);">0 đ</strong></div>
             <div class="summary-line summary-total"><span>Tổng thanh toán:</span><span id="cartTotal">0 đ</span></div>
           </div>
 
-          <h4 style="font-family:'Playfair Display',serif;color:var(--crimson);margin-bottom:10px;">Thông tin đặt hàng</h4>
-          <form id="checkoutForm">
-            <div class="field">
-              <label>Họ và tên người nhận *</label>
-              <input id="coName" type="text" required placeholder="Nguyễn Thị Minh" />
+          <div id="checkoutFormWrapper">
+            <div class="checkout-section-head">
+              <h4 style="font-family:'Playfair Display',serif;color:var(--crimson);">Thông tin đặt hàng</h4>
+              <button id="btnClearSavedCustomer" type="button" class="link-btn" onclick="clearSavedCustomerInfo()" style="display:none;">
+                Xóa thông tin đã lưu
+              </button>
             </div>
-            <div class="grid-2">
+            <form id="checkoutForm" novalidate>
               <div class="field">
-                <label>Số điện thoại *</label>
-                <input id="coPhone" type="text" required placeholder="09xxxxxxxx" />
+                <label for="coName">Họ và tên người nhận *</label>
+                <input id="coName" type="text" required placeholder="Nguyễn Thị Minh" />
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="coPhone">Số điện thoại (VN) *</label>
+                  <input id="coPhone" type="tel" required placeholder="09xxxxxxxx" oninput="validateCheckoutPhoneInline()" />
+                  <div id="coPhoneError" class="field-error"></div>
+                </div>
+                <div class="field">
+                  <label for="coEmail">Email</label>
+                  <input id="coEmail" type="email" placeholder="email@example.com" oninput="validateCheckoutEmailInline()" />
+                  <div id="coEmailError" class="field-error"></div>
+                </div>
               </div>
               <div class="field">
-                <label>Email</label>
-                <input id="coEmail" type="email" placeholder="email@example.com" />
+                <label for="coAddress">Địa chỉ giao hàng *</label>
+                <input id="coAddress" type="text" required placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP" />
               </div>
+              <div class="field">
+                <label for="coPayment">Phương thức thanh toán</label>
+                <select id="coPayment" onchange="onPaymentMethodChange()">
+                  <option value="Thanh toán khi nhận hàng (COD)">Thanh toán khi nhận hàng (COD)</option>
+                  <option value="Chuyển khoản ngân hàng">Chuyển khoản ngân hàng</option>
+                  <option value="Thanh toán tại cửa hàng">Thanh toán tại cửa hàng</option>
+                </select>
+              </div>
+
+              <!-- BANK TRANSFER & VIETQR PREVIEW -->
+              <div id="bankTransferBox" class="bank-transfer-box" style="display:none;">
+                <div class="bank-transfer-head">
+                  <strong>🏦 Thông tin chuyển khoản & VietQR</strong>
+                  <span class="badge badge-info">Tự động cập nhật</span>
+                </div>
+                <div class="bank-transfer-grid">
+                  <div class="bank-transfer-details">
+                    <div><span>Ngân hàng:</span> <strong id="btBankName">Vietcombank</strong></div>
+                    <div>
+                      <span>Số tài khoản:</span>
+                      <strong id="btAccountNo">1028688999</strong>
+                      <button type="button" class="copy-mini-btn" onclick="copyTextValue(document.getElementById('btAccountNo').textContent, 'số tài khoản')">Sao chép</button>
+                    </div>
+                    <div><span>Chủ TK:</span> <strong id="btAccountName">TIEM AO DAI DI SAN</strong></div>
+                    <div><span>Số tiền:</span> <strong id="btAmount" style="color:var(--crimson);">0 đ</strong></div>
+                    <div><span>Nội dung:</span> <strong id="btContent">TT DON HANG AO DAI</strong></div>
+                  </div>
+                  <div class="bank-qr-wrap">
+                    <img id="btQrImg" alt="Mã VietQR chuyển khoản" loading="lazy" />
+                    <small>Quét bằng app ngân hàng</small>
+                  </div>
+                </div>
+              </div>
+
+              <!-- GIFT WRAP & GREETING CARD -->
+              <div class="gift-wrap-box">
+                <label class="checkbox-inline">
+                  <input id="coGiftWrap" type="checkbox" onchange="toggleGiftWrapBox()" />
+                  <span>🎁 Gói quà sang trọng & kèm thiệp chúc mừng (Miễn phí)</span>
+                </label>
+                <div id="giftCardField" style="display:none;margin-top:8px;">
+                  <textarea id="coGiftMessage" rows="2" maxlength="300" placeholder="Nhập lời chúc in lên thiệp (VD: Chúc mừng năm mới an khang, tặng mẹ yêu...)" oninput="updateGiftCharCount()"></textarea>
+                  <div class="char-counter"><span id="giftCharCount">0</span>/300 ký tự</div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="coNote">Ghi chú đơn hàng (số đo, giờ giao hàng...)</label>
+                <textarea id="coNote" rows="2" placeholder="VD: Giao giờ hành chính, chiều cao 1m60..."></textarea>
+              </div>
+              <button id="checkoutReviewBtn" type="submit" class="btn btn-primary" style="width:100%;padding:12px;font-size:14px;">
+                📋 Xem tóm tắt & Đặt hàng
+              </button>
+            </form>
+          </div>
+
+          <!-- STEP 2: ORDER CONFIRMATION SUMMARY -->
+          <div id="checkoutConfirmStep" class="confirm-step-box" style="display:none;">
+            <h4>📋 Xác nhận tóm tắt đơn hàng</h4>
+            <p class="confirm-step-sub">Vui lòng kiểm tra kỹ thông tin trước khi gửi đơn để tránh sai sót.</p>
+            <div id="checkoutConfirmSummary" class="confirm-summary-content"></div>
+            <div class="confirm-step-actions">
+              <button id="checkoutBackBtn" type="button" class="btn btn-outline" onclick="backToCheckoutForm()">← Quay lại sửa</button>
+              <button id="checkoutSubmitBtn" type="button" class="btn btn-primary" onclick="confirmAndSubmitOrder()">✅ Xác nhận gửi đơn</button>
             </div>
-            <div class="field">
-              <label>Địa chỉ giao hàng *</label>
-              <input id="coAddress" type="text" required placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP" />
-            </div>
-            <div class="field">
-              <label>Phương thức thanh toán</label>
-              <select id="coPayment">
-                <option value="Thanh toán khi nhận hàng (COD)">Thanh toán khi nhận hàng (COD)</option>
-                <option value="Chuyển khoản ngân hàng">Chuyển khoản ngân hàng</option>
-                <option value="Thanh toán tại cửa hàng">Thanh toán tại cửa hàng</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Ghi chú (số đo, giờ giao hàng...)</label>
-              <textarea id="coNote" rows="2" placeholder="VD: Giao giờ hành chính, chiều cao 1m60..."></textarea>
-            </div>
-            <button id="checkoutSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;padding:12px;font-size:14px;">
-              ✅ Xác nhận đặt mua hàng
-            </button>
-          </form>
+          </div>
         </div>
 
-        <div id="checkoutSuccessBox" style="display:none;text-align:center;padding:24px 10px;">
+        <div id="checkoutSuccessBox" style="display:none;text-align:center;padding:20px 8px;">
           <div style="font-size:44px;margin-bottom:8px;">🎉</div>
           <h3 style="font-family:'Playfair Display',serif;color:var(--success);margin-bottom:8px;">Đặt hàng thành công!</h3>
-          <p id="checkoutSuccessText" style="font-size:14px;color:var(--text);margin-bottom:16px;"></p>
+          <p id="checkoutSuccessText" style="font-size:14px;color:var(--text);margin-bottom:14px;"></p>
+          <div id="checkoutSuccessQrBox" class="bank-transfer-box" style="display:none;text-align:left;margin-bottom:16px;"></div>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="goTrackLastOrder()">🔍 Xem đơn vừa đặt</button>
             <button class="btn btn-outline" onclick="closeCart()">Tiếp tục mua sắm</button>
           </div>
         </div>
+
+        <!-- RECENT ORDERS HISTORY (LOCALSTORAGE) -->
+        <div id="cartRecentOrders" class="recent-orders-box" style="display:none;"></div>
       </div>
     </div>
   </div>
@@ -632,110 +780,5 @@
   <div id="toast" class="toast"></div>
 
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
-=======
-
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quản lý cửa hàng áo dài</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body {
-            background: #f8f5f2;
-            font-family: Arial, sans-serif;
-        }
-        .sidebar {
-            background: #49333d;
-            min-height: 100vh;
-            color: white;
-            padding: 25px 15px;
-        }
-        .sidebar a {
-            display: block;
-            color: white;
-            text-decoration: none;
-            padding: 13px;
-            border-radius: 8px;
-            margin: 5px 0;
-        }
-        .sidebar a:hover {
-            background: #805968;
-        }
-        .main {
-            padding: 30px;
-        }
-        .card {
-            border: none;
-            border-radius: 15px;
-            padding: 15px;
-            box-shadow: 0 3px 12px #0000000d;
-        }
-        .brand {
-            color: #9b6377;
-        }
-    </style>
-</head>
-<body>
-<div class="container-fluid">
-    <div class="row">
-
-        <div class="col-md-2 sidebar">
-            <h4 class="text-center mb-4">ÁO DÀI STORE</h4>
-            <a href="/">🏠 Trang chủ</a>
-            <a href="/products">👗 Quản lý sản phẩm</a>
-            <a href="/warehouse">📦 Quản lý kho</a>
-            <a href="/nhap-hang">📥 Nhập hàng</a>
-            <a href="/customers">👥 Khách hàng</a>
-            <a href="/orders">🛒 Đơn hàng</a>
-            <a href="/reports">📊 Thống kê</a>
-            <a href="/login">🔐 Đăng nhập</a>
-        </div>
-
-        <div class="col-md-10 main">
-            <h2 class="brand">Hệ thống quản lý cửa hàng áo dài</h2>
-            <p>Chào mừng bạn đến với hệ thống quản lý!</p>
-
-            <div class="row g-3 mt-3">
-                <div class="col-md-3">
-                    <div class="card">
-                        <h6>Sản phẩm</h6>
-                        <h2>Quản lý</h2>
-                    </div>
-                </div>
-
-                <div class="col-md-3">
-                    <div class="card">
-                        <h6>Kho hàng</h6>
-                        <h2>Quản lý</h2>
-                    </div>
-                </div>
-
-                <div class="col-md-3">
-                    <div class="card">
-                        <h6>Khách hàng</h6>
-                        <h2>Quản lý</h2>
-                    </div>
-                </div>
-
-                <div class="col-md-3">
-                    <div class="card">
-                        <h6>Đơn hàng</h6>
-                        <h2>Quản lý</h2>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card mt-4">
-                <h4>Chức năng hệ thống</h4>
-                <p>Quản lý hoạt động kinh doanh cửa hàng áo dài
-                   trên cùng một nền tảng.</p>
-            </div>
-        </div>
-
-    </div>
-</div>
->>>>>>> 08b4da631d841e6ddddc485361d4077aaff18b4b
 </body>
 </html>
