@@ -1,4 +1,3 @@
-
 import os
 import pyodbc
 
@@ -37,8 +36,12 @@ class KhoKhachHang:
 
         cau_lenh = """
             INSERT INTO dbo.KHACH_HANG
-                (MaKH, HoTen, SoDienThoai, Email, DiaChi)
-            VALUES (?, ?, ?, ?, ?)
+                (
+                    MaKH, HoTen, SoDienThoai, Email, DiaChi,
+                    ChieuCao, VongNguc, VongEo, VongMong,
+                    DaiAo, HangKhachHang
+                )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
         with closing(self.ket_noi()) as ket_noi:
@@ -51,7 +54,13 @@ class KhoKhachHang:
                     khach_hang.ho_ten,
                     khach_hang.so_dien_thoai,
                     khach_hang.email,
-                    khach_hang.dia_chi
+                    khach_hang.dia_chi,
+                    khach_hang.chieu_cao,
+                    khach_hang.vong_nguc,
+                    khach_hang.vong_eo,
+                    khach_hang.vong_mong,
+                    khach_hang.dai_ao,
+                    khach_hang.hang_khach_hang
                 )
 
                 ket_noi.commit()
@@ -67,7 +76,10 @@ class KhoKhachHang:
     def tim_khach_hang_theo_ma(self, ma_kh):
 
         cau_lenh = """
-            SELECT MaKH, HoTen, SoDienThoai, Email, DiaChi
+            SELECT
+                MaKH, HoTen, SoDienThoai, Email, DiaChi,
+                ChieuCao, VongNguc, VongEo, VongMong,
+                DaiAo, HangKhachHang
             FROM dbo.KHACH_HANG
             WHERE MaKH = ?
         """
@@ -87,7 +99,13 @@ class KhoKhachHang:
                 ho_ten=dong_du_lieu[1],
                 so_dien_thoai=dong_du_lieu[2],
                 email=dong_du_lieu[3],
-                dia_chi=dong_du_lieu[4]
+                dia_chi=dong_du_lieu[4],
+                chieu_cao=dong_du_lieu[5],
+                vong_nguc=dong_du_lieu[6],
+                vong_eo=dong_du_lieu[7],
+                vong_mong=dong_du_lieu[8],
+                dai_ao=dong_du_lieu[9],
+                hang_khach_hang=dong_du_lieu[10]
             )
 
     # Chinh sua thong tin khach hang
@@ -98,7 +116,13 @@ class KhoKhachHang:
             SET HoTen = ?,
                 SoDienThoai = ?,
                 Email = ?,
-                DiaChi = ?
+                DiaChi = ?,
+                ChieuCao = ?,
+                VongNguc = ?,
+                VongEo = ?,
+                VongMong = ?,
+                DaiAo = ?,
+                HangKhachHang = ?
             WHERE MaKH = ?
         """
 
@@ -112,6 +136,12 @@ class KhoKhachHang:
                     khach_hang.so_dien_thoai,
                     khach_hang.email,
                     khach_hang.dia_chi,
+                    khach_hang.chieu_cao,
+                    khach_hang.vong_nguc,
+                    khach_hang.vong_eo,
+                    khach_hang.vong_mong,
+                    khach_hang.dai_ao,
+                    khach_hang.hang_khach_hang,
                     khach_hang.ma_kh
                 )
 
