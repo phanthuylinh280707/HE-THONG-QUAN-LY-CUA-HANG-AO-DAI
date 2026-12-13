@@ -31,7 +31,8 @@ def test_homepage_and_store_catalog(client):
     assert res.status_code == 200
     data = res.get_json()
     assert data["success"] is True
-    assert len(data["products"]) >= 6
+    assert len(data["products"]) >= 9
+    assert len(data["featured_products"]) == 3
 
 
 def test_voucher_validation(client):
