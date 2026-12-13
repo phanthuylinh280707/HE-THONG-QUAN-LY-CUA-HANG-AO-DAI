@@ -167,6 +167,7 @@
         <div class="admin-tabs">
           <button class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan</button>
           <button class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
+          <button id="tabAddAoDaiBtn" class="tab-btn" data-tab="add-aodai" onclick="switchAdminTab('add-aodai')" style="display:none;">➕ Thêm Áo Dài & Ảnh</button>
           <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
           <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
           <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
@@ -248,6 +249,137 @@
                 <tbody id="adminProductsBody"></tbody>
               </table>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB: ADD AO DAI & IMAGES (DEDICATED ADMIN SECTION) -->
+        <div id="admin-tab-add-aodai" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>➕ Thêm bộ Áo Dài mới</h3>
+                <p style="font-size:12px;color:var(--muted);margin-top:2px;">
+                  Mục riêng cho Admin / Quản lý thêm nhanh bộ áo dài mới kèm ảnh minh họa (upload từ máy, dán URL hoặc tự tạo ảnh SVG).
+                </p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="resetAddAoDaiTabForm()">↺ Làm mới form</button>
+            </div>
+
+            <form id="adminAddAoDaiForm" class="add-aodai-layout">
+              <div class="add-aodai-preview-col">
+                <div id="aaPreviewCard" class="aa-preview-box" style="background:linear-gradient(135deg, #8b1e24 0%, #2b1817 100%);">
+                  <img id="aaPreviewImg" alt="Xem trước ảnh áo dài" style="display:none;" />
+                  <div id="aaPreviewPlaceholder" class="aa-preview-placeholder">
+                    <div style="font-size:34px;margin-bottom:6px;">👘</div>
+                    <strong>Xem trước ảnh minh họa</strong>
+                    <div style="font-size:11px;opacity:0.85;margin-top:4px;">Chọn file ảnh hoặc dán URL để xem trước</div>
+                  </div>
+                </div>
+                <div class="field" style="margin-top:10px;">
+                  <label for="aaImageFile">Tải ảnh từ máy tính (.jpg, .png, .webp, ≤ 5MB)</label>
+                  <input id="aaImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onchange="previewAddAoDaiFile()" />
+                </div>
+                <div class="field">
+                  <label for="aaImageUrl">Hoặc dán link ảnh (URL)</label>
+                  <input id="aaImageUrl" type="url" placeholder="https://example.com/ao-dai.jpg" oninput="previewAddAoDaiUrl()" />
+                </div>
+                <label class="checkbox-inline" style="font-size:12px;">
+                  <input id="aaAutoSvg" type="checkbox" checked />
+                  <span>✨ Tự tạo ảnh minh họa SVG đẹp nếu chưa chọn ảnh</span>
+                </label>
+              </div>
+
+              <div class="add-aodai-fields-col">
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="aaCode">Mã sản phẩm *</label>
+                    <input id="aaCode" type="text" required placeholder="VD: AD010" style="text-transform:uppercase;" />
+                  </div>
+                  <div class="field">
+                    <label for="aaType">Loại áo dài *</label>
+                    <input id="aaType" type="text" required value="Áo dài truyền thống" list="aodaiTypesList" />
+                    <datalist id="aodaiTypesList">
+                      <option value="Áo dài truyền thống"></option>
+                      <option value="Áo dài cách tân"></option>
+                      <option value="Áo dài cưới hỏi"></option>
+                      <option value="Áo dài dạ hội"></option>
+                    </datalist>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="aaName">Tên bộ Áo Dài *</label>
+                  <input id="aaName" type="text" required placeholder="VD: Áo Dài Lụa Thêu Hoa Sen Hồng" />
+                </div>
+                <div class="grid-3">
+                  <div class="field">
+                    <label for="aaMaterial">Chất liệu</label>
+                    <input id="aaMaterial" type="text" value="Lụa tơ tằm" />
+                  </div>
+                  <div class="field">
+                    <label for="aaSize">Kích cỡ</label>
+                    <select id="aaSize">
+                      <option value="S">Size S</option>
+                      <option value="M" selected>Size M</option>
+                      <option value="L">Size L</option>
+                      <option value="XL">Size XL</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="aaColor">Màu sắc</label>
+                    <input id="aaColor" type="text" value="Đỏ son" />
+                  </div>
+                </div>
+                <div class="grid-3">
+                  <div class="field">
+                    <label for="aaPrice">Giá bán (VNĐ) *</label>
+                    <input id="aaPrice" type="number" min="1000" step="1000" required placeholder="1450000" />
+                  </div>
+                  <div class="field">
+                    <label for="aaStock">Số lượng tồn *</label>
+                    <input id="aaStock" type="number" min="0" value="10" required />
+                  </div>
+                  <div class="field">
+                    <label for="aaThreshold">Ngưỡng cảnh báo</label>
+                    <input id="aaThreshold" type="number" min="0" value="5" />
+                  </div>
+                </div>
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="aaHex">Màu chủ đạo thẻ hiển thị</label>
+                    <input id="aaHex" type="color" value="#8b1e24" style="height:38px;padding:4px;" oninput="updateAddAoDaiPreviewBg()" />
+                  </div>
+                  <div class="field">
+                    <label for="aaStatus">Trạng thái kinh doanh</label>
+                    <select id="aaStatus">
+                      <option value="Đang kinh doanh">Đang kinh doanh</option>
+                      <option value="Ngừng kinh doanh">Ngừng kinh doanh</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="aaDesc">Mô tả chi tiết bộ áo dài</label>
+                  <textarea id="aaDesc" rows="2" placeholder="Mô tả phom dáng, chất liệu, họa tiết thêu, dịp mặc phù hợp..."></textarea>
+                </div>
+                <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;">
+                  <button type="button" class="btn btn-outline" onclick="resetAddAoDaiTabForm()">Xóa trắng</button>
+                  <button id="aaSubmitBtn" type="submit" class="btn btn-primary">✅ Thêm bộ Áo Dài mới</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>🖼️ Quản lý ảnh minh họa từng bộ Áo Dài</h3>
+                <p id="adminImagesStats" style="font-size:12px;color:var(--muted);margin-top:2px;"></p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-gold btn-sm" onclick="generateMissingAoDaiImages()">✨ Tạo ảnh minh họa cho bộ chưa có ảnh</button>
+                <a class="btn btn-outline btn-sm" href="/them-anh-ao-dai" target="_blank" rel="noopener">↗ Mở trang quản lý ảnh riêng</a>
+              </div>
+            </div>
+            <div id="adminImagesGrid" class="admin-images-grid"></div>
           </div>
         </div>
 

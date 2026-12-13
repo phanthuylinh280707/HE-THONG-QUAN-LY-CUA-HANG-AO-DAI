@@ -138,6 +138,13 @@ login_manager.init_app(app)
 
 app.register_blueprint(store_bp)
 
+try:
+    from them_anh_ao_dai import register_image_routes
+
+    register_image_routes(app)
+except ImportError:
+    pass
+
 
 # =========================================================
 # HELPER UTILITIES
