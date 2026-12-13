@@ -43,25 +43,41 @@
         </div>
       </div>
 
-      <div class="filter-bar">
-        <input id="storeSearch" type="text" placeholder="Tìm theo tên áo dài, chất liệu, màu sắc..." oninput="loadStoreProducts()" />
-        <select id="storeCategory" onchange="loadStoreProducts()">
+      <!-- FEATURED / BEST-SELLING SECTION -->
+      <div id="featuredSection" class="featured-section" style="display:none;">
+        <div class="featured-head">
+          <div>
+            <h3>🔥 Sản phẩm nổi bật & Bán chạy</h3>
+            <p>Những mẫu áo dài được khách hàng yêu thích và lựa chọn nhiều nhất tại tiệm.</p>
+          </div>
+          <span class="badge badge-warn">Top 3 đề xuất</span>
+        </div>
+        <div id="featuredGrid" class="featured-grid"></div>
+      </div>
+
+      <div id="catalogAnchor" class="filter-bar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input id="storeSearch" type="text" placeholder="Tìm theo tên áo dài, chất liệu, màu sắc..." oninput="onStoreSearchInput()" />
+          <button id="clearSearchBtn" type="button" class="search-clear-btn" onclick="clearStoreSearch()" title="Xóa từ khóa" aria-label="Xóa từ khóa">×</button>
+        </div>
+        <select id="storeCategory" onchange="onFilterChanged()">
           <option value="Tất cả">Tất cả loại áo dài</option>
         </select>
-        <select id="storeSize" onchange="loadStoreProducts()">
+        <select id="storeSize" onchange="onFilterChanged()">
           <option value="Tất cả">Tất cả kích cỡ</option>
         </select>
-        <select id="storeStock" onchange="loadStoreProducts()">
+        <select id="storeStock" onchange="onFilterChanged()">
           <option value="">Tất cả trạng thái</option>
           <option value="in_stock">Chỉ xem còn hàng</option>
         </select>
-        <select id="storePriceRange" onchange="loadStoreProducts()">
+        <select id="storePriceRange" onchange="onFilterChanged()">
           <option value="">Tất cả mức giá</option>
           <option value="under_1m">Dưới 1.000.000 đ</option>
           <option value="1m_2m">1.000.000 đ – 2.000.000 đ</option>
           <option value="over_2m">Trên 2.000.000 đ</option>
         </select>
-        <select id="storeSort" onchange="loadStoreProducts()">
+        <select id="storeSort" onchange="onFilterChanged()">
           <option value="default">Sắp xếp mặc định</option>
           <option value="price_asc">Giá: Thấp → Cao</option>
           <option value="price_desc">Giá: Cao → Thấp</option>
@@ -72,6 +88,22 @@
       </div>
 
       <div id="storeGrid" class="product-grid"></div>
+
+      <!-- PAGINATION BAR -->
+      <div id="storePaginationBar" class="pagination-bar" style="display:none;">
+        <div class="pagination-info">
+          <span id="paginationSummary"></span>
+          <label class="page-size-label">
+            Hiển thị:
+            <select id="storePageSize" onchange="onPageSizeChange()">
+              <option value="6" selected>6 mẫu / trang</option>
+              <option value="9">9 mẫu / trang</option>
+              <option value="12">12 mẫu / trang</option>
+            </select>
+          </label>
+        </div>
+        <div id="paginationControls" class="pagination-controls"></div>
+      </div>
     </section>
 
     <!-- ==================== 2. ORDER LOOKUP VIEW ==================== -->
