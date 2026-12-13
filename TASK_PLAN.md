@@ -164,17 +164,91 @@ Tài liệu phân công chi tiết cho **nhóm 6 thành viên**, chia nhỏ côn
 
 ---
 
-## 3. Lộ Trình Mở Rộng Cho Các Ngày Tiếp Theo
+## 3. Kế Hoạch Chi Tiết Trong 1 Tuần (7 Ngày) Cho Từng Thành Viên
 
-### Ngày 2 — Nâng cao trải nghiệm & tối ưu
-- **TV1:** Đánh giá/nhận xét sản phẩm (số sao + bình luận), banner khuyến mãi trượt.
-- **TV2:** Lịch sử các đơn vừa đặt lưu nhanh trên trình duyệt, cảnh báo hết hàng real-time trước khi bấm đặt.
-- **TV3:** Quản lý biến thể nhiều size (`S`, `M`, `L`, `XL`) trên cùng một mẫu áo dài, xuất báo cáo tồn kho.
-- **TV4:** Lịch sử thay đổi trạng thái đơn hàng (ai đổi, lúc mấy giờ), xuất phiếu giao hàng.
-- **TV5:** Nhắc lịch hẹn thử đồ sắp tới trong ngày trên Dashboard, tìm kiếm khách hàng theo số đo/hạng.
-- **TV6:** Báo cáo lợi nhuận (doanh thu bán trừ giá vốn nhập), nâng độ phủ test `pytest` cho toàn bộ API.
+> Mục tiêu: Mỗi thành viên duy trì **6–7 commit/ngày** (khoảng **42–49 commit/tuần/người**), mỗi công việc nhỏ là 1 commit rõ nghĩa.
 
-### Ngày 3 — Test chéo, sửa bug & hoàn thiện bàn giao
-- Test chéo giữa 6 thành viên trên máy tính & điện thoại (mỗi bug sửa = 1 commit `fix:`).
-- Dọn dẹp các file `.py` cũ không còn dùng ở thư mục gốc repo.
-- Kiểm tra deploy hoàn chỉnh trên Render và hoàn thiện tài liệu báo cáo đồ án.
+### Lịch trình chung của cả nhóm
+- **Ngày 1–2:** Xây dựng nền tảng & tính năng cốt lõi từng phân hệ.
+- **Ngày 3–4:** Tính năng nâng cao & tách kiến trúc sạch (`routes/` Blueprint).
+- **Ngày 5:** Tối ưu giao diện (UX/Mobile) & xử lý ngoại lệ.
+- **Ngày 6:** Kiểm thử chéo giữa 6 thành viên, viết `pytest` & sửa bug.
+- **Ngày 7:** Kiểm tra bản chạy thật trên Render, dọn repo & hoàn thiện tài liệu nộp bài.
+
+---
+
+### Thành viên 1 — Cửa hàng Online & Giao diện (Storefront UI/UX)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | Modal xem chi tiết áo dài; hiển thị ảnh sản phẩm (có fallback); bộ lọc khoảng giá; nút yêu thích ❤️ (`localStorage`); thêm Footer tiệm áo dài; chỉnh CSS thẻ sản phẩm. |
+| **Ngày 2** | Bảng hướng dẫn chọn size (S/M/L/XL) trong modal chi tiết; mục "Sản phẩm nổi bật / Bán chạy"; thanh tìm kiếm có nút xóa nhanh; phân trang danh sách áo dài; tối ưu khoảng cách lưới sản phẩm. |
+| **Ngày 3** | Mục đánh giá & chấm sao (1–5 ⭐) của khách hàng (UI + gọi API); lọc sản phẩm theo chất liệu & màu sắc; nút chia sẻ link sản phẩm; danh mục tab nhanh trên trang chủ. |
+| **Ngày 4** | Banner trượt (slider) giới thiệu bộ sưu tập Tết / Cưới / Truyền thống; mục "Sản phẩm vừa xem"; nút cuộn lên đầu trang; hiệu ứng skeleton loading khi tải dữ liệu. |
+| **Ngày 5** | Tối ưu responsive toàn bộ trang Cửa hàng trên điện thoại & tablet; cải thiện độ tương phản màu chữ, nút bấm; tối ưu trạng thái rỗng (empty state) đẹp mắt. |
+| **Ngày 6** | Test chéo giao diện trên Chrome/Edge/Mobile; sửa lỗi tràn chữ/vỡ layout bảng & modal; kiểm tra toàn bộ luồng bấm của khách hàng (mỗi lỗi sửa = 1 commit `fix:`). |
+| **Ngày 7** | Kiểm tra giao diện thực tế trên link Render online; chụp ảnh màn hình các trang đẹp nhất đưa vào `README.md` & báo cáo. |
+
+---
+
+### Thành viên 2 — Giỏ hàng, Thanh toán & Khuyến mãi (Cart & Checkout)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | Nút xóa toàn bộ giỏ hàng; validate SĐT Việt Nam (frontend + backend); tính phí ship 30k & miễn ship đơn ≥ 1.5M; khung thông tin chuyển khoản ngân hàng; ghi nhớ thông tin khách cho lần mua sau. |
+| **Ngày 2** | Tạo model `Voucher` trong DB thay hardcode; API Admin tạo/sửa/xóa/tắt mã giảm giá; kiểm tra hạn sử dụng & giới hạn số lượt dùng voucher; hiển thị danh sách voucher đang hoạt động cho khách chọn 1 click. |
+| **Ngày 3** | Tự đồng bộ lại giá & tồn kho mới nhất khi mở giỏ hàng; cảnh báo ngay nếu món trong giỏ vừa giảm tồn kho/hết hàng; tạo mã QR chuyển khoản tự động (VietQR URL) theo số tiền & mã đơn. |
+| **Ngày 4** | Cho phép khách chọn ghi chú gói quà / thiệp chúc mừng; lưu lịch sử các mã đơn vừa đặt trên trình duyệt để khách xem lại nhanh; tách API giỏ hàng/checkout sang `routes/store.py`. |
+| **Ngày 5** | Tối ưu trải nghiệm Drawer giỏ hàng trên mobile (full-screen mượt); thêm bước xác nhận tóm tắt đơn trước khi gửi; xử lý chống bấm đúp nút "Đặt hàng" gây trùng đơn. |
+| **Ngày 6** | Test chéo các case khó (hết hàng giữa chừng, voucher hết lượt, nhập sai SĐT/email, giỏ 5+ món); viết unit test cho checkout & voucher; fix các bug tìm được. |
+| **Ngày 7** | Kiểm tra luồng đặt mua thật trên Render; rà soát log server đảm bảo không có lỗi 500 khi khách nhập sai dữ liệu. |
+
+---
+
+### Thành viên 3 — Quản lý Sản phẩm & Kho hàng (Products & Inventory)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | Thêm trường `image_url` vào `AoDaiProduct` & form thêm/sửa; nút bật/tắt nhanh `Đang kinh doanh` / `Ngừng kinh doanh`; nút "Nhập nhanh" ngay tại bảng cảnh báo tồn thấp; chỉnh nhanh ngưỡng cảnh báo. |
+| **Ngày 2** | Tạo bảng `StockLog` (lịch sử biến động kho); tự động ghi log mỗi khi nhập kho, bán online, bán tại quầy, hủy đơn; tạo API & bảng xem lịch sử biến động kho trong Admin. |
+| **Ngày 3** | Thêm tìm kiếm & lọc phiếu nhập kho theo nhà cung cấp, khoảng ngày; thêm trường giá vốn (`gia_nhap`) cho sản phẩm để phục vụ tính lợi nhuận; kiểm tra trùng mã SP/mã phiếu chặt chẽ. |
+| **Ngày 4** | Hỗ trợ quản lý biến thể kích cỡ/số lượng rõ ràng hơn; nút nhân bản nhanh 1 mẫu áo dài sang size/màu khác; tách toàn bộ route sản phẩm & kho sang `routes/inventory.py`. |
+| **Ngày 5** | Nâng cấp bảng quản lý sản phẩm (sắp xếp theo giá/tồn kho, lọc sản phẩm sắp hết/hết hàng); xác nhận an toàn trước khi xóa; chuẩn hóa thông báo lỗi tiếng Việt. |
+| **Ngày 6** | Test chéo tồn kho sau hàng loạt thao tác (nhập → bán → hủy → khôi phục → nhập thêm); đảm bảo số tồn kho khớp 100%; viết pytest cho tồn kho & `StockLog`. |
+| **Ngày 7** | Bổ sung bộ dữ liệu mẫu (seed data) phong phú 10–12 mẫu áo dài có ảnh đẹp để demo; kiểm tra bảng kho trên Render. |
+
+---
+
+### Thành viên 4 — Quản lý Đơn hàng & Tra cứu Vận đơn (Orders & Tracking)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | Modal tạo đơn bán tại quầy (POS) chọn được nhiều sản phẩm trong 1 đơn; modal xem chi tiết đơn hàng trong Admin; ô tìm kiếm đơn hàng theo mã/tên/SĐT. |
+| **Ngày 2** | Nút "🖨️ In hóa đơn" định dạng chuẩn hóa đơn bán lẻ; thanh tiến trình 5 bước (stepper) đẹp mắt ở trang Tra cứu đơn; cho khách tự hủy đơn khi đang `Chờ xác nhận` (tự hoàn kho). |
+| **Ngày 3** | Bảng `OrderStatusHistory` lưu lịch sử chuyển trạng thái đơn (thời gian + nhân viên thao tác); hiển thị nhật ký trạng thái trong chi tiết đơn; chặn chuyển trạng thái ngược không hợp lệ. |
+| **Ngày 4** | Lọc đơn hàng theo kênh bán (`Online` / `Tại quầy`) & theo khoảng ngày; thêm badge đếm số đơn `Chờ xác nhận` ngay trên tab Đơn hàng của Admin; tách route đơn hàng sang `routes/orders.py`. |
+| **Ngày 5** | In phiếu giao hàng (Shipping Label) cho đơn Online; nút sao chép nhanh mã đơn & địa chỉ giao; tối ưu hiển thị bảng đơn hàng trên màn hình nhỏ. |
+| **Ngày 6** | Test chéo toàn bộ vòng đời đơn hàng (Online & POS), test hủy đơn hoàn kho và khôi phục đơn; sửa các bug trạng thái/tính tiền; bổ sung pytest cho `routes/orders.py`. |
+| **Ngày 7** | Kiểm tra tốc độ tải trang Đơn hàng & Tra cứu trên Render; tạo sẵn 2–3 đơn hàng mẫu ở các trạng thái khác nhau để dễ thuyết trình. |
+
+---
+
+### Thành viên 5 — Khách hàng, Số đo Áo dài & Lịch hẹn thử đồ (CRM)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | Bổ sung trường số đo (`chieu_cao`, `vong_nguc`, `vong_eo`, `vong_mong`, `dai_ao`) vào bảng `Customer`; modal sửa thông tin & số đo khách hàng; phân hạng khách hàng (`Mới` / `Thân thiết` / `VIP`). |
+| **Ngày 2** | Modal xem lịch sử mua hàng chi tiết của từng khách hàng; tạo bảng `Appointment` (`lich_hen_thu_do`: khách hàng, ngày thử đồ, ngày hẹn giao áo, trạng thái, ghi chú). |
+| **Ngày 3** | API CRUD lịch hẹn thử đồ; tab `📅 Lịch hẹn thử đồ` trong Cổng Quản trị (tạo, sửa, đổi trạng thái `Đã đặt` → `Đã thử` → `Đã giao áo` → `Đã hủy`); lọc lịch hẹn theo ngày. |
+| **Ngày 4** | Form công khai trên trang Cửa hàng để khách tự đặt lịch hẹn đến tiệm đo & thử áo dài; tự động tạo/liên kết khách hàng theo SĐT; tách route CRM & lịch hẹn sang `routes/crm.py`. |
+| **Ngày 5** | Hiển thị danh sách "Lịch hẹn hôm nay" ngay trên Dashboard Quản trị; thêm ô tìm kiếm & lọc khách hàng theo hạng VIP / SĐT; validate ngày hẹn không được ở quá khứ. |
+| **Ngày 6** | Test chéo luồng khách đặt lịch online → hiện trong Admin → cập nhật số đo → liên kết đơn hàng; viết pytest cho CRM & `Appointment`; sửa bug phát sinh. |
+| **Ngày 7** | Tạo dữ liệu mẫu số đo & lịch hẹn cho 3–4 khách hàng để demo đúng đầy đủ mô tả trong `README.md`. |
+
+---
+
+### Thành viên 6 — Báo cáo Doanh thu, Bảo mật, Kiểm thử & Triển khai (Reports, Auth & QA)
+| Ngày | Mục tiêu chính (6–7 commit/ngày) |
+| :--- | :--- |
+| **Ngày 1** | API thống kê doanh thu theo ngày/tháng & kênh bán (`Online` vs `Tại quầy`); API Top 5 sản phẩm bán chạy nhất; hiển thị bảng Top 5 trên Dashboard. |
+| **Ngày 2** | Tích hợp `Chart.js` vẽ biểu đồ doanh thu theo ngày và biểu đồ tròn tỷ trọng kênh bán; thêm nút xuất file `.csv` (mở bằng Excel) cho danh sách Đơn hàng và Sản phẩm. |
+| **Ngày 3** | Tính năng tự đổi mật khẩu cho nhân viên/quản lý đang đăng nhập; API & nút đổi vai trò tài khoản (`admin`/`manager`/`employee`) trên UI; nhật ký đăng nhập gần nhất (`last_login`). |
+| **Ngày 4** | Báo cáo lợi nhuận ước tính (Doanh thu − Giá vốn nhập); bộ lọc khoảng thời gian cho toàn bộ trang Báo cáo; rà soát phân quyền toàn bộ API (đảm bảo không endpoint nào hở quyền). |
+| **Ngày 5** | Dọn dẹp các file `.py` cũ rời rạc ở thư mục gốc không còn dùng (hoặc chuyển vào thư mục `legacy/`); kiểm tra cảnh báo deprecation (`datetime.now(timezone.utc)`); tối ưu `requirements.txt` & `render.yaml`. |
+| **Ngày 6** | Tổng hợp & mở rộng bộ `pytest` bao phủ toàn bộ 6 phân hệ; chạy test toàn hệ thống sau khi gộp PR của 5 thành viên; tạo issue/PR fix lỗi tích hợp. |
+| **Ngày 7** | Kiểm tra deploy hoàn chỉnh trên Render (link public); cập nhật `README.md` (kiến trúc, hướng dẫn chạy, tài khoản mẫu, link web online, ảnh chụp màn hình) & hoàn tất bàn giao đồ án. |

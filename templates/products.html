@@ -1,0 +1,132 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý sản phẩm áo dài</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/products.css') }}">
+</head>
+
+<body>
+    <div class="container">
+        <h1>Quản lý sản phẩm áo dài</h1>
+        <p class="subtitle">Danh sách sản phẩm hiện có trong cửa hàng</p>
+
+        {% if products %}
+        <div class="product-grid">
+            {% for product in products %}
+            <div class="product-card">
+
+                {% if product.image_url %}
+                    <img src="{{ product.image_url }}"
+                         alt="{{ product.ten_sp }}">
+                {% else %}
+                    <div class="no-image">Chưa có hình ảnh</div>
+                {% endif %}
+
+                <div class="product-info">
+                    <div class="product-code">
+                        Mã: {{ product.ma_sp }}
+                    </div>
+
+                    <h3 class="product-name">
+                        {{ product.ten_sp }}
+                    </h3>
+
+                    <p>Chất liệu: {{ product.chat_lieu or "Chưa cập nhật" }}</p>
+                    <p>Màu sắc: {{ product.mau_sac or "Chưa cập nhật" }}</p>
+                    <p>Kích cỡ: {{ product.kich_co or "Chưa cập nhật" }}</p>
+
+                    <div class="price">
+                        {{ "{:,.0f}".format(product.gia_ban or 0) }} VNĐ
+                    </div>
+
+                    <div class="stock">
+                        Số lượng tồn: {{ product.so_luong_ton }}
+                    </div>
+
+                    <p>
+                        Trạng thái:
+                        <strong>{{ product.trang_thai }}</strong>
+                    </p>
+
+                    <button type="button"
+                        class="btn-status {% if product.trang_thai == 'Đang kinh doanh' %}btn-stop{% else %}btn-active{% endif %}"
+                        onclick='toggleProductStatus(
+                            {{ product.id }},
+                            {{ product.trang_thai | tojson }}
+                        )'>
+
+                        {% if product.trang_thai == 'Đang kinh doanh' %}
+                            Ngừng kinh doanh
+                        {% else %}
+                            Bật kinh doanh
+                        {% endif %}
+
+</button>
+
+                    <button type="button"
+                        onclick='openEditForm({
+                            ma_sp: {{ product.ma_sp | tojson }},
+                            ten_sp: {{ product.ten_sp | tojson }},
+                            chat_lieu: {{ product.chat_lieu | tojson }},
+                            mau_sac: {{ product.mau_sac | tojson }},
+                            kich_co: {{ product.kich_co | tojson }},
+                            gia_ban: {{ product.gia_ban | tojson }},
+                            so_luong_ton: {{ product.so_luong_ton | tojson }},
+                            image_url: {{ product.image_url | tojson }}
+                        })'>
+                        Sửa
+                    </button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty">
+            Chưa có sản phẩm nào trong cơ sở dữ liệu.
+        </div>
+        {% endif %}
+    </div>
+<script>
+async function toggleProductStatus(productId, currentStatus) {
+    const newStatus = currentStatus === "Đang kinh doanh"
+        ? "Ngừng kinh doanh"
+        : "Đang kinh doanh";
+
+    if (!confirm("Bạn có chắc muốn đổi trạng thái kinh doanh?")) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/products/${productId}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                trang_thai: newStatus
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+            alert(result.message || "Không thể cập nhật trạng thái.");
+            return;
+        }
+
+        alert("Cập nhật trạng thái thành công!");
+        location.reload();
+
+    } catch (error) {
+        alert("Có lỗi khi kết nối đến máy chủ.");
+        console.error(error);
+    }
+}
+</script>
+</body>
+</html>
