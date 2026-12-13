@@ -10,15 +10,25 @@ const ORDER_STATUSES = [
 ];
 
 let storeProducts = [];
+let featuredProducts = [];
 let adminProducts = [];
 let currentUser = null;
 let cart = [];
 let wishlist = [];
 let showWishlistOnly = false;
 let activeDetailProductId = null;
+let currentPage = 1;
+let pageSize = 6;
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
+
+const SIZE_GUIDE_ROWS = [
+  { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm" },
+  { size: "M", height: "1m56 – 1m63", weight: "49 – 54 kg", bust: "85 – 89 cm", waist: "67 – 71 cm" },
+  { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm" },
+  { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm" },
+];
 
 // ==================== UTILITIES ====================
 function fmtMoney(val) {
@@ -132,8 +142,47 @@ function toggleWishlist(productId, event) {
 
 function toggleWishlistFilter() {
   showWishlistOnly = !showWishlistOnly;
+  currentPage = 1;
   updateWishlistUI();
   renderStoreGrid();
+}
+
+function onStoreSearchInput() {
+  const input = document.getElementById("storeSearch");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  if (clearBtn) {
+    clearBtn.classList.toggle("visible", input.value.length > 0);
+  }
+  currentPage = 1;
+  loadStoreProducts();
+}
+
+function clearStoreSearch() {
+  const input = document.getElementById("storeSearch");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  input.value = "";
+  if (clearBtn) clearBtn.classList.remove("visible");
+  input.focus();
+  currentPage = 1;
+  loadStoreProducts();
+}
+
+function onFilterChanged() {
+  currentPage = 1;
+  loadStoreProducts();
+}
+
+function onPageSizeChange() {
+  pageSize = parseInt(document.getElementById("storePageSize").value, 10) || 6;
+  currentPage = 1;
+  renderStoreGrid();
+}
+
+function goToStorePage(page) {
+  currentPage = page;
+  renderStoreGrid();
+  const anchor = document.getElementById("catalogAnchor");
+  if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ==================== STOREFRONT ====================
@@ -150,6 +199,7 @@ async function loadStoreProducts() {
   try {
     const data = await apiFetch(`/api/store/products?${params.toString()}`);
     storeProducts = data.products || [];
+    featuredProducts = data.featured_products || [];
 
     if (!filtersInitialized) {
       filtersInitialized = true;
@@ -170,14 +220,53 @@ async function loadStoreProducts() {
         .join("");
     }
 
+    renderFeaturedProducts();
     renderStoreGrid();
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
+function renderFeaturedProducts() {
+  const section = document.getElementById("featuredSection");
+  const grid = document.getElementById("featuredGrid");
+  if (!section || !grid) return;
+
+  if (!featuredProducts.length) {
+    section.style.display = "none";
+    return;
+  }
+
+  section.style.display = "block";
+  grid.innerHTML = featuredProducts
+    .map((p, idx) => {
+      const hex = escapeHtml(p.mau_hex || "#8b1e24");
+      const imgHtml = p.image_url
+        ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
+        : "";
+      const soldLabel = p.da_ban > 0 ? `Đã bán ${p.da_ban}` : `Top #${idx + 1} nổi bật`;
+
+      return `
+        <div class="featured-card" onclick="openProductDetail(${p.id})">
+          <div class="featured-thumb" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+            ${imgHtml}
+            <span style="position:relative;z-index:2;background:rgba(0,0,0,0.45);padding:2px 6px;border-radius:6px;">${escapeHtml(p.ma_sp)}</span>
+          </div>
+          <div class="featured-info">
+            <span class="badge badge-warn" style="font-size:10px;">🔥 ${soldLabel}</span>
+            <div class="featured-title" title="${escapeHtml(p.ten_sp)}">${escapeHtml(p.ten_sp)}</div>
+            <div class="featured-price">${fmtMoney(p.gia_ban)}</div>
+            <div class="featured-sub">Size ${escapeHtml(p.kich_co)} • ${escapeHtml(p.mau_sac)} • Còn ${p.so_luong_ton}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function renderStoreGrid() {
   const grid = document.getElementById("storeGrid");
+  const pagBar = document.getElementById("storePaginationBar");
   const displayList = showWishlistOnly
     ? storeProducts.filter((p) => isWishlisted(p.id))
     : storeProducts;
@@ -187,10 +276,18 @@ function renderStoreGrid() {
       ? "Bạn chưa lưu mẫu áo dài yêu thích nào (hoặc không khớp bộ lọc hiện tại)."
       : "Không tìm thấy mẫu áo dài phù hợp.";
     grid.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1;">${emptyMsg}</div>`;
+    if (pagBar) pagBar.style.display = "none";
     return;
   }
 
-  grid.innerHTML = displayList
+  const totalItems = displayList.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (currentPage > totalPages) currentPage = totalPages;
+
+  const startIdx = (currentPage - 1) * pageSize;
+  const pageItems = displayList.slice(startIdx, startIdx + pageSize);
+
+  grid.innerHTML = pageItems
     .map((p) => {
       const outOfStock = p.so_luong_ton <= 0;
       const liked = isWishlisted(p.id);
@@ -249,10 +346,31 @@ function renderStoreGrid() {
       `;
     })
     .join("");
+
+  renderPagination(totalItems, totalPages, startIdx + 1, Math.min(startIdx + pageSize, totalItems));
+}
+
+function renderPagination(totalItems, totalPages, fromIdx, toIdx) {
+  const pagBar = document.getElementById("storePaginationBar");
+  const summaryEl = document.getElementById("paginationSummary");
+  const controlsEl = document.getElementById("paginationControls");
+  if (!pagBar || !summaryEl || !controlsEl) return;
+
+  pagBar.style.display = "flex";
+  summaryEl.textContent = `Đang xem ${fromIdx}–${toIdx} trên tổng ${totalItems} mẫu áo dài`;
+
+  let html = `<button type="button" class="page-btn" ${currentPage <= 1 ? "disabled" : ""} onclick="goToStorePage(${currentPage - 1})">« Trước</button>`;
+  for (let i = 1; i <= totalPages; i++) {
+    html += `<button type="button" class="page-btn ${i === currentPage ? "active" : ""}" onclick="goToStorePage(${i})">${i}</button>`;
+  }
+  html += `<button type="button" class="page-btn" ${currentPage >= totalPages ? "disabled" : ""} onclick="goToStorePage(${currentPage + 1})">Sau »</button>`;
+  controlsEl.innerHTML = html;
 }
 
 function openProductDetail(productId) {
-  const p = storeProducts.find((item) => item.id === productId);
+  const p =
+    storeProducts.find((item) => item.id === productId) ||
+    featuredProducts.find((item) => item.id === productId);
   if (!p) return;
   activeDetailProductId = productId;
 
@@ -262,6 +380,19 @@ function openProductDetail(productId) {
   const imgHtml = p.image_url
     ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
     : "";
+
+  const sizeRowsHtml = SIZE_GUIDE_ROWS.map((row) => {
+    const isCurrent = row.size.toUpperCase() === (p.kich_co || "").toUpperCase();
+    return `
+      <tr class="${isCurrent ? "size-row-active" : ""}">
+        <td>${row.size}${isCurrent ? " ★" : ""}</td>
+        <td>${row.height}</td>
+        <td>${row.weight}</td>
+        <td>${row.bust}</td>
+        <td>${row.waist}</td>
+      </tr>
+    `;
+  }).join("");
 
   document.getElementById("productDetailContent").innerHTML = `
     <div class="detail-layout">
@@ -294,11 +425,21 @@ function openProductDetail(productId) {
           ${escapeHtml(p.mo_ta || "Thiết kế áo dài thủ công tinh xảo, tôn dáng thanh lịch cho mọi dịp lễ, cưới hỏi và sự kiện.")}
         </p>
         <div class="size-guide">
-          <strong>📏 Gợi ý chọn size áo dài chuẩn</strong>
-          • Size S: 42–48kg (Ngực 80–84, Eo 62–66)<br/>
-          • Size M: 49–54kg (Ngực 85–89, Eo 67–71)<br/>
-          • Size L: 55–61kg (Ngực 90–94, Eo 72–76)<br/>
-          • Size XL: 62–68kg (Ngực 95–100, Eo 77–82)
+          <strong>📏 Bảng hướng dẫn chọn size Áo Dài (S / M / L / XL)</strong>
+          <div class="table-wrap">
+            <table class="size-table">
+              <thead>
+                <tr>
+                  <th>Size</th>
+                  <th>Chiều cao</th>
+                  <th>Cân nặng</th>
+                  <th>Vòng ngực</th>
+                  <th>Vòng eo</th>
+                </tr>
+              </thead>
+              <tbody>${sizeRowsHtml}</tbody>
+            </table>
+          </div>
         </div>
         <div class="detail-actions">
           <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
