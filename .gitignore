@@ -1,3 +1,4 @@
+
 # Python cache
 __pycache__/
 *.py[cod]
@@ -21,3 +22,10 @@ env/
 # System files
 .DS_Store
 Thumbs.db
+
+# Database
+*.db
+instance/
+
+# Temporary Word files
+~$*.docx

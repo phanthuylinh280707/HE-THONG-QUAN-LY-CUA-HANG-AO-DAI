@@ -1,230 +1,256 @@
 
-import sqlite3
-from decimal import Decimal, InvalidOperation
+import pyodbc
 
 
-# ==============================
-# 1. KET NOI DATABASE
-# ==============================
+# ==========================================
+# 1. KET NOI SQL SERVER
+# ==========================================
 
-def ket_noi_database():
+def connect_database():
     try:
-        conn = sqlite3.connect("aodai_dev.db")
+        conn = pyodbc.connect(
+            "DRIVER={ODBC Driver 17 for SQL Server};"
+            "SERVER=.\\SQLEXPRESS;"
+            "DATABASE=QuanLyCuaHangAoDai;"
+            "Trusted_Connection=yes;"
+            "TrustServerCertificate=yes;"
+        )
         return conn
-    except sqlite3.Error as e:
-        print("Loi ket noi database:", e)
+
+    except pyodbc.Error as e:
+        print("Loi ket noi SQL Server:", e)
         return None
 
 
-# ==============================
-# 2. TAO BANG SAN PHAM
-# ==============================
+# ==========================================
+# 2. HIEN THI DANH SACH LOAI SAN PHAM
+# ==========================================
 
-def tao_bang_san_pham():
-    conn = ket_noi_database()
+def show_categories(conn):
+    cursor = conn.cursor()
 
-    if conn is None:
-        return
+    cursor.execute("""
+        SELECT MaLoai, TenLoai
+        FROM LOAI_SAN_PHAM
+        ORDER BY MaLoai
+    """)
 
-    try:
-        cursor = conn.cursor()
+    categories = cursor.fetchall()
 
-        sql = """
-            CREATE TABLE IF NOT EXISTS SanPham (
-                MaSanPham TEXT PRIMARY KEY,
-                TenSanPham TEXT NOT NULL,
-                LoaiAoDai TEXT NOT NULL,
-                ChatLieu TEXT,
-                MauSac TEXT,
-                KichThuoc TEXT,
-                GiaBan NUMERIC NOT NULL,
-                SoLuong INTEGER NOT NULL,
-                MoTa TEXT
-            )
-        """
+    print("\n========== DANH SACH LOAI SAN PHAM ==========")
 
-        cursor.execute(sql)
-        conn.commit()
+    if not categories:
+        print("Chua co loai san pham nao!")
+        return []
 
-    except sqlite3.Error as e:
-        print("Loi tao bang:", e)
+    for category in categories:
+        print(f"{category.MaLoai} - {category.TenLoai}")
 
-    finally:
-        conn.close()
+    return categories
 
 
-# ==============================
-# 3. NHAP THONG TIN SAN PHAM
-# ==============================
+# ==========================================
+# 3. THEM SAN PHAM AO DAI
+# ==========================================
 
-def nhap_thong_tin_san_pham():
+def add_product(conn):
+    cursor = conn.cursor()
 
     print("\n========== THEM SAN PHAM AO DAI ==========")
 
-    ma_sp = input("Nhap ma san pham: ").strip()
-    ten_sp = input("Nhap ten ao dai: ").strip()
-    loai_sp = input("Nhap loai ao dai: ").strip()
-    chat_lieu = input("Nhap chat lieu: ").strip()
-    mau_sac = input("Nhap mau sac: ").strip()
-    kich_thuoc = input("Nhap kich thuoc: ").strip()
-
-    while True:
-        try:
-            gia_ban = Decimal(input("Nhap gia ban: ").strip())
-
-            if not gia_ban.is_finite() or gia_ban <= 0:
-                print("Gia ban phai la so duong!")
-                continue
-
-            break
-
-        except InvalidOperation:
-            print("Gia ban khong hop le! Hay nhap lai.")
-
-    while True:
-        try:
-            so_luong = int(input("Nhap so luong: ").strip())
-
-            if so_luong < 0:
-                print("So luong khong duoc am!")
-                continue
-
-            break
-
-        except ValueError:
-            print("So luong phai la so nguyen!")
-
-    mo_ta = input("Nhap mo ta san pham: ").strip()
-
-    if not ma_sp or not ten_sp or not loai_sp:
-        print("Ma san pham, ten san pham va loai ao dai khong duoc de trong!")
-        return None
-
-    return (
-        ma_sp, ten_sp, loai_sp, chat_lieu,
-        mau_sac, kich_thuoc, str(gia_ban),
-        so_luong, mo_ta
-    )
-
-
-# ==============================
-# 4. THEM SAN PHAM VAO DATABASE
-# ==============================
-
-def them_san_pham():
-
-    san_pham = nhap_thong_tin_san_pham()
-
-    if san_pham is None:
-        print("Khong the them san pham!")
-        return
-
-    conn = ket_noi_database()
-
-    if conn is None:
-        return
-
     try:
-        cursor = conn.cursor()
+        # Nhap thong tin san pham
+        ma_sp = input("Nhap ma san pham: ").strip()
+        ten_sp = input("Nhap ten ao dai: ").strip()
 
-        sql = """
-            INSERT INTO SanPham
-            (
-                MaSanPham, TenSanPham, LoaiAoDai,
-                ChatLieu, MauSac, KichThuoc,
-                GiaBan, SoLuong, MoTa
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
+        if not ma_sp or not ten_sp:
+            print("Ma san pham va ten san pham khong duoc de trong!")
+            return
 
-        cursor.execute(sql, san_pham)
+        # Kiem tra ma san pham
+        cursor.execute(
+            "SELECT MaSP FROM SAN_PHAM WHERE MaSP = ?",
+            (ma_sp,)
+        )
+
+        if cursor.fetchone():
+            print("Ma san pham da ton tai!")
+            return
+
+        # Hien thi loai san pham
+        categories = show_categories(conn)
+
+        if not categories:
+            print("Vui long tao loai san pham truoc!")
+            return
+
+        ma_loai = input("\nNhap ma loai san pham: ").strip()
+
+        # Kiem tra ma loai
+        if ma_loai not in [c.MaLoai for c in categories]:
+            print("Ma loai san pham khong ton tai!")
+            return
+
+        chat_lieu = input("Nhap chat lieu: ").strip()
+        mo_ta = input("Nhap mo ta: ").strip()
+
+        gia_ban = float(input("Nhap gia ban: "))
+
+        if gia_ban <= 0:
+            print("Gia ban phai lon hon 0!")
+            return
+
+        # Thong tin chi tiet san pham
+        print("\n========== CHI TIET SAN PHAM ==========")
+
+        ma_chi_tiet = input("Nhap ma chi tiet san pham: ").strip()
+        kich_co = input("Nhap kich co (S/M/L/XL): ").strip()
+        mau_sac = input("Nhap mau sac: ").strip()
+        so_luong = int(input("Nhap so luong ton: "))
+
+        if not ma_chi_tiet or not kich_co or not mau_sac:
+            print("Thong tin chi tiet khong duoc de trong!")
+            return
+
+        if so_luong < 0:
+            print("So luong ton khong duoc am!")
+            return
+
+        # Kiem tra ma chi tiet
+        cursor.execute(
+            """
+            SELECT MaChiTietSP
+            FROM CHI_TIET_SAN_PHAM
+            WHERE MaChiTietSP = ?
+            """,
+            (ma_chi_tiet,)
+        )
+
+        if cursor.fetchone():
+            print("Ma chi tiet san pham da ton tai!")
+            return
+
+        # Them san pham va chi tiet san pham
+        cursor.execute("""
+            INSERT INTO SAN_PHAM
+            (MaSP, TenSP, MaLoai, ChatLieu, MoTa, GiaBan)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            ma_sp, ten_sp, ma_loai,
+            chat_lieu, mo_ta, gia_ban
+        ))
+
+        cursor.execute("""
+            INSERT INTO CHI_TIET_SAN_PHAM
+            (MaChiTietSP, MaSP, KichCo, MauSac, SoLuongTon)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            ma_chi_tiet, ma_sp,
+            kich_co, mau_sac, so_luong
+        ))
+
         conn.commit()
 
-        print("\nTHEM SAN PHAM THANH CONG!")
-        print("Ma san pham:", san_pham[0])
-        print("Ten san pham:", san_pham[1])
+        print("\n========================================")
+        print("THEM SAN PHAM THANH CONG!")
+        print("Ma san pham:", ma_sp)
+        print("Ten san pham:", ten_sp)
+        print("Gia ban:", gia_ban)
+        print("Kich co:", kich_co)
+        print("Mau sac:", mau_sac)
+        print("So luong ton:", so_luong)
+        print("========================================")
 
-    except sqlite3.IntegrityError:
+    except ValueError:
         conn.rollback()
-        print("Ma san pham da ton tai! Vui long nhap ma khac.")
+        print("Loi: Gia ban va so luong phai la so!")
 
-    except sqlite3.Error as e:
+    except pyodbc.Error as e:
         conn.rollback()
         print("Loi khi them san pham:", e)
 
-    finally:
-        conn.close()
+
+# ==========================================
+# 4. HIEN THI DANH SACH SAN PHAM
+# ==========================================
+
+def show_products(conn):
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT
+            SP.MaSP,
+            SP.TenSP,
+            LSP.TenLoai,
+            SP.ChatLieu,
+            SP.GiaBan,
+            CT.KichCo,
+            CT.MauSac,
+            CT.SoLuongTon
+        FROM SAN_PHAM SP
+        INNER JOIN LOAI_SAN_PHAM LSP
+            ON SP.MaLoai = LSP.MaLoai
+        INNER JOIN CHI_TIET_SAN_PHAM CT
+            ON SP.MaSP = CT.MaSP
+        ORDER BY SP.MaSP
+    """)
+
+    products = cursor.fetchall()
+
+    print("\n========== DANH SACH SAN PHAM ==========")
+
+    if not products:
+        print("Chua co san pham nao!")
+        return
+
+    for p in products:
+        print("----------------------------------------")
+        print("Ma SP:", p.MaSP)
+        print("Ten SP:", p.TenSP)
+        print("Loai:", p.TenLoai)
+        print("Chat lieu:", p.ChatLieu)
+        print("Gia ban:", p.GiaBan)
+        print("Kich co:", p.KichCo)
+        print("Mau sac:", p.MauSac)
+        print("So luong ton:", p.SoLuongTon)
 
 
-# ==============================
-# 5. XEM DANH SACH SAN PHAM
-# ==============================
+# ==========================================
+# 5. CHUONG TRINH CHINH
+# ==========================================
 
-def xem_san_pham():
-
-    conn = ket_noi_database()
+def main():
+    conn = connect_database()
 
     if conn is None:
         return
 
-    try:
-        cursor = conn.cursor()
-
-        cursor.execute("SELECT * FROM SanPham")
-
-        danh_sach = cursor.fetchall()
-
-        if not danh_sach:
-            print("Chua co san pham nao!")
-
-        else:
-            print("\n========== DANH SACH SAN PHAM ==========")
-
-            for sp in danh_sach:
-                print("Ma san pham:", sp[0])
-                print("Ten san pham:", sp[1])
-                print("Loai ao dai:", sp[2])
-                print("Chat lieu:", sp[3])
-                print("Mau sac:", sp[4])
-                print("Kich thuoc:", sp[5])
-                print("Gia ban:", sp[6])
-                print("So luong:", sp[7])
-                print("Mo ta:", sp[8])
-                print("--------------------------------")
-
-    except sqlite3.Error as e:
-        print("Loi khi xem san pham:", e)
-
-    finally:
-        conn.close()
-
-
-# ==============================
-# 6. CHUONG TRINH CHINH
-# ==============================
-
-if __name__ == "__main__":
-
-    tao_bang_san_pham()
-
     while True:
-
-        print("\n========== QUAN LY CUA HANG AO DAI ==========")
+        print("\n========================================")
+        print("    QUAN LY CUA HANG AO DAI")
+        print("========================================")
         print("1. Them san pham ao dai")
         print("2. Xem danh sach san pham")
         print("0. Thoat")
+        print("========================================")
 
-        lua_chon = input("Nhap lua chon: ").strip()
+        choice = input("Nhap lua chon: ").strip()
 
-        if lua_chon == "1":
-            them_san_pham()
+        if choice == "1":
+            add_product(conn)
 
-        elif lua_chon == "2":
-            xem_san_pham()
+        elif choice == "2":
+            show_products(conn)
 
-        elif lua_chon == "0":
-            print("Ket thuc chuong trinh!")
+        elif choice == "0":
+            print("Da thoat chuong trinh!")
             break
 
         else:
             print("Lua chon khong hop le!")
+
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()
