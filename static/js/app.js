@@ -37,6 +37,8 @@ let activeDetailProductId = null;
 let currentPage = 1;
 let pageSize = 6;
 let selectedSizes = {};
+let selectedReviewStars = 5;
+let sharedProductHandled = false;
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
@@ -279,6 +281,47 @@ function onFilterChanged() {
   loadStoreProducts();
 }
 
+function selectQuickCategory(cat) {
+  const catSel = document.getElementById("storeCategory");
+  if (catSel) catSel.value = cat;
+  document.querySelectorAll("#quickCategoryTabs .cat-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cat === cat);
+  });
+  currentPage = 1;
+  loadStoreProducts();
+}
+
+function onCategorySelectChange() {
+  const cat = document.getElementById("storeCategory").value;
+  document.querySelectorAll("#quickCategoryTabs .cat-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cat === cat);
+  });
+  onFilterChanged();
+}
+
+function shareProduct(productId, event) {
+  if (event) event.stopPropagation();
+  const p =
+    storeProducts.find((item) => item.id === productId) ||
+    featuredProducts.find((item) => item.id === productId);
+  if (!p) return;
+
+  const shareUrl = `${window.location.origin}${window.location.pathname}?product=${encodeURIComponent(p.ma_sp)}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(shareUrl)
+      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}"!`))
+      .catch(() => prompt("Sao chép link sản phẩm:", shareUrl));
+  } else {
+    prompt("Sao chép link sản phẩm:", shareUrl);
+  }
+}
+
+function renderStarsText(rating) {
+  const full = Math.round(Number(rating) || 0);
+  return "★".repeat(Math.max(0, Math.min(5, full))) + "☆".repeat(Math.max(0, 5 - full));
+}
+
 function onPageSizeChange() {
   pageSize = parseInt(document.getElementById("storePageSize").value, 10) || 6;
   currentPage = 1;
@@ -297,6 +340,8 @@ async function loadStoreProducts() {
   const params = new URLSearchParams({
     q: document.getElementById("storeSearch").value.trim(),
     loai_sp: document.getElementById("storeCategory").value,
+    chat_lieu: document.getElementById("storeMaterial")?.value || "Tất cả",
+    mau_sac: document.getElementById("storeColor")?.value || "Tất cả",
     kich_co: document.getElementById("storeSize").value,
     stock: document.getElementById("storeStock").value,
     price_range: document.getElementById("storePriceRange").value,
@@ -315,9 +360,28 @@ async function loadStoreProducts() {
     if (!filtersInitialized) {
       filtersInitialized = true;
       const catSel = document.getElementById("storeCategory");
+      const quickTabs = document.getElementById("quickCategoryTabs");
       (data.categories || []).forEach((c) => {
         catSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`);
+        if (quickTabs) {
+          quickTabs.insertAdjacentHTML(
+            "beforeend",
+            `<button type="button" class="cat-tab" data-cat="${escapeHtml(c)}" onclick="selectQuickCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`
+          );
+        }
       });
+      const matSel = document.getElementById("storeMaterial");
+      if (matSel) {
+        (data.materials || []).forEach((m) => {
+          matSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`);
+        });
+      }
+      const colorSel = document.getElementById("storeColor");
+      if (colorSel) {
+        (data.colors || []).forEach((cl) => {
+          colorSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(cl)}">${escapeHtml(cl)}</option>`);
+        });
+      }
       const sizeSel = document.getElementById("storeSize");
       (data.sizes || []).forEach((s) => {
         sizeSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(s)}">Size ${escapeHtml(s)}</option>`);
@@ -327,6 +391,17 @@ async function loadStoreProducts() {
     renderHeroVoucherStrip();
     renderFeaturedProducts();
     renderStoreGrid();
+
+    if (!sharedProductHandled) {
+      sharedProductHandled = true;
+      const sharedCode = new URLSearchParams(window.location.search).get("product");
+      if (sharedCode) {
+        const matched = storeProducts.find(
+          (item) => item.ma_sp.toLowerCase() === sharedCode.trim().toLowerCase()
+        );
+        if (matched) openProductDetail(matched.id);
+      }
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -415,6 +490,9 @@ function renderStoreGrid() {
               <span class="product-code">${escapeHtml(p.ma_sp)}</span>
               <div class="product-visual-right">
                 ${stockBadge}
+                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" onclick="shareProduct(${p.id}, event)">
+                  🔗
+                </button>
                 <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" onclick="toggleWishlist(${p.id}, event)">
                   ${liked ? "❤️" : "🤍"}
                 </button>
@@ -428,6 +506,13 @@ function renderStoreGrid() {
           <div class="product-body">
             <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
             <h3 class="product-title" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
+            <div class="card-rating">
+              ${
+                p.review_count > 0
+                  ? `⭐ ${p.avg_rating}/5 <span style="color:var(--muted);font-weight:400;">(${p.review_count} đánh giá)</span>`
+                  : `<span style="color:var(--muted);font-weight:400;">☆ Chưa có đánh giá</span>`
+              }
+            </div>
             <div class="product-meta">
               <span class="meta-tag">🧵 ${escapeHtml(p.chat_lieu)}</span>
               <span class="meta-tag">📏 Size ${escapeHtml(p.kich_co)}</span>
@@ -595,6 +680,9 @@ function openProductDetail(productId) {
           <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
             ${liked ? "❤️ Đã thích" : "🤍 Yêu thích"}
           </button>
+          <button type="button" class="btn btn-outline" onclick="shareProduct(${p.id})">
+            🔗 Chia sẻ
+          </button>
           <button type="button" class="btn btn-outline" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
             + Thêm vào giỏ
           </button>
@@ -602,11 +690,116 @@ function openProductDetail(productId) {
             Mua ngay
           </button>
         </div>
+
+        <div class="reviews-section">
+          <div class="reviews-head">
+            <h4>⭐ Đánh giá từ khách hàng</h4>
+            <span id="detailReviewSummary" style="font-size:12px;color:var(--muted);">Đang tải đánh giá...</span>
+          </div>
+          <form class="review-form" onsubmit="submitProductReview(event, ${p.id})">
+            <div class="star-picker" id="reviewStarPicker">
+              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chọn sao:</span>
+              ${[1, 2, 3, 4, 5]
+                .map(
+                  (n) =>
+                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" onclick="setReviewStars(${n})">★</button>`
+                )
+                .join("")}
+            </div>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <input id="rvName" type="text" required placeholder="Tên của bạn *" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
+              <input id="rvComment" type="text" maxlength="500" placeholder="Cảm nhận về chất vải, phom dáng..." style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Gửi đánh giá</button>
+          </form>
+          <div id="detailReviewList" class="review-list"></div>
+        </div>
       </div>
     </div>
   `;
 
+  selectedReviewStars = 5;
   document.getElementById("productDetailModal").classList.add("open");
+  loadProductReviews(p.id);
+}
+
+function setReviewStars(starCount) {
+  selectedReviewStars = starCount;
+  document.querySelectorAll("#reviewStarPicker .star-btn").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.star) <= starCount);
+  });
+}
+
+async function loadProductReviews(productId) {
+  const summaryEl = document.getElementById("detailReviewSummary");
+  const listEl = document.getElementById("detailReviewList");
+  if (!summaryEl || !listEl) return;
+
+  try {
+    const data = await apiFetch(`/api/store/products/${productId}/reviews`);
+    const reviews = data.reviews || [];
+    summaryEl.innerHTML =
+      data.review_count > 0
+        ? `<strong style="color:#b45309;">⭐ ${data.avg_rating}/5</strong> (${data.review_count} lượt đánh giá)`
+        : "Chưa có đánh giá nào — hãy là người đầu tiên!";
+
+    if (!reviews.length) {
+      listEl.innerHTML = `<div style="font-size:12px;color:var(--muted);text-align:center;padding:10px;">Chưa có nhận xét nào cho mẫu áo dài này.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = reviews
+      .map(
+        (r) => `
+        <div class="review-item">
+          <div class="review-item-top">
+            <strong>${escapeHtml(r.ten_khach)}</strong>
+            <span class="review-stars">${renderStarsText(r.so_sao)}</span>
+          </div>
+          ${r.binh_luan ? `<div style="color:var(--text);margin-bottom:3px;">${escapeHtml(r.binh_luan)}</div>` : ""}
+          <div style="font-size:11px;color:var(--muted);">${escapeHtml(r.ngay_tao)}</div>
+        </div>`
+      )
+      .join("");
+  } catch (err) {
+    summaryEl.textContent = "Không tải được đánh giá.";
+  }
+}
+
+async function submitProductReview(event, productId) {
+  event.preventDefault();
+  const nameEl = document.getElementById("rvName");
+  const commentEl = document.getElementById("rvComment");
+  const ten_khach = nameEl.value.trim();
+  const binh_luan = commentEl.value.trim();
+  if (!ten_khach) {
+    showToast("Vui lòng nhập tên của bạn.", "error");
+    return;
+  }
+
+  try {
+    const data = await apiFetch(`/api/store/products/${productId}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({
+        ten_khach,
+        so_sao: selectedReviewStars,
+        binh_luan,
+      }),
+    });
+    nameEl.value = "";
+    commentEl.value = "";
+    setReviewStars(5);
+    showToast(data.message || "Đã gửi đánh giá!");
+    await loadProductReviews(productId);
+    const target = storeProducts.find((x) => x.id === productId);
+    if (target) {
+      target.avg_rating = data.avg_rating;
+      target.review_count = data.review_count;
+      renderStoreGrid();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 function closeProductDetail() {
