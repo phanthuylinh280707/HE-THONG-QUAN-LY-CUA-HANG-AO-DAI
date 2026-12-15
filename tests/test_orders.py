@@ -5,7 +5,7 @@ import pytest
 os.environ["DATABASE_URL"] = "sqlite://"
 
 import app as aodai_app
-from models import AoDaiProduct, Customer, Order, db
+from models import AoDaiProduct, Customer, Order, StockLog, db
 
 
 @pytest.fixture
@@ -141,3 +141,95 @@ def test_search_admin_orders_by_code_name_and_phone_and_detail(client):
     assert len(detail.get_json()["order"]["items"]) == 1
 
     assert client.get("/api/orders/999999").status_code == 404
+
+
+def test_day2_invoice_and_stepper_assets_present(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="printInvoiceArea"' in html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    assert "renderOrderProgressStepper" in js_text
+    assert "cancelTrackedOrder" in js_text
+    assert "printOrderInvoice" in js_text
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    assert ".order-stepper" in css_text
+    assert "@media print" in css_text
+
+
+def test_customer_self_cancel_pending_order_restores_stock(client):
+    products = client.get("/api/store/products").get_json()["products"]
+    p1 = products[0]
+    stock_before = p1["so_luong_ton"]
+
+    checkout = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khách Tự Hủy",
+            "so_dien_thoai": "0905111222",
+            "dia_chi_giao": "10 Trần Phú, Huế",
+            "items": [{"product_id": p1["id"], "so_luong": 2}],
+        },
+    )
+    assert checkout.status_code == 201
+    code = checkout.get_json()["order"]["ma_don_hang"]
+
+    with aodai_app.app.app_context():
+        assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == stock_before - 2
+
+    cancel_res = client.post(
+        f"/api/store/orders/{code}/cancel",
+        json={"so_dien_thoai": "0905111222", "ly_do": "Đổi màu khác"},
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.get_json()["order"]["trang_thai"] == "Đã hủy"
+
+    with aodai_app.app.app_context():
+        assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == stock_before
+        log = StockLog.query.filter_by(
+            ma_tham_chieu=code, loai_bien_dong="HOAN_KHO_HUY_DON"
+        ).first()
+        assert log is not None and log.so_luong_thay_doi == 2
+
+    cancel_again = client.post(
+        f"/api/store/orders/{code}/cancel",
+        json={"so_dien_thoai": "0905111222"},
+    )
+    assert cancel_again.status_code == 400
+
+
+def test_customer_self_cancel_rejects_wrong_phone_and_non_pending(client):
+    products = client.get("/api/store/products").get_json()["products"]
+    p1 = products[0]
+
+    checkout = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khách Đang Giao",
+            "so_dien_thoai": "0905333444",
+            "dia_chi_giao": "20 Hùng Vương, Huế",
+            "items": [{"product_id": p1["id"], "so_luong": 1}],
+        },
+    )
+    assert checkout.status_code == 201
+    order = checkout.get_json()["order"]
+
+    wrong_phone = client.post(
+        f"/api/store/orders/{order['ma_don_hang']}/cancel",
+        json={"so_dien_thoai": "0905999999"},
+    )
+    assert wrong_phone.status_code == 403
+
+    login_admin(client)
+    upd = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đang giao hàng"},
+    )
+    assert upd.status_code == 200
+
+    non_pending = client.post(
+        f"/api/store/orders/{order['ma_don_hang']}/cancel",
+        json={"so_dien_thoai": "0905333444"},
+    )
+    assert non_pending.status_code == 400
+    assert client.get(f"/api/store/orders/{order['ma_don_hang']}/cancel").status_code == 405

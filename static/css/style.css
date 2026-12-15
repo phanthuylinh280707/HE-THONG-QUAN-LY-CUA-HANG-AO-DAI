@@ -1968,3 +1968,197 @@ body.drawer-open {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== ORDER 5-STEP STEPPER ==================== */
+.order-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 16px;
+  padding: 14px 12px;
+  background: #fcf8f2;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.stepper-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.stepper-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 18px);
+  width: calc(100% - 36px);
+  height: 3px;
+  background: #e5d8c8;
+  border-radius: 99px;
+}
+
+.stepper-step.done:not(:last-child)::after {
+  background: #1f7a4c;
+}
+
+.stepper-dot {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  background: #efe6da;
+  color: var(--muted);
+  border: 2px solid #dfd2c0;
+  position: relative;
+  z-index: 2;
+}
+
+.stepper-step.done .stepper-dot {
+  background: #1f7a4c;
+  border-color: #1f7a4c;
+  color: #fff;
+}
+
+.stepper-step.active .stepper-dot {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(139, 30, 36, 0.16);
+}
+
+.stepper-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.stepper-step.done .stepper-label {
+  color: #1f7a4c;
+}
+
+.stepper-step.active .stepper-label {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.order-cancelled-banner {
+  margin: 12px 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .order-stepper {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .stepper-step {
+    flex-direction: row;
+    text-align: left;
+    gap: 10px;
+  }
+  .stepper-step:not(:last-child)::after {
+    display: none;
+  }
+}
+
+/* ==================== PRINT RETAIL INVOICE ==================== */
+.print-invoice-area {
+  display: none;
+}
+
+@media print {
+  body > *:not(#printInvoiceArea) {
+    display: none !important;
+  }
+  #printInvoiceArea {
+    display: block !important;
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 16px 24px;
+    color: #111;
+    font-family: "Times New Roman", Georgia, serif;
+    background: #fff;
+  }
+  .invoice-header {
+    text-align: center;
+    border-bottom: 2px solid #222;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .invoice-store-name {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .invoice-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin-top: 8px;
+    text-transform: uppercase;
+  }
+  .invoice-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 18px;
+    font-size: 13px;
+    margin-bottom: 14px;
+  }
+  .invoice-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+  .invoice-table th,
+  .invoice-table td {
+    border: 1px solid #444;
+    padding: 6px 8px;
+  }
+  .invoice-table th {
+    background: #f3f3f3 !important;
+    color: #111 !important;
+    text-transform: none;
+    font-size: 12px;
+  }
+  .invoice-summary {
+    width: 280px;
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .invoice-summary-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+  .invoice-summary-total {
+    border-top: 1.5px solid #222;
+    margin-top: 5px;
+    padding-top: 6px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .invoice-footer {
+    margin-top: 24px;
+    text-align: center;
+    font-size: 12px;
+    font-style: italic;
+    border-top: 1px dashed #888;
+    padding-top: 10px;
+  }
+}

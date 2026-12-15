@@ -482,6 +482,63 @@ def api_store_order_lookup():
     return jsonify({"success": True, "orders": [o.to_dict() for o in orders]})
 
 
+@app.post("/api/store/orders/<string:ma_don_hang>/cancel")
+def api_store_cancel_order(ma_don_hang):
+    """Cho khách hàng tự hủy đơn ở trang Tra cứu khi đơn vẫn đang 'Chờ xác nhận' và hoàn kho."""
+    code = (ma_don_hang or "").strip()
+    order = Order.query.filter(Order.ma_don_hang.ilike(code)).first()
+    if not order:
+        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+
+    data = json_body()
+    phone = (data.get("so_dien_thoai") or "").strip()
+    if phone and phone != (order.so_dien_thoai_nhan or "").strip():
+        return jsonify({"success": False, "message": "Số điện thoại xác nhận không khớp với đơn hàng."}), 403
+
+    if order.trang_thai != "Chờ xác nhận":
+        return jsonify(
+            {
+                "success": False,
+                "message": "Chỉ có thể hủy đơn hàng khi đang ở trạng thái 'Chờ xác nhận'.",
+            }
+        ), 400
+
+    for item in order.items:
+        if item.san_pham:
+            ton_truoc = item.san_pham.so_luong_ton
+            item.san_pham.so_luong_ton += item.so_luong
+            db.session.add(
+                StockLog(
+                    product_id=item.san_pham.id,
+                    ma_sp=item.san_pham.ma_sp,
+                    ten_sp=item.san_pham.ten_sp,
+                    kich_co=item.san_pham.kich_co,
+                    mau_sac=item.san_pham.mau_sac,
+                    loai_bien_dong="HOAN_KHO_HUY_DON",
+                    so_luong_thay_doi=item.so_luong,
+                    ton_truoc=ton_truoc,
+                    ton_sau=item.san_pham.so_luong_ton,
+                    ma_tham_chieu=order.ma_don_hang,
+                    ghi_chu="Khách tự hủy đơn tại trang Tra cứu",
+                    user_id=None,
+                )
+            )
+
+    reason = (data.get("ly_do") or "").strip()
+    order.trang_thai = "Đã hủy"
+    if reason:
+        order.ghi_chu = f"{order.ghi_chu + ' | ' if order.ghi_chu else ''}Khách tự hủy: {reason}"
+
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "message": f"Đã hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
+            "order": order.to_dict(),
+        }
+    )
+
+
 # =========================================================
 # AUTH ROUTES (QUẢN TRỊ)
 # =========================================================

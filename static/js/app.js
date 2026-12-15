@@ -1655,6 +1655,54 @@ function goTrackLastOrder() {
 }
 
 // ==================== ORDER LOOKUP ====================
+const ORDER_PROGRESS_STEPS = [
+  "Chờ xác nhận",
+  "Đã xác nhận",
+  "Đang chuẩn bị hàng",
+  "Đang giao hàng",
+  "Hoàn thành",
+];
+
+let trackedOrdersCache = [];
+
+function renderOrderProgressStepper(status) {
+  if (status === "Đã hủy") {
+    return `<div class="order-cancelled-banner">❌ Đơn hàng này đã được hủy và hoàn lại tồn kho sản phẩm.</div>`;
+  }
+  const currentIdx = Math.max(0, ORDER_PROGRESS_STEPS.indexOf(status));
+  return `
+    <div class="order-stepper" aria-label="Tiến trình đơn hàng">
+      ${ORDER_PROGRESS_STEPS.map((label, idx) => {
+        const stateClass = idx < currentIdx ? "done" : idx === currentIdx ? "active" : "pending";
+        const icon = idx < currentIdx ? "✓" : idx + 1;
+        return `
+          <div class="stepper-step ${stateClass}">
+            <div class="stepper-dot">${icon}</div>
+            <div class="stepper-label">${escapeHtml(label)}</div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+async function cancelTrackedOrder(orderCode, phone) {
+  if (!confirm(`Bạn chắc chắn muốn hủy đơn hàng ${orderCode}? Tồn kho sản phẩm sẽ được hoàn lại.`)) {
+    return;
+  }
+  try {
+    const data = await apiFetch(`/api/store/orders/${encodeURIComponent(orderCode)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ so_dien_thoai: phone }),
+    });
+    showToast(data.message || "Đã hủy đơn hàng thành công.");
+    loadStoreProducts();
+    document.getElementById("trackForm").requestSubmit();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
 document.getElementById("trackForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = document.getElementById("trackInput").value.trim();
@@ -1664,6 +1712,7 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
   try {
     const data = await apiFetch(`/api/store/orders/lookup?q=${encodeURIComponent(q)}`);
     const orders = data.orders || [];
+    trackedOrdersCache = orders;
     if (!orders.length) {
       box.innerHTML = `<div class="empty-state">Không tìm thấy đơn hàng nào với mã/SĐT "<strong>${escapeHtml(q)}</strong>".</div>`;
       return;
@@ -1678,8 +1727,16 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
               <strong style="color:var(--crimson);font-size:16px;">${escapeHtml(o.ma_don_hang)}</strong>
               <span style="font-size:12px;color:var(--muted);margin-left:8px;">Ngày đặt: ${escapeHtml(o.ngay_dat)}</span>
             </div>
-            ${statusBadge(o.trang_thai)}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${statusBadge(o.trang_thai)}
+              ${
+                o.trang_thai === "Chờ xác nhận"
+                  ? `<button type="button" class="btn btn-danger btn-sm" onclick="cancelTrackedOrder('${escapeHtml(o.ma_don_hang)}', '${escapeHtml(o.so_dien_thoai_nhan)}')">❌ Hủy đơn</button>`
+                  : ""
+              }
+            </div>
           </div>
+          ${renderOrderProgressStepper(o.trang_thai)}
           <div style="font-size:13px;margin-bottom:10px;">
             <div><strong>Người nhận:</strong> ${escapeHtml(o.ten_khach_hang)} — ${escapeHtml(o.so_dien_thoai_nhan)}</div>
             <div><strong>Địa chỉ:</strong> ${escapeHtml(o.dia_chi_giao)}</div>
@@ -1707,6 +1764,7 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
             </table>
           </div>
           <div style="text-align:right;margin-top:10px;font-size:14px;">
+            ${o.phi_ship > 0 ? `<div>Phí ship: ${fmtMoney(o.phi_ship)}</div>` : ""}
             ${o.giam_gia > 0 ? `<div style="color:var(--success);">Giảm giá (${escapeHtml(o.ma_giam_gia)}): - ${fmtMoney(o.giam_gia)}</div>` : ""}
             <div>Tổng thanh toán: <strong style="color:var(--crimson);font-size:16px;">${fmtMoney(o.thanh_toan)}</strong></div>
           </div>
@@ -2177,7 +2235,10 @@ async function loadAdminOrders() {
                   (st) => `<option value="${escapeHtml(st)}" ${st === o.trang_thai ? "selected" : ""}>${escapeHtml(st)}</option>`
                 ).join("")}
               </select>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openAdminOrderDetail(${o.id})">🔍 Chi tiết</button>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="openAdminOrderDetail(${o.id})">🔍 Chi tiết</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="printOrderInvoice(${o.id})">🖨️ In hóa đơn</button>
+              </div>
             </div>
           </td>
         </tr>`
@@ -2186,6 +2247,83 @@ async function loadAdminOrders() {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+async function printOrderInvoice(orderId) {
+  let order = adminOrdersCache.find((x) => x.id === orderId) || trackedOrdersCache.find((x) => x.id === orderId);
+  if (!order) {
+    try {
+      const data = await apiFetch(`/api/orders/${orderId}`);
+      if (data && data.order) order = data.order;
+    } catch (err) {
+      showToast(err.message, "error");
+      return;
+    }
+  }
+  if (!order) return;
+
+  const printArea = document.getElementById("printInvoiceArea");
+  if (!printArea) return;
+
+  const itemsRows = (order.items || [])
+    .map(
+      (it, idx) => `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td>
+          <strong>${escapeHtml(it.ten_sp)}</strong><br/>
+          <small>${escapeHtml(it.ma_sp)} • Size ${escapeHtml(it.kich_co)}${it.mau_sac ? ` • ${escapeHtml(it.mau_sac)}` : ""}</small>
+        </td>
+        <td style="text-align:center;">${it.so_luong}</td>
+        <td style="text-align:right;">${fmtMoney(it.don_gia)}</td>
+        <td style="text-align:right;">${fmtMoney(it.thanh_tien)}</td>
+      </tr>`
+    )
+    .join("");
+
+  printArea.innerHTML = `
+    <div class="invoice-header">
+      <div class="invoice-store-name">TIỆM ÁO DÀI DI SẢN</div>
+      <div style="font-size:12px;">128 Lê Lợi, Phường Phú Hội, TP. Huế • Hotline: 0905 888 999</div>
+      <div class="invoice-title">HÓA ĐƠN BÁN LẺ</div>
+      <div style="font-size:13px;">Mã đơn: <strong>${escapeHtml(order.ma_don_hang)}</strong> • Ngày: ${escapeHtml(order.ngay_dat || "-")}</div>
+    </div>
+    <div class="invoice-meta">
+      <div>
+        <div><strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang || "-")}</div>
+        <div><strong>Điện thoại:</strong> ${escapeHtml(order.so_dien_thoai_nhan || "-")}</div>
+        <div><strong>Địa chỉ:</strong> ${escapeHtml(order.dia_chi_giao || "-")}</div>
+      </div>
+      <div>
+        <div><strong>Kênh bán:</strong> ${escapeHtml(order.kenh_ban || "-")}</div>
+        <div><strong>Thanh toán:</strong> ${escapeHtml(order.phuong_thuc_tt || "-")}</div>
+        <div><strong>Trạng thái:</strong> ${escapeHtml(order.trang_thai || "-")}</div>
+      </div>
+    </div>
+    <table class="invoice-table">
+      <thead>
+        <tr>
+          <th style="width:40px;text-align:center;">STT</th>
+          <th>Tên sản phẩm</th>
+          <th style="width:55px;text-align:center;">SL</th>
+          <th style="width:110px;text-align:right;">Đơn giá</th>
+          <th style="width:120px;text-align:right;">Thành tiền</th>
+        </tr>
+      </thead>
+      <tbody>${itemsRows}</tbody>
+    </table>
+    <div class="invoice-summary">
+      <div class="invoice-summary-row"><span>Tạm tính:</span><span>${fmtMoney(order.tong_tien)}</span></div>
+      ${order.phi_ship > 0 ? `<div class="invoice-summary-row"><span>Phí vận chuyển:</span><span>${fmtMoney(order.phi_ship)}</span></div>` : ""}
+      ${order.giam_gia > 0 ? `<div class="invoice-summary-row"><span>Giảm giá:</span><span>- ${fmtMoney(order.giam_gia)}</span></div>` : ""}
+      <div class="invoice-summary-row invoice-summary-total"><span>TỔNG THANH TOÁN:</span><span>${fmtMoney(order.thanh_toan)}</span></div>
+    </div>
+    ${order.ghi_chu ? `<div style="margin-top:10px;font-size:12px;"><strong>Ghi chú:</strong> ${escapeHtml(order.ghi_chu)}</div>` : ""}
+    <div class="invoice-footer">
+      Cảm ơn Quý khách đã tin tưởng và đồng hành cùng Tiệm Áo Dài Di Sản!
+    </div>
+  `;
+  window.print();
 }
 
 async function openAdminOrderDetail(orderId) {
@@ -2250,6 +2388,10 @@ async function openAdminOrderDetail(orderId) {
       ${order.phi_ship > 0 ? `<div>Phí ship: <strong>${fmtMoney(order.phi_ship)}</strong></div>` : ""}
       ${order.giam_gia > 0 ? `<div style="color:var(--success);">Giảm giá${order.ma_giam_gia ? ` (${escapeHtml(order.ma_giam_gia)})` : ""}: <strong>- ${fmtMoney(order.giam_gia)}</strong></div>` : ""}
       <div style="font-size:17px;color:var(--crimson);">Tổng thanh toán: <strong>${fmtMoney(order.thanh_toan)}</strong></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+      <button type="button" class="btn btn-outline" onclick="printOrderInvoice(${order.id})">🖨️ In hóa đơn</button>
+      <button type="button" class="btn btn-primary" onclick="closeAdminOrderDetail()">Đóng</button>
     </div>
   `;
   document.getElementById("adminOrderDetailModal").classList.add("open");
