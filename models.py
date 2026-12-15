@@ -322,7 +322,6 @@ class Voucher(db.Model):
     @property
     def is_available(self) -> bool:
         return bool(self.is_active and not self.is_expired and not self.is_exhausted)
-
     def to_dict(self):
         return {
             "id": self.id,
@@ -342,4 +341,72 @@ class Voucher(db.Model):
             "is_exhausted": self.is_exhausted,
             "is_available": self.is_available,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
+        }
+    
+class StockLog(db.Model):
+    __tablename__ = "stock_log"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    product_id = db.Column(
+        db.Integer,
+        db.ForeignKey("san_pham_ao_dai.id"),
+        nullable=True
+    )
+
+    ma_sp = db.Column(db.String(30), nullable=False)
+    ten_sp = db.Column(db.Unicode(150), nullable=False)
+
+    kich_co = db.Column(db.Unicode(20), nullable=True)
+    mau_sac = db.Column(db.Unicode(50), nullable=True)
+
+    loai_bien_dong = db.Column(db.String(30), nullable=False)
+
+    so_luong_thay_doi = db.Column(db.Integer, nullable=False)
+
+    ton_truoc = db.Column(db.Integer, nullable=False)
+    ton_sau = db.Column(db.Integer, nullable=False)
+
+    ma_tham_chieu = db.Column(db.String(50), nullable=True)
+
+    ghi_chu = db.Column(db.Unicode(500), nullable=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    thoi_gian = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    san_pham = db.relationship("AoDaiProduct")
+    nguoi_thuc_hien = db.relationship("User")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "product_id": self.product_id,
+            "ma_sp": self.ma_sp,
+            "ten_sp": self.ten_sp,
+            "kich_co": self.kich_co or "",
+            "mau_sac": self.mau_sac or "",
+            "loai_bien_dong": self.loai_bien_dong,
+            "so_luong_thay_doi": self.so_luong_thay_doi,
+            "ton_truoc": self.ton_truoc,
+            "ton_sau": self.ton_sau,
+            "ma_tham_chieu": self.ma_tham_chieu or "",
+            "ghi_chu": self.ghi_chu or "",
+            "nguoi_thuc_hien": (
+                self.nguoi_thuc_hien.full_name
+                if self.nguoi_thuc_hien else "Khách hàng online"
+            ),
+            "thoi_gian": (
+                self.thoi_gian.strftime("%d/%m/%Y %H:%M:%S")
+                if self.thoi_gian else ""
+            )
         }
