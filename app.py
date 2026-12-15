@@ -28,6 +28,7 @@ from models import (
     Customer,
     Order,
     OrderItem,
+    ProductReview,
     StockReceipt,
     StockLog,
     User,
@@ -238,6 +239,8 @@ def api_store_products():
     q = (request.args.get("q") or "").strip()
     loai_sp = (request.args.get("loai_sp") or "").strip()
     kich_co = (request.args.get("kich_co") or "").strip().upper()
+    chat_lieu = (request.args.get("chat_lieu") or "").strip()
+    mau_sac = (request.args.get("mau_sac") or "").strip()
     stock_filter = (request.args.get("stock") or "").strip()
     price_range = (request.args.get("price_range") or "").strip()
     sort_by = (request.args.get("sort") or "default").strip()
@@ -259,6 +262,10 @@ def api_store_products():
         query = query.filter(AoDaiProduct.loai_sp == loai_sp)
     if kich_co and kich_co != "TẤT CẢ":
         query = query.filter(AoDaiProduct.kich_co == kich_co)
+    if chat_lieu and chat_lieu != "Tất cả":
+        query = query.filter(AoDaiProduct.chat_lieu == chat_lieu)
+    if mau_sac and mau_sac != "Tất cả":
+        query = query.filter(AoDaiProduct.mau_sac == mau_sac)
     if stock_filter == "in_stock":
         query = query.filter(AoDaiProduct.so_luong_ton > 0)
     if price_range == "under_1m":
@@ -296,6 +303,26 @@ def api_store_products():
             .all()
         }
     )
+    all_materials = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.chat_lieu)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+            if row[0]
+        }
+    )
+    all_colors = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.mau_sac)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+            if row[0]
+        }
+    )
 
     # Tính số lượng đã bán cho từng sản phẩm (từ các đơn không bị hủy)
     sold_rows = (
@@ -307,9 +334,27 @@ def api_store_products():
     )
     sold_map = {pid: int(qty or 0) for pid, qty in sold_rows}
 
+    # Tính điểm sao trung bình & số lượt đánh giá
+    review_rows = (
+        db.session.query(
+            ProductReview.product_id,
+            db.func.avg(ProductReview.so_sao),
+            db.func.count(ProductReview.id),
+        )
+        .group_by(ProductReview.product_id)
+        .all()
+    )
+    review_map = {
+        pid: (round(float(avg_s or 0), 1), int(cnt or 0))
+        for pid, avg_s, cnt in review_rows
+    }
+
     def serialize_store_product(p):
         d = p.to_dict()
         d["da_ban"] = sold_map.get(p.id, 0)
+        avg_s, cnt = review_map.get(p.id, (0.0, 0))
+        d["avg_rating"] = avg_s
+        d["review_count"] = cnt
         return d
 
     serialized_products = [serialize_store_product(p) for p in products]
@@ -336,9 +381,80 @@ def api_store_products():
             "featured_products": featured_products,
             "categories": all_categories,
             "sizes": all_sizes,
+            "materials": all_materials,
+            "colors": all_colors,
             "vouchers": [v.to_dict() for v in get_active_vouchers()],
         }
     )
+
+
+@app.get("/api/store/products/<int:prod_id>/reviews")
+def api_get_product_reviews(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+
+    reviews = (
+        ProductReview.query.filter_by(product_id=prod_id)
+        .order_by(ProductReview.id.desc())
+        .all()
+    )
+    count = len(reviews)
+    avg_rating = round(sum(r.so_sao for r in reviews) / count, 1) if count else 0.0
+    return jsonify(
+        {
+            "success": True,
+            "product_id": prod_id,
+            "avg_rating": avg_rating,
+            "review_count": count,
+            "reviews": [r.to_dict() for r in reviews],
+        }
+    )
+
+
+@app.post("/api/store/products/<int:prod_id>/reviews")
+def api_create_product_review(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+
+    data = json_body()
+    ten_khach = (data.get("ten_khach") or "").strip()
+    so_sao = parse_int(data.get("so_sao"))
+    binh_luan = (data.get("binh_luan") or "").strip()
+
+    if not ten_khach:
+        return jsonify({"success": False, "message": "Vui lòng nhập tên của bạn."}), 400
+    if so_sao is None or so_sao < 1 or so_sao > 5:
+        return jsonify({"success": False, "message": "Số sao đánh giá phải từ 1 đến 5."}), 400
+    if len(binh_luan) > 500:
+        return jsonify({"success": False, "message": "Bình luận tối đa 500 ký tự."}), 400
+
+    review = ProductReview(
+        product_id=prod_id,
+        ten_khach=ten_khach,
+        so_sao=so_sao,
+        binh_luan=binh_luan,
+    )
+    db.session.add(review)
+    db.session.commit()
+
+    all_reviews = (
+        ProductReview.query.filter_by(product_id=prod_id)
+        .order_by(ProductReview.id.desc())
+        .all()
+    )
+    count = len(all_reviews)
+    avg_rating = round(sum(r.so_sao for r in all_reviews) / count, 1) if count else 0.0
+    return jsonify(
+        {
+            "success": True,
+            "message": "Cảm ơn bạn đã gửi đánh giá!",
+            "review": review.to_dict(),
+            "avg_rating": avg_rating,
+            "review_count": count,
+        }
+    ), 201
 
 
 # Các route /api/store/vouchers, /api/store/voucher, /api/store/cart/sync,
