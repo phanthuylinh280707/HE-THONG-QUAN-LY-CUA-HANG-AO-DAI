@@ -271,6 +271,14 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <input id="adminProdSearch" type="text" placeholder="Tìm mã, tên, màu..." oninput="loadAdminProducts()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;" />
                 <button id="btnOpenAddProduct" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Thêm sản phẩm</button>
+                <button
+  type="button"
+  id="btnExportProductsCsv"
+  class="btn btn-outline btn-sm"
+  onclick="exportTableOrRowsToCsv('products', 'danh-sach-san-pham.csv')"
+>
+  ⬇ Xuất CSV Sản phẩm
+</button>
               </div>
             </div>
             <div class="table-wrap">
@@ -426,6 +434,14 @@
                   oninput="loadAdminOrders()"
                   style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;min-width:220px;"
                 />
+                <button
+  type="button"
+  id="btnExportOrdersCsv"
+  class="btn btn-outline btn-sm"
+  onclick="exportTableOrRowsToCsv('orders', 'danh-sach-don-hang.csv')"
+>
+  ⬇ Xuất CSV Đơn hàng
+</button>
                 <select id="orderStatusFilter" onchange="loadAdminOrders()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
                   <option value="Tất cả">Tất cả trạng thái</option>
                   <option value="Chờ xác nhận">Chờ xác nhận</option>
@@ -1151,6 +1167,89 @@
   }
 
   document.addEventListener("DOMContentLoaded", initDashboardCharts);
+</script>
+<script>
+  function escapeCsvCell(value) {
+    const str = String(value ?? "").replace(/\r?\n/g, " ").trim();
+    const escaped = str.replace(/"/g, '""');
+    return `"${escaped}"`;
+  }
+
+  function downloadCsvContent(csvBody, filename) {
+    // Thêm BOM \uFEFF để Microsoft Excel mở file UTF-8 không bị lỗi font tiếng Việt
+    const bom = "\uFEFF";
+    const blob = new Blob([bom + csvBody], {
+      type: "text/csv;charset=utf-8;"
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function findTargetTable(kind) {
+    if (kind === "orders") {
+      return (
+        document.getElementById("ordersTableBody")?.closest("table") ||
+        document.querySelector("#orders-table, [data-export='orders']") ||
+        Array.from(document.querySelectorAll("table")).find((t) =>
+          /đơn hàng|mã đơn|khách hàng/i.test(t.innerText)
+        )
+      );
+    }
+    if (kind === "products") {
+      return (
+        document.getElementById("productsTableBody")?.closest("table") ||
+        document.querySelector("#products-table, [data-export='products']") ||
+        Array.from(document.querySelectorAll("table")).find((t) =>
+          /sản phẩm|mã sp|tên sản phẩm|giá bán/i.test(t.innerText)
+        )
+      );
+    }
+    return null;
+  }
+
+  function exportTableOrRowsToCsv(kind, filename) {
+    const table = findTargetTable(kind);
+    if (!table) {
+      alert("Không tìm thấy bảng dữ liệu để xuất CSV.");
+      return;
+    }
+
+    const rows = [];
+    const trList = Array.from(table.querySelectorAll("tr"));
+
+    trList.forEach((tr) => {
+      // Bỏ qua hàng nằm trong thead/tbody ẩn nếu cần, hoặc lấy cả header lẫn dòng dữ liệu
+      const cells = Array.from(tr.querySelectorAll("th, td"));
+      if (!cells.length) return;
+
+      // Loại bỏ cột "Thao tác / Hành động" nếu cột cuối trống hoặc chỉ chứa nút bấm
+      const filteredCells = cells.filter((cell, idx) => {
+        const headerText = cells[idx]?.innerText?.trim().toLowerCase() || "";
+        const isActionHeader = /^(thao tác|hành động|action|actions)$/.test(headerText);
+        const onlyButtons =
+          cell.querySelectorAll("button, a.btn").length > 0 &&
+          cell.innerText.replace(/sửa|xóa|xem|chi tiết/gi, "").trim() === "";
+        return !isActionHeader && !onlyButtons;
+      });
+
+      if (!filteredCells.length) return;
+      const line = filteredCells.map((c) => escapeCsvCell(c.innerText)).join(",");
+      rows.push(line);
+    });
+
+    if (rows.length <= 1) {
+      alert("Chưa có dữ liệu dòng nào để xuất CSV.");
+      return;
+    }
+
+    downloadCsvContent(rows.join("\r\n"), filename);
+  }
 </script>
 </body>
 </html>
