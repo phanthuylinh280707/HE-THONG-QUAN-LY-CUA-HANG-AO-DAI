@@ -1444,6 +1444,9 @@ function switchAdminTab(tab) {
   document.querySelectorAll(".admin-tabs .tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
+  if (tab === "appointments") {
+    loadAppointments();
+  }
 }
 
 async function refreshAdminData() {
@@ -1890,6 +1893,265 @@ document.getElementById("customerForm").addEventListener("submit", async (e) => 
     showToast(err.message, "error");
   }
 });
+
+// ==================== APPOINTMENTS ====================
+
+async function loadAppointments() {
+  try {
+    const ngayLoc = document.getElementById("appointmentFilterDate").value;
+    const query = ngayLoc
+      ? `?date=${encodeURIComponent(ngayLoc)}`
+      : "";
+
+    const data = await apiFetch(`/api/appointments${query}`);
+    const tbody = document.getElementById("appointmentsBody");
+    const rows = data.appointments || [];
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7">Không tìm thấy lịch hẹn.</td>
+        </tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map((a) => `
+      <tr>
+        <td><strong>${escapeHtml(a.ma_lich_hen)}</strong></td>
+        <td>${escapeHtml(a.ma_kh)}</td>
+        <td>${escapeHtml(a.ngay_thu_do)}</td>
+        <td>${escapeHtml(a.ngay_hen_giao_ao || "Chưa có")}</td>
+        <td>
+          <select
+            class="appointment-status-select"
+            data-action="status"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >
+            ${["Đã đặt", "Đã thử", "Đã giao áo", "Đã hủy"].map((status) => `
+              <option value="${status}" ${a.trang_thai === status ? "selected" : ""}>
+                ${status}
+              </option>
+            `).join("")}
+          </select>
+        </td>
+        <td>${escapeHtml(a.ghi_chu || "")}</td>
+        <td>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-action="edit"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >Sửa</button>
+
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-action="delete"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >Xóa</button>
+        </td>
+      </tr>
+    `).join("");
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+function resetAppointmentForm() {
+  document.getElementById("appointmentForm").reset();
+  document.getElementById("appointmentOriginalId").value = "";
+  document.getElementById("apMaLichHen").readOnly = false;
+  document.getElementById("apTrangThai").value = "Đã đặt";
+
+  document.getElementById("appointmentFormTitle").textContent =
+    "📅 Tạo lịch hẹn thử đồ";
+
+  document.getElementById("btnSubmitAppointment").textContent =
+    "+ Lưu lịch hẹn";
+
+  document.getElementById("btnResetAppointmentForm").style.display =
+    "none";
+}
+
+
+async function editAppointment(maLichHen) {
+  try {
+    const data = await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}`
+    );
+
+    const a = data.appointment;
+
+    document.getElementById("appointmentOriginalId").value =
+      a.ma_lich_hen;
+
+    document.getElementById("apMaLichHen").value =
+      a.ma_lich_hen;
+
+    document.getElementById("apMaLichHen").readOnly = true;
+
+    document.getElementById("apMaKH").value = a.ma_kh;
+    document.getElementById("apNgayThuDo").value = a.ngay_thu_do;
+    document.getElementById("apNgayGiaoAo").value =
+      a.ngay_hen_giao_ao || "";
+
+    document.getElementById("apTrangThai").value = a.trang_thai;
+    document.getElementById("apGhiChu").value = a.ghi_chu || "";
+
+    document.getElementById("appointmentFormTitle").textContent =
+      `Chỉnh sửa lịch hẹn ${a.ma_lich_hen}`;
+
+    document.getElementById("btnSubmitAppointment").textContent =
+      "💾 Cập nhật lịch hẹn";
+
+    document.getElementById("btnResetAppointmentForm").style.display =
+      "inline-block";
+
+    document.getElementById("appointmentForm").scrollIntoView({
+      behavior: "smooth",
+      block: "center"
+    });
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+document.getElementById("appointmentForm").addEventListener(
+  "submit",
+  async (e) => {
+    e.preventDefault();
+
+    const maLichHenCu =
+      document.getElementById("appointmentOriginalId").value;
+
+    const maLichHen =
+      document.getElementById("apMaLichHen").value.trim().toUpperCase();
+
+    const payload = {
+      ma_lich_hen: maLichHen,
+      ma_kh: document.getElementById("apMaKH").value.trim().toUpperCase(),
+      ngay_thu_do: document.getElementById("apNgayThuDo").value,
+      ngay_hen_giao_ao: document.getElementById("apNgayGiaoAo").value || null,
+      trang_thai: document.getElementById("apTrangThai").value,
+      ghi_chu: document.getElementById("apGhiChu").value.trim()
+    };
+
+    try {
+      if (maLichHenCu) {
+        await apiFetch(
+          `/api/appointments/${encodeURIComponent(maLichHenCu)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload)
+          }
+        );
+
+        showToast("Cập nhật lịch hẹn thành công!");
+      } else {
+        await apiFetch("/api/appointments", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+
+        showToast("Thêm lịch hẹn thành công!");
+      }
+
+      resetAppointmentForm();
+      await loadAppointments();
+
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+);
+
+
+async function updateAppointmentStatus(maLichHen, trangThai) {
+  try {
+    await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}/status`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          trang_thai: trangThai
+        })
+      }
+    );
+
+    showToast("Cập nhật trạng thái lịch hẹn thành công!");
+    await loadAppointments();
+
+  } catch (err) {
+    showToast(err.message, "error");
+    await loadAppointments();
+  }
+}
+
+
+async function deleteAppointment(maLichHen) {
+  if (!confirm(`Bạn có chắc chắn muốn xóa lịch hẹn ${maLichHen}?`)) {
+    return;
+  }
+
+  try {
+    await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}`,
+      {
+        method: "DELETE"
+      }
+    );
+
+    showToast("Xóa lịch hẹn thành công!");
+    await loadAppointments();
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+function resetAppointmentFilter() {
+  document.getElementById("appointmentFilterDate").value = "";
+  loadAppointments();
+}
+
+
+// Xử lý các nút thao tác và thay đổi trạng thái trong bảng
+document.getElementById("appointmentsBody").addEventListener(
+  "click",
+  (e) => {
+    const button = e.target.closest("button[data-action]");
+
+    if (!button) return;
+
+    const maLichHen = button.dataset.id;
+
+    if (button.dataset.action === "edit") {
+      editAppointment(maLichHen);
+    }
+
+    if (button.dataset.action === "delete") {
+      deleteAppointment(maLichHen);
+    }
+  }
+);
+
+
+document.getElementById("appointmentsBody").addEventListener(
+  "change",
+  (e) => {
+    if (e.target.dataset.action !== "status") return;
+
+    updateAppointmentStatus(
+      e.target.dataset.id,
+      e.target.value
+    );
+  }
+);
 
 // ==================== ADMIN USERS ====================
 async function loadUsers() {
