@@ -331,17 +331,27 @@
         <!-- TAB: ORDERS -->
         <div id="admin-tab-orders" class="admin-tab-panel" style="display:none;">
           <div class="panel">
-            <div class="panel-head">
+            <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
               <h3>🧾 Danh sách đơn hàng (Online & Tại quầy)</h3>
-              <select id="orderStatusFilter" onchange="loadAdminOrders()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
-                <option value="Tất cả">Tất cả trạng thái</option>
-                <option value="Chờ xác nhận">Chờ xác nhận</option>
-                <option value="Đã xác nhận">Đã xác nhận</option>
-                <option value="Đang chuẩn bị hàng">Đang chuẩn bị hàng</option>
-                <option value="Đang giao hàng">Đang giao hàng</option>
-                <option value="Hoàn thành">Hoàn thành</option>
-                <option value="Đã hủy">Đã hủy</option>
-              </select>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input
+                  id="adminOrderSearch"
+                  type="text"
+                  placeholder="Tìm mã đơn, tên khách, SĐT..."
+                  oninput="loadAdminOrders()"
+                  style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;min-width:220px;"
+                />
+                <select id="orderStatusFilter" onchange="loadAdminOrders()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
+                  <option value="Tất cả">Tất cả trạng thái</option>
+                  <option value="Chờ xác nhận">Chờ xác nhận</option>
+                  <option value="Đã xác nhận">Đã xác nhận</option>
+                  <option value="Đang chuẩn bị hàng">Đang chuẩn bị hàng</option>
+                  <option value="Đang giao hàng">Đang giao hàng</option>
+                  <option value="Hoàn thành">Hoàn thành</option>
+                  <option value="Đã hủy">Đã hủy</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" onclick="openPosOrderModal()">+ Tạo đơn tại quầy (POS)</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
@@ -352,7 +362,7 @@
                     <th>Sản phẩm đặt mua</th>
                     <th>Thanh toán</th>
                     <th>Trạng thái</th>
-                    <th>Cập nhật</th>
+                    <th>Cập nhật & Chi tiết</th>
                   </tr>
                 </thead>
                 <tbody id="adminOrdersBody"></tbody>
@@ -763,6 +773,95 @@
     <div class="modal detail-modal">
       <button class="detail-close-btn" onclick="closeProductDetail()" aria-label="Đóng">×</button>
       <div id="productDetailContent"></div>
+    </div>
+  </div>
+
+  <!-- ==================== POS ORDER MODAL (TẠO ĐƠN TẠI QUẦY) ==================== -->
+  <div id="posOrderModal" class="modal-backdrop" onclick="if(event.target===this) closePosOrderModal()">
+    <div class="modal" style="max-width:740px;width:94%;">
+      <h3 style="margin-bottom:14px;">🧾 Tạo đơn bán tại quầy (POS)</h3>
+      <form id="posOrderForm" onsubmit="submitPosOrder(event)">
+        <div class="grid-2">
+          <div class="field">
+            <label>Chọn khách hàng có sẵn</label>
+            <select id="posCustomerId" onchange="onPosCustomerSelect()">
+              <option value="">-- Khách lẻ / Nhập mới --</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Tên khách hàng *</label>
+            <input id="posCustomerName" type="text" required value="Khách lẻ" placeholder="Nguyễn Thị Hoa" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label>Số điện thoại *</label>
+            <input id="posCustomerPhone" type="text" required placeholder="0901234567" />
+          </div>
+          <div class="field">
+            <label>Địa chỉ</label>
+            <input id="posAddress" type="text" value="Mua tại cửa hàng" />
+          </div>
+          <div class="field">
+            <label>Thanh toán</label>
+            <select id="posPayment">
+              <option value="Thanh toán tại cửa hàng">Thanh toán tại cửa hàng</option>
+              <option value="Chuyển khoản ngân hàng">Chuyển khoản ngân hàng</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;">
+          <strong>Danh sách sản phẩm</strong>
+          <button type="button" class="btn btn-outline btn-sm" onclick="addPosOrderRow()">+ Thêm sản phẩm</button>
+        </div>
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:10px;margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Sản phẩm</th>
+                <th style="width:95px;">Số lượng</th>
+                <th style="width:130px;text-align:right;">Thành tiền</th>
+                <th style="width:52px;"></th>
+              </tr>
+            </thead>
+            <tbody id="posOrderItemsBody"></tbody>
+          </table>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label>Giảm giá (VNĐ)</label>
+            <input id="posDiscount" type="number" min="0" step="1000" value="0" oninput="recalcPosOrderTotal()" />
+          </div>
+          <div class="field">
+            <label>Ghi chú đơn</label>
+            <input id="posNote" type="text" placeholder="Sửa gấu, hẹn lấy..." />
+          </div>
+        </div>
+
+        <div style="background:var(--cream,#faf7f2);border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0 14px;">
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+            <span>Tạm tính:</span><strong id="posSubtotalText">0 ₫</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:16px;color:var(--crimson);">
+            <span>Khách phải trả:</span><strong id="posTotalText">0 ₫</strong>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-outline" onclick="closePosOrderModal()">Hủy</button>
+          <button type="submit" class="btn btn-primary" id="posSubmitBtn">✅ Tạo đơn POS</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== ADMIN ORDER DETAIL MODAL ==================== -->
+  <div id="adminOrderDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeAdminOrderDetail()">
+    <div class="modal detail-modal" style="max-width:700px;width:94%;">
+      <button class="detail-close-btn" onclick="closeAdminOrderDetail()" aria-label="Đóng">×</button>
+      <div id="adminOrderDetailContent"></div>
     </div>
   </div>
 

@@ -842,11 +842,30 @@ def api_create_customer():
 @login_required
 def api_get_orders():
     status = (request.args.get("status") or "").strip()
+    q = (request.args.get("q") or request.args.get("keyword") or "").strip()
     query = Order.query
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
+    if q:
+        pattern = f"%{q}%"
+        query = query.outerjoin(Customer, Order.khach_hang_id == Customer.id).filter(
+            or_(
+                Order.ma_don_hang.ilike(pattern),
+                Order.so_dien_thoai_nhan.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+            )
+        )
     rows = query.order_by(Order.id.desc()).all()
     return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+
+@app.get("/api/orders/<int:order_id>")
+@login_required
+def api_get_order_detail(order_id):
+    order = db.session.get(Order, order_id)
+    if not order:
+        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+    return jsonify({"success": True, "order": order.to_dict()})
 
 
 @app.post("/api/orders")
@@ -857,6 +876,7 @@ def api_create_order():
         "DH", Order, "ma_don_hang"
     )
     khach_hang_id = parse_int(data.get("khach_hang_id"))
+    ten_khach_hang = (data.get("ten_khach_hang") or "").strip()
     dia_chi_giao = (data.get("dia_chi_giao") or "").strip()
     sdt_nhan = (data.get("so_dien_thoai_nhan") or "").strip()
 
@@ -865,26 +885,46 @@ def api_create_order():
     if not raw_items and data.get("product_id"):
         raw_items = [{"product_id": data.get("product_id"), "so_luong": data.get("so_luong", 1)}]
 
-    if khach_hang_id is None or not raw_items or not dia_chi_giao or not sdt_nhan:
+    if not raw_items or not sdt_nhan:
         return jsonify({"success": False, "message": "Vui lòng nhập đầy đủ thông tin đơn hàng."}), 400
+    if khach_hang_id is None and not ten_khach_hang:
+        return jsonify({"success": False, "message": "Vui lòng chọn hoặc nhập tên khách hàng."}), 400
+    if not dia_chi_giao:
+        dia_chi_giao = "Mua tại cửa hàng"
     if Order.query.filter_by(ma_don_hang=ma_don_hang).first():
         return jsonify({"success": False, "message": f"Mã đơn hàng '{ma_don_hang}' đã tồn tại."}), 409
 
-    cust = db.session.get(Customer, khach_hang_id)
-    if not cust:
-        return jsonify({"success": False, "message": "Khách hàng không tồn tại."}), 404
+    if khach_hang_id is not None:
+        cust = db.session.get(Customer, khach_hang_id)
+        if not cust:
+            return jsonify({"success": False, "message": "Khách hàng không tồn tại."}), 404
+    else:
+        cust = Customer.query.filter_by(so_dien_thoai=sdt_nhan).first()
+        if not cust:
+            cust = Customer(
+                ma_kh=generate_code("KH", Customer, "ma_kh"),
+                ho_ten=ten_khach_hang,
+                so_dien_thoai=sdt_nhan,
+                dia_chi=dia_chi_giao,
+            )
+            db.session.add(cust)
+            db.session.flush()
 
     giam_gia = parse_float(data.get("giam_gia"), 0.0)
     if giam_gia is None or giam_gia < 0:
         return jsonify({"success": False, "message": "Giảm giá không được âm."}), 400
 
     parsed_items = []
+    seen_pids = set()
     tong_tien = 0.0
     for entry in raw_items:
         pid = parse_int(entry.get("product_id"))
         sl = parse_int(entry.get("so_luong"), 1)
         if pid is None or sl is None or sl <= 0:
             return jsonify({"success": False, "message": "Sản phẩm hoặc số lượng không hợp lệ."}), 400
+        if pid in seen_pids:
+            return jsonify({"success": False, "message": "Sản phẩm bị trùng trong đơn hàng."}), 400
+        seen_pids.add(pid)
         prod = db.session.get(AoDaiProduct, pid)
         if not prod:
             return jsonify({"success": False, "message": "Sản phẩm không tồn tại."}), 404

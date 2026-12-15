@@ -1927,14 +1927,22 @@ document.getElementById("receiptForm").addEventListener("submit", async (e) => {
 });
 
 // ==================== ADMIN ORDERS ====================
+let adminOrdersCache = [];
+let posCustomersCache = [];
+
 async function loadAdminOrders() {
   const status = document.getElementById("orderStatusFilter").value;
+  const q = (document.getElementById("adminOrderSearch")?.value || "").trim();
   try {
-    const data = await apiFetch(`/api/orders?status=${encodeURIComponent(status)}`);
+    const params = new URLSearchParams();
+    params.set("status", status);
+    if (q) params.set("q", q);
+    const data = await apiFetch(`/api/orders?${params.toString()}`);
     const rows = data.orders || [];
+    adminOrdersCache = rows;
     const tbody = document.getElementById("adminOrdersBody");
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Chưa có đơn hàng nào.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Không tìm thấy đơn hàng nào.</td></tr>`;
       return;
     }
 
@@ -1943,7 +1951,9 @@ async function loadAdminOrders() {
         (o) => `
         <tr>
           <td>
-            <strong>${escapeHtml(o.ma_don_hang)}</strong><br/>
+            <button type="button" class="link-btn" style="font-weight:700;color:var(--crimson);padding:0;" onclick="openAdminOrderDetail(${o.id})">
+              ${escapeHtml(o.ma_don_hang)}
+            </button><br/>
             <span class="badge ${o.kenh_ban === "Online" ? "badge-purple" : "badge-info"}">${escapeHtml(o.kenh_ban)}</span>
             <div style="font-size:11px;color:var(--muted);margin-top:3px;">${escapeHtml(o.ngay_dat)}</div>
           </td>
@@ -1965,15 +1975,242 @@ async function loadAdminOrders() {
           </td>
           <td>${statusBadge(o.trang_thai)}</td>
           <td>
-            <select onchange="updateOrderStatus(${o.id}, this.value)" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
-              ${ORDER_STATUSES.map(
-                (st) => `<option value="${escapeHtml(st)}" ${st === o.trang_thai ? "selected" : ""}>${escapeHtml(st)}</option>`
-              ).join("")}
-            </select>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <select onchange="updateOrderStatus(${o.id}, this.value)" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
+                ${ORDER_STATUSES.map(
+                  (st) => `<option value="${escapeHtml(st)}" ${st === o.trang_thai ? "selected" : ""}>${escapeHtml(st)}</option>`
+                ).join("")}
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openAdminOrderDetail(${o.id})">🔍 Chi tiết</button>
+            </div>
           </td>
         </tr>`
       )
       .join("");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function openAdminOrderDetail(orderId) {
+  let order = adminOrdersCache.find((x) => x.id === orderId);
+  try {
+    const data = await apiFetch(`/api/orders/${orderId}`);
+    if (data && data.order) order = data.order;
+  } catch (err) {
+    if (!order) {
+      showToast(err.message, "error");
+      return;
+    }
+  }
+  if (!order) return;
+
+  const itemsHtml = (order.items || [])
+    .map(
+      (it, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(it.ten_sp)}</strong><br/><small style="color:var(--muted);">${escapeHtml(it.ma_sp)} • Size ${escapeHtml(it.kich_co)} • ${escapeHtml(it.mau_sac)}</small></td>
+        <td style="text-align:right;">${fmtMoney(it.don_gia)}</td>
+        <td style="text-align:center;">${it.so_luong}</td>
+        <td style="text-align:right;"><strong>${fmtMoney(it.thanh_tien)}</strong></td>
+      </tr>`
+    )
+    .join("");
+
+  document.getElementById("adminOrderDetailContent").innerHTML = `
+    <h3 style="margin-bottom:10px;">Chi tiết đơn hàng <span style="color:var(--crimson);">${escapeHtml(order.ma_don_hang)}</span></h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;background:#faf7f2;padding:12px;border-radius:10px;border:1px solid var(--border);margin-bottom:12px;">
+      <div>
+        <div><strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang || "-")}</div>
+        <div><strong>SĐT:</strong> ${escapeHtml(order.so_dien_thoai_nhan || "-")}</div>
+        <div><strong>Địa chỉ:</strong> ${escapeHtml(order.dia_chi_giao || "-")}</div>
+      </div>
+      <div>
+        <div><strong>Ngày đặt:</strong> ${escapeHtml(order.ngay_dat || "-")}</div>
+        <div><strong>Kênh bán:</strong> ${escapeHtml(order.kenh_ban || "-")}</div>
+        <div><strong>Thanh toán:</strong> ${escapeHtml(order.phuong_thuc_tt || "-")}</div>
+        <div><strong>Trạng thái:</strong> ${statusBadge(order.trang_thai)}</div>
+      </div>
+      ${order.ghi_chu ? `<div style="grid-column:1 / -1;"><strong>Ghi chú:</strong> ${escapeHtml(order.ghi_chu)}</div>` : ""}
+      ${order.goi_qua ? `<div style="grid-column:1 / -1;"><strong>🎁 Gói quà:</strong> Có${order.loi_chuc_thiep ? ` — "${escapeHtml(order.loi_chuc_thiep)}"` : ""}</div>` : ""}
+    </div>
+    <div class="table-wrap" style="border:1px solid var(--border);border-radius:10px;margin-bottom:12px;">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Sản phẩm</th>
+            <th style="text-align:right;">Đơn giá</th>
+            <th style="text-align:center;">SL</th>
+            <th style="text-align:right;">Thành tiền</th>
+          </tr>
+        </thead>
+        <tbody>${itemsHtml || '<tr><td colspan="5" class="empty-state">Không có sản phẩm.</td></tr>'}</tbody>
+      </table>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:14px;">
+      <div>Tạm tính: <strong>${fmtMoney(order.tong_tien)}</strong></div>
+      ${order.phi_ship > 0 ? `<div>Phí ship: <strong>${fmtMoney(order.phi_ship)}</strong></div>` : ""}
+      ${order.giam_gia > 0 ? `<div style="color:var(--success);">Giảm giá${order.ma_giam_gia ? ` (${escapeHtml(order.ma_giam_gia)})` : ""}: <strong>- ${fmtMoney(order.giam_gia)}</strong></div>` : ""}
+      <div style="font-size:17px;color:var(--crimson);">Tổng thanh toán: <strong>${fmtMoney(order.thanh_toan)}</strong></div>
+    </div>
+  `;
+  document.getElementById("adminOrderDetailModal").classList.add("open");
+}
+
+function closeAdminOrderDetail() {
+  document.getElementById("adminOrderDetailModal").classList.remove("open");
+}
+
+async function openPosOrderModal() {
+  document.getElementById("posOrderForm").reset();
+  document.getElementById("posCustomerName").value = "Khách lẻ";
+  document.getElementById("posAddress").value = "Mua tại cửa hàng";
+  document.getElementById("posDiscount").value = "0";
+  document.getElementById("posOrderItemsBody").innerHTML = "";
+
+  try {
+    const [prodData, custData] = await Promise.all([
+      apiFetch("/api/products"),
+      apiFetch("/api/customers"),
+    ]);
+    adminProducts = prodData.products || adminProducts;
+    posCustomersCache = custData.customers || [];
+
+    const custSel = document.getElementById("posCustomerId");
+    custSel.innerHTML = `<option value="">-- Khách lẻ / Nhập mới --</option>` +
+      posCustomersCache
+        .map((c) => `<option value="${c.id}">${escapeHtml(c.ho_ten)} (${escapeHtml(c.so_dien_thoai || "Chưa có SĐT")})</option>`)
+        .join("");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+
+  addPosOrderRow();
+  document.getElementById("posOrderModal").classList.add("open");
+}
+
+function closePosOrderModal() {
+  document.getElementById("posOrderModal").classList.remove("open");
+}
+
+function onPosCustomerSelect() {
+  const cid = Number(document.getElementById("posCustomerId").value);
+  const cust = posCustomersCache.find((c) => c.id === cid);
+  if (cust) {
+    document.getElementById("posCustomerName").value = cust.ho_ten || "";
+    document.getElementById("posCustomerPhone").value = cust.so_dien_thoai || "";
+    document.getElementById("posAddress").value = cust.dia_chi || "Mua tại cửa hàng";
+  } else {
+    document.getElementById("posCustomerName").value = "Khách lẻ";
+    document.getElementById("posCustomerPhone").value = "";
+    document.getElementById("posAddress").value = "Mua tại cửa hàng";
+  }
+}
+
+function addPosOrderRow() {
+  const tbody = document.getElementById("posOrderItemsBody");
+  const available = (adminProducts || []).filter(
+    (p) => p.trang_thai === "Đang kinh doanh" && Number(p.so_luong_ton) > 0
+  );
+  const optsHtml = `<option value="">-- Chọn sản phẩm áo dài --</option>` +
+    available
+      .map(
+        (p) =>
+          `<option value="${p.id}">${escapeHtml(p.ma_sp)} - ${escapeHtml(p.ten_sp)} (Size ${escapeHtml(p.kich_co)}, ${fmtMoney(p.gia_ban)}, Tồn: ${p.so_luong_ton})</option>`
+      )
+      .join("");
+
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><select class="pos-prod-select" style="width:100%;padding:6px;border:1px solid var(--border);border-radius:8px;" onchange="recalcPosOrderTotal()">${optsHtml}</select></td>
+    <td><input class="pos-qty-input" type="number" min="1" value="1" oninput="recalcPosOrderTotal()" style="width:80px;padding:6px;border:1px solid var(--border);border-radius:8px;" /></td>
+    <td class="pos-line-total" style="text-align:right;font-weight:600;">0 ₫</td>
+    <td style="text-align:center;"><button type="button" class="btn btn-outline btn-sm" onclick="removePosOrderRow(this)">×</button></td>
+  `;
+  tbody.appendChild(tr);
+  recalcPosOrderTotal();
+}
+
+function removePosOrderRow(btn) {
+  const tbody = document.getElementById("posOrderItemsBody");
+  if (tbody.querySelectorAll("tr").length <= 1) return;
+  btn.closest("tr").remove();
+  recalcPosOrderTotal();
+}
+
+function recalcPosOrderTotal() {
+  const rows = document.querySelectorAll("#posOrderItemsBody tr");
+  let subtotal = 0;
+  rows.forEach((tr) => {
+    const pid = Number(tr.querySelector(".pos-prod-select").value);
+    const qtyEl = tr.querySelector(".pos-qty-input");
+    const qty = Math.max(0, parseInt(qtyEl.value || "0", 10) || 0);
+    const prod = (adminProducts || []).find((p) => p.id === pid);
+    const lineCell = tr.querySelector(".pos-line-total");
+    if (prod) {
+      qtyEl.max = prod.so_luong_ton;
+      const lineTotal = Number(prod.gia_ban) * qty;
+      lineCell.textContent = fmtMoney(lineTotal);
+      subtotal += lineTotal;
+    } else {
+      qtyEl.removeAttribute("max");
+      lineCell.textContent = "0 ₫";
+    }
+  });
+  const discount = Math.max(0, Number(document.getElementById("posDiscount").value || 0));
+  const total = Math.max(0, subtotal - discount);
+  document.getElementById("posSubtotalText").textContent = fmtMoney(subtotal);
+  document.getElementById("posTotalText").textContent = fmtMoney(total);
+}
+
+async function submitPosOrder(event) {
+  event.preventDefault();
+  const rows = document.querySelectorAll("#posOrderItemsBody tr");
+  const items = [];
+  const seen = new Set();
+
+  for (const tr of rows) {
+    const pid = Number(tr.querySelector(".pos-prod-select").value);
+    const qty = parseInt(tr.querySelector(".pos-qty-input").value, 10);
+    if (!pid) {
+      showToast("Vui lòng chọn đầy đủ sản phẩm hoặc xóa dòng trống.", "error");
+      return;
+    }
+    if (seen.has(pid)) {
+      showToast("Sản phẩm bị trùng dòng trong đơn. Vui lòng tăng số lượng.", "error");
+      return;
+    }
+    if (!Number.isInteger(qty) || qty <= 0) {
+      showToast("Số lượng sản phẩm phải lớn hơn 0.", "error");
+      return;
+    }
+    seen.add(pid);
+    items.push({ product_id: pid, so_luong: qty });
+  }
+
+  const khachHangIdVal = document.getElementById("posCustomerId").value;
+  const payload = {
+    khach_hang_id: khachHangIdVal ? Number(khachHangIdVal) : null,
+    ten_khach_hang: document.getElementById("posCustomerName").value.trim() || "Khách lẻ",
+    so_dien_thoai_nhan: document.getElementById("posCustomerPhone").value.trim(),
+    dia_chi_giao: document.getElementById("posAddress").value.trim() || "Mua tại cửa hàng",
+    phuong_thuc_tt: document.getElementById("posPayment").value,
+    giam_gia: Number(document.getElementById("posDiscount").value || 0),
+    ghi_chu: document.getElementById("posNote").value.trim(),
+    items,
+  };
+
+  try {
+    const data = await apiFetch("/api/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    closePosOrderModal();
+    showToast(`Đã tạo đơn tại quầy ${data.order.ma_don_hang}!`);
+    refreshAdminData();
+    loadStoreProducts();
   } catch (err) {
     showToast(err.message, "error");
   }
