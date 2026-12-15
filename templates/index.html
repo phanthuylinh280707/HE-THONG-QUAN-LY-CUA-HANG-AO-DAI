@@ -55,14 +55,25 @@
         <div id="featuredGrid" class="featured-grid"></div>
       </div>
 
+      <!-- QUICK CATEGORY TABS -->
+      <div id="quickCategoryTabs" class="category-tabs">
+        <button type="button" class="cat-tab active" data-cat="Tất cả" onclick="selectQuickCategory('Tất cả')">✨ Tất cả</button>
+      </div>
+
       <div id="catalogAnchor" class="filter-bar">
         <div class="search-wrap">
           <span class="search-icon" aria-hidden="true">🔍</span>
           <input id="storeSearch" type="text" placeholder="Tìm theo tên áo dài, chất liệu, màu sắc..." oninput="onStoreSearchInput()" />
           <button id="clearSearchBtn" type="button" class="search-clear-btn" onclick="clearStoreSearch()" title="Xóa từ khóa" aria-label="Xóa từ khóa">×</button>
         </div>
-        <select id="storeCategory" onchange="onFilterChanged()">
+        <select id="storeCategory" onchange="onCategorySelectChange()">
           <option value="Tất cả">Tất cả loại áo dài</option>
+        </select>
+        <select id="storeMaterial" onchange="onFilterChanged()">
+          <option value="Tất cả">Tất cả chất liệu</option>
+        </select>
+        <select id="storeColor" onchange="onFilterChanged()">
+          <option value="Tất cả">Tất cả màu sắc</option>
         </select>
         <select id="storeSize" onchange="onFilterChanged()">
           <option value="Tất cả">Tất cả kích cỡ</option>
