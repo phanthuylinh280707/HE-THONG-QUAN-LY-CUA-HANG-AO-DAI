@@ -36,9 +36,12 @@ let showWishlistOnly = false;
 let activeDetailProductId = null;
 let currentPage = 1;
 let pageSize = 6;
+let selectedSizes = {};
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
+
+const AVAILABLE_SIZES = ["S", "M", "L", "XL", "May đo"];
 
 const SIZE_GUIDE_ROWS = [
   { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm" },
@@ -46,6 +49,93 @@ const SIZE_GUIDE_ROWS = [
   { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm" },
   { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm" },
 ];
+
+function getSelectedSize(product) {
+  if (!product) return "M";
+  return selectedSizes[product.id] || product.kich_co || "M";
+}
+
+function selectProductSize(productId, size, event) {
+  if (event) event.stopPropagation();
+  selectedSizes[productId] = size;
+  renderStoreGrid();
+  if (activeDetailProductId === productId) {
+    openProductDetail(productId);
+  }
+}
+
+function suggestSizeByMeasurements(productId) {
+  const height = Number(document.getElementById("mHeight")?.value || 0);
+  const weight = Number(document.getElementById("mWeight")?.value || 0);
+  const bust = Number(document.getElementById("mBust")?.value || 0);
+  const waist = Number(document.getElementById("mWaist")?.value || 0);
+  const resultEl = document.getElementById("measureResult");
+
+  if (!height && !weight && !bust && !waist) {
+    showToast("Vui lòng nhập ít nhất 1 thông số (chiều cao, cân nặng, ngực hoặc eo).", "error");
+    return;
+  }
+
+  // Tính điểm bậc size (1=S, 2=M, 3=L, 4=XL, 5=May đo) dựa trên các số đo đã nhập
+  const scores = [];
+  if (weight > 0) {
+    if (weight < 42 || weight > 68) scores.push(5);
+    else if (weight <= 48) scores.push(1);
+    else if (weight <= 54) scores.push(2);
+    else if (weight <= 61) scores.push(3);
+    else scores.push(4);
+  }
+  if (bust > 0) {
+    if (bust < 78 || bust > 100) scores.push(5);
+    else if (bust <= 84) scores.push(1);
+    else if (bust <= 89) scores.push(2);
+    else if (bust <= 94) scores.push(3);
+    else scores.push(4);
+  }
+  if (waist > 0) {
+    if (waist < 60 || waist > 82) scores.push(5);
+    else if (waist <= 66) scores.push(1);
+    else if (waist <= 71) scores.push(2);
+    else if (waist <= 76) scores.push(3);
+    else scores.push(4);
+  }
+  if (height > 0 && scores.length === 0) {
+    if (height < 148 || height > 175) scores.push(5);
+    else if (height <= 156) scores.push(1);
+    else if (height <= 162) scores.push(2);
+    else if (height <= 167) scores.push(3);
+    else scores.push(4);
+  }
+
+  // Ưu tiên mức lớn nhất để áo dài mặc thoải mái, không bị chật ngực/eo
+  const level = Math.max(...scores);
+  const mapSize = { 1: "S", 2: "M", 3: "L", 4: "XL", 5: "May đo" };
+  const recommended = mapSize[level] || "M";
+
+  selectedSizes[productId] = recommended;
+  renderStoreGrid();
+
+  // Cập nhật trực tiếp nút size và bảng size trong modal mà không xóa ô số đo vừa nhập
+  document.querySelectorAll("#detailSizePicker .size-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.size === recommended);
+  });
+  document.querySelectorAll("#detailSizeTable tbody tr").forEach((tr) => {
+    const rowSize = tr.dataset.size;
+    const isMatch = rowSize === recommended;
+    tr.classList.toggle("size-row-active", isMatch);
+    const firstTd = tr.querySelector("td");
+    if (firstTd) firstTd.textContent = isMatch ? `${rowSize} ★` : rowSize;
+  });
+
+  if (resultEl) {
+    const desc =
+      recommended === "May đo"
+        ? `Số đo của bạn nên chọn <strong>May đo riêng</strong> để lên phom áo dài chuẩn đẹp nhất (ghi chú số đo khi đặt hàng).`
+        : `Dựa trên số đo vừa nhập, hệ thống gợi ý và đã chọn sẵn <strong>Size ${recommended}</strong> cho bạn!`;
+    resultEl.innerHTML = `✅ ${desc}`;
+    resultEl.classList.add("show");
+  }
+}
 
 // ==================== UTILITIES ====================
 function fmtMoney(val) {
@@ -344,6 +434,13 @@ function renderStoreGrid() {
               <span class="meta-tag">🎨 ${escapeHtml(p.mau_sac)}</span>
             </div>
             <p class="product-desc">${escapeHtml(p.mo_ta || "Thiết kế tinh tế, tôn dáng truyền thống Việt Nam.")}</p>
+            <div class="size-picker-row">
+              <span class="size-picker-label">Chọn size:</span>
+              ${AVAILABLE_SIZES.map((sz) => {
+                const isSel = getSelectedSize(p) === sz;
+                return `<button type="button" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${sz}</button>`;
+              }).join("")}
+            </div>
             <div class="product-price-row">
               <span class="product-price">${fmtMoney(p.gia_ban)}</span>
               <span class="product-stock">Kho: ${p.so_luong_ton}</span>
@@ -396,10 +493,11 @@ function openProductDetail(productId) {
     ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
     : "";
 
+  const chosenSize = getSelectedSize(p);
   const sizeRowsHtml = SIZE_GUIDE_ROWS.map((row) => {
-    const isCurrent = row.size.toUpperCase() === (p.kich_co || "").toUpperCase();
+    const isCurrent = row.size.toUpperCase() === chosenSize.toUpperCase();
     return `
-      <tr class="${isCurrent ? "size-row-active" : ""}">
+      <tr data-size="${row.size}" class="${isCurrent ? "size-row-active" : ""}">
         <td>${row.size}${isCurrent ? " ★" : ""}</td>
         <td>${row.height}</td>
         <td>${row.weight}</td>
@@ -407,6 +505,11 @@ function openProductDetail(productId) {
         <td>${row.waist}</td>
       </tr>
     `;
+  }).join("");
+
+  const detailSizePillsHtml = AVAILABLE_SIZES.map((sz) => {
+    const isSel = chosenSize === sz;
+    return `<button type="button" data-size="${sz}" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${sz}</button>`;
   }).join("");
 
   document.getElementById("productDetailContent").innerHTML = `
@@ -432,17 +535,49 @@ function openProductDetail(productId) {
         </div>
         <div class="detail-specs">
           <div><strong>Mã SP:</strong> ${escapeHtml(p.ma_sp)}</div>
-          <div><strong>Kích cỡ:</strong> Size ${escapeHtml(p.kich_co)}</div>
+          <div><strong>Size mặc định:</strong> ${escapeHtml(p.kich_co)}</div>
           <div><strong>Chất liệu:</strong> ${escapeHtml(p.chat_lieu)}</div>
           <div><strong>Màu sắc:</strong> ${escapeHtml(p.mau_sac)}</div>
         </div>
         <p style="font-size:13px;color:var(--muted);line-height:1.6;">
           ${escapeHtml(p.mo_ta || "Thiết kế áo dài thủ công tinh xảo, tôn dáng thanh lịch cho mọi dịp lễ, cưới hỏi và sự kiện.")}
         </p>
+
+        <div id="detailSizePicker" class="size-picker-row" style="margin-bottom:2px;">
+          <span class="size-picker-label">Chọn size đặt mua:</span>
+          ${detailSizePillsHtml}
+        </div>
+
+        <div class="measure-advisor">
+          <div class="measure-advisor-title">✨ Gợi ý chọn size theo số đo của bạn</div>
+          <div class="measure-inputs">
+            <div>
+              <label for="mHeight">Chiều cao (cm)</label>
+              <input id="mHeight" type="number" min="130" max="200" placeholder="160" />
+            </div>
+            <div>
+              <label for="mWeight">Cân nặng (kg)</label>
+              <input id="mWeight" type="number" min="30" max="120" placeholder="52" />
+            </div>
+            <div>
+              <label for="mBust">Vòng ngực (cm)</label>
+              <input id="mBust" type="number" min="65" max="130" placeholder="86" />
+            </div>
+            <div>
+              <label for="mWaist">Vòng eo (cm)</label>
+              <input id="mWaist" type="number" min="50" max="115" placeholder="68" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" onclick="suggestSizeByMeasurements(${p.id})">
+            📏 Tư vấn & chọn size phù hợp
+          </button>
+          <div id="measureResult" class="measure-result"></div>
+        </div>
+
         <div class="size-guide">
           <strong>📏 Bảng hướng dẫn chọn size Áo Dài (S / M / L / XL)</strong>
           <div class="table-wrap">
-            <table class="size-table">
+            <table id="detailSizeTable" class="size-table">
               <thead>
                 <tr>
                   <th>Size</th>
@@ -754,6 +889,12 @@ function updateCartBadge() {
   document.getElementById("cartBadge").textContent = totalCount;
 }
 
+function getCartProductTotalQty(productId) {
+  return cart
+    .filter((item) => item.product_id === productId)
+    .reduce((sum, item) => sum + item.so_luong, 0);
+}
+
 function addToCart(productId, openImmediately = false) {
   const prod =
     storeProducts.find((p) => p.id === productId) ||
@@ -763,12 +904,17 @@ function addToCart(productId, openImmediately = false) {
     return;
   }
 
-  const existing = cart.find((item) => item.product_id === productId);
+  const chosenSize = getSelectedSize(prod);
+  const currentProductTotal = getCartProductTotalQty(productId);
+  if (currentProductTotal >= prod.so_luong_ton) {
+    showToast(`Bạn đã chọn tối đa số lượng tồn kho (${prod.so_luong_ton}) của mẫu này.`, "error");
+    return;
+  }
+
+  const existing = cart.find(
+    (item) => item.product_id === productId && item.kich_co === chosenSize
+  );
   if (existing) {
-    if (existing.so_luong >= prod.so_luong_ton) {
-      showToast(`Bạn đã chọn tối đa số lượng tồn kho (${prod.so_luong_ton}) của mẫu này.`, "error");
-      return;
-    }
     existing.so_luong += 1;
     existing.max_stock = prod.so_luong_ton;
     existing.gia_ban = prod.gia_ban;
@@ -780,7 +926,7 @@ function addToCart(productId, openImmediately = false) {
       product_id: prod.id,
       ma_sp: prod.ma_sp,
       ten_sp: prod.ten_sp,
-      kich_co: prod.kich_co,
+      kich_co: chosenSize,
       mau_sac: prod.mau_sac,
       gia_ban: prod.gia_ban,
       so_luong: 1,
@@ -795,7 +941,7 @@ function addToCart(productId, openImmediately = false) {
   if (openImmediately) {
     openCart();
   } else {
-    showToast(`Đã thêm "${prod.ten_sp}" vào giỏ hàng!`);
+    showToast(`Đã thêm "${prod.ten_sp}" (Size ${chosenSize}) vào giỏ hàng!`);
   }
 }
 
@@ -901,8 +1047,8 @@ function clearCart() {
   showToast("Đã xóa toàn bộ giỏ hàng.");
 }
 
-function changeCartQty(productId, delta) {
-  const idx = cart.findIndex((i) => i.product_id === productId);
+function changeCartQty(productId, kichCo, delta) {
+  const idx = cart.findIndex((i) => i.product_id === productId && i.kich_co === kichCo);
   if (idx === -1) return;
   const item = cart[idx];
   const nextQty = item.so_luong + delta;
@@ -916,7 +1062,8 @@ function changeCartQty(productId, delta) {
       showToast("Sản phẩm này đã hết hàng, vui lòng xóa khỏi giỏ.", "error");
       return;
     }
-    if (nextQty > maxStock) {
+    const totalOtherSizes = getCartProductTotalQty(productId) - item.so_luong;
+    if (totalOtherSizes + nextQty > maxStock) {
       showToast(`Chỉ còn ${maxStock} sản phẩm trong kho.`, "error");
       return;
     }
@@ -933,8 +1080,8 @@ function changeCartQty(productId, delta) {
   renderCart();
 }
 
-function removeCartItem(productId) {
-  cart = cart.filter((i) => i.product_id !== productId);
+function removeCartItem(productId, kichCo) {
+  cart = cart.filter((i) => !(i.product_id === productId && i.kich_co === kichCo));
   if (!cart.length) cartSyncWarnings = [];
   appliedVoucher = { code: "", discount: 0 };
   document.getElementById("voucherMsg").textContent = "";
@@ -1035,11 +1182,11 @@ function renderCart() {
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
             <div class="qty-box">
-              <button type="button" class="qty-btn" ${hasIssue ? "disabled" : ""} onclick="changeCartQty(${item.product_id}, -1)">−</button>
+              <button type="button" class="qty-btn" ${hasIssue ? "disabled" : ""} onclick="changeCartQty(${item.product_id}, '${escapeHtml(item.kich_co)}', -1)">−</button>
               <strong style="min-width:22px;text-align:center;">${item.so_luong}</strong>
-              <button type="button" class="qty-btn" ${hasIssue ? "disabled" : ""} onclick="changeCartQty(${item.product_id}, 1)">+</button>
+              <button type="button" class="qty-btn" ${hasIssue ? "disabled" : ""} onclick="changeCartQty(${item.product_id}, '${escapeHtml(item.kich_co)}', 1)">+</button>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="removeCartItem(${item.product_id})">Xóa</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;" onclick="removeCartItem(${item.product_id}, '${escapeHtml(item.kich_co)}')">Xóa</button>
           </div>
         </div>
       `;
@@ -1163,7 +1310,7 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     loi_chuc_thiep: loiChucThiep,
     ghi_chu: ghiChu,
     ma_giam_gia: appliedVoucher.code || "",
-    items: cart.map((i) => ({ product_id: i.product_id, so_luong: i.so_luong })),
+    items: cart.map((i) => ({ product_id: i.product_id, so_luong: i.so_luong, kich_co: i.kich_co })),
   };
 
   // Mở bước 2: Xác nhận tóm tắt đơn hàng trước khi gửi
@@ -1810,7 +1957,7 @@ async function loadAdminOrders() {
           </td>
           <td>
             ${(o.items || [])
-              .map((it) => `<div>• ${escapeHtml(it.ten_sp)} <strong>x${it.so_luong}</strong></div>`)
+              .map((it) => `<div>• ${escapeHtml(it.ten_sp)} <span class="badge badge-info" style="font-size:10px;">Size ${escapeHtml(it.kich_co)}</span> <strong>x${it.so_luong}</strong></div>`)
               .join("")}
             ${o.ghi_chu ? `<small style="color:var(--muted);">Ghi chú: ${escapeHtml(o.ghi_chu)}</small>` : ""}
           </td>

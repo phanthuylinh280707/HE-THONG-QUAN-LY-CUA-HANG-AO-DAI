@@ -337,11 +337,12 @@ def api_store_products():
             "categories": all_categories,
             "sizes": all_sizes,
             "vouchers": [v.to_dict() for v in get_active_vouchers()],
-            "shipping_fee": SHIPPING_FEE,
-            "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
-            "bank_info": BANK_TRANSFER_INFO,
         }
     )
+
+
+# Các route /api/store/vouchers, /api/store/voucher, /api/store/cart/sync,
+# /api/store/checkout và /api/admin/vouchers được đăng ký qua Blueprint routes/store.py
 
 
 @app.get("/api/store/orders/lookup")
