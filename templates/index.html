@@ -198,6 +198,26 @@
               <div id="kpiLowStock" class="kpi-value">0</div>
             </div>
           </div>
+          <div id="dashboard-top5-section" class="panel" style="margin-top: 16px;">
+          <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center;">
+            <h3>Top 5 sản phẩm áo dài bán chạy nhất</h3>
+            <small id="top5-status" style="color: #666;">Đang tải...</small>
+          </div>
+          <div class="table-wrap">
+            <table id="top5-products-table" style="width: 100%; border-collapse: collapse; display: none;">
+              <thead>
+                <tr>
+                  <th style="width: 70px;">Hạng</th>
+                  <th style="width: 120px;">Mã SP</th>
+                  <th>Tên sản phẩm</th>
+                  <th style="text-align: right; width: 140px;">Số lượng bán</th>
+                  <th style="text-align: right; width: 180px;">Doanh thu</th>
+                </tr>
+              </thead>
+              <tbody id="top5-products-tbody"></tbody>
+            </table>
+          </div>
+        </div>
           <div class="panel">
             <div class="panel-head">
               <h3>⚠️ Cảnh báo sản phẩm sắp hết / hết hàng</h3>
@@ -780,5 +800,57 @@
   <div id="toast" class="toast"></div>
 
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script>
+  function formatVND(val) {
+    return new Intl.NumberFormat("vi-VN").format(Number(val || 0)) + " ₫";
+  }
+
+  async function renderTop5ProductsTable() {
+    const statusEl = document.getElementById("top5-status");
+    const tableEl = document.getElementById("top5-products-table");
+    const tbodyEl = document.getElementById("top5-products-tbody");
+
+    if (!statusEl || !tableEl || !tbodyEl) return;
+
+    statusEl.textContent = "Đang tải...";
+    tableEl.style.display = "none";
+    tbodyEl.innerHTML = "";
+
+    try {
+      const resp = await fetch("/api/reports/top-products");
+      const data = await resp.json();
+
+      if (!resp.ok || !data.success) {
+        statusEl.textContent = data.message || "Không thể tải Top 5 sản phẩm.";
+        return;
+      }
+
+      const list = data.data || [];
+      if (list.length === 0) {
+        statusEl.textContent = "Chưa có dữ liệu đơn hoàn thành.";
+        return;
+      }
+
+      list.forEach((item) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>#${item.rank}</td>
+          <td>${item.ma_sp || ""}</td>
+          <td>${item.ten_sp || ""}</td>
+          <td style="text-align: right;">${item.so_luong_ban}</td>
+          <td style="text-align: right;">${formatVND(item.doanh_thu)}</td>
+        `;
+        tbodyEl.appendChild(tr);
+      });
+
+      statusEl.textContent = `Hiển thị ${list.length} sản phẩm`;
+      tableEl.style.display = "table";
+    } catch (err) {
+      statusEl.textContent = "Lỗi kết nối khi tải Top 5 sản phẩm.";
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", renderTop5ProductsTable);
+</script>
 </body>
 </html>
