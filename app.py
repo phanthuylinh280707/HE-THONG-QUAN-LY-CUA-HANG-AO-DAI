@@ -28,6 +28,7 @@ from models import (
     Order,
     OrderItem,
     StockReceipt,
+    StockLog,
     User,
     Voucher,
     db,
@@ -610,6 +611,10 @@ def api_create_receipt():
         ), 400
 
     tong_tien = sl * don_gia
+    # Lưu tồn kho trước khi nhập
+    ton_truoc = prod.so_luong_ton
+
+    # Cộng số lượng nhập vào kho
     prod.so_luong_ton += sl
     receipt = StockReceipt(
         ma_phieu=ma_phieu,
@@ -621,6 +626,16 @@ def api_create_receipt():
         ghi_chu=(data.get("ghi_chu") or "").strip(),
     )
     db.session.add(receipt)
+    # Ghi lịch sử nhập kho
+    ghi_nhan_bien_dong_kho(
+        prod=prod,
+        loai_bien_dong="NHAP_KHO",
+        so_luong_thay_doi=sl,
+        ton_truoc=ton_truoc,
+        ma_tham_chieu=ma_phieu,
+        ghi_chu="Nhập hàng từ nhà cung cấp",
+        user_id=current_user.id
+)
     db.session.commit()
     return jsonify({"success": True, "receipt": receipt.to_dict()}), 201
 
