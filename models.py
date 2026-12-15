@@ -410,3 +410,28 @@ class StockLog(db.Model):
                 if self.thoi_gian else ""
             )
         }
+
+
+class ProductReview(db.Model):
+    __tablename__ = "danh_gia_san_pham"
+
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(
+        db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False, index=True
+    )
+    ten_khach = db.Column(db.Unicode(100), nullable=False)
+    so_sao = db.Column(db.Integer, nullable=False)
+    binh_luan = db.Column(db.Unicode(500), nullable=True)
+    ngay_tao = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    san_pham = db.relationship("AoDaiProduct", backref="reviews")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "product_id": self.product_id,
+            "ten_khach": self.ten_khach,
+            "so_sao": int(self.so_sao),
+            "binh_luan": self.binh_luan or "",
+            "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
+        }
