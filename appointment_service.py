@@ -105,4 +105,63 @@ class DichVuLichHen:
             return False, "Khong tim thay lich hen de cap nhat!"
 
         return True, "Cap nhat lich hen thanh cong!"
-    
+
+        # Lay danh sach lich hen
+    def lay_danh_sach_lich_hen(self):
+
+        return self.kho_lich_hen.lay_danh_sach_lich_hen()
+
+    # Loc lich hen theo ngay
+    def loc_lich_hen_theo_ngay(self, ngay_thu_do):
+
+        if not isinstance(ngay_thu_do, date):
+            return False, "Ngay loc khong hop le!"
+
+        danh_sach = self.kho_lich_hen.loc_lich_hen_theo_ngay(
+            ngay_thu_do
+        )
+
+        return True, danh_sach
+
+    # Xoa lich hen
+    def xoa_lich_hen(self, ma_lich_hen):
+
+        if not isinstance(ma_lich_hen, str):
+            return False, "Ma lich hen khong hop le!"
+
+        if not ma_lich_hen.strip():
+            return False, "Ma lich hen khong duoc de trong!"
+
+        ket_qua = self.kho_lich_hen.xoa_lich_hen(
+            ma_lich_hen
+        )
+
+        if not ket_qua:
+            return False, "Khong tim thay lich hen de xoa!"
+
+        return True, "Xoa lich hen thanh cong!"
+
+    # Cap nhat trang thai lich hen
+    def cap_nhat_trang_thai(self, ma_lich_hen, trang_thai):
+        danh_sach_trang_thai = [
+            "Đã đặt",
+            "Đã thử",
+            "Đã giao áo",
+            "Đã hủy"
+        ]
+
+        if not isinstance(ma_lich_hen, str) or not ma_lich_hen.strip():
+            return False, "Ma lich hen khong hop le!"
+
+        if trang_thai not in danh_sach_trang_thai:
+            return False, "Trang thai lich hen khong hop le!"
+
+        ket_qua = self.kho_lich_hen.cap_nhat_trang_thai(
+            ma_lich_hen,
+            trang_thai
+        )
+
+        if not ket_qua:
+            return False, "Khong tim thay lich hen!"
+
+        return True, "Cap nhat trang thai thanh cong!"
