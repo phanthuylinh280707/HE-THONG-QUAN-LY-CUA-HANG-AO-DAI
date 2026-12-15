@@ -436,6 +436,154 @@ def api_dashboard():
 
 
 # =========================================================
+# REVENUE & TOP PRODUCTS ANALYTICS APIs
+# =========================================================
+
+def _parse_query_date(raw_val: str | None):
+    if not raw_val:
+        return None
+    val = raw_val.strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(val, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+@app.get("/api/reports/revenue")
+@permission_required("view_reports")
+def api_reports_revenue():
+    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') từ đơn hoàn thành."""
+    group_by = (request.args.get("group_by") or "day").strip().lower()
+    if group_by not in ("day", "month"):
+        return jsonify(
+            {"success": False, "message": "Tham số group_by chỉ hỗ trợ 'day' hoặc 'month'."}
+        ), 400
+
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
+
+    grouped: dict[str, dict] = {}
+    for o in orders:
+        if not o.ngay_dat:
+            continue
+        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
+        if from_date and order_date < from_date:
+            continue
+        if to_date and order_date > to_date:
+            continue
+
+        key = (
+            order_date.strftime("%Y-%m-%d")
+            if group_by == "day"
+            else order_date.strftime("%Y-%m")
+        )
+        if key not in grouped:
+            grouped[key] = {"period": key, "order_count": 0, "revenue": 0.0}
+        grouped[key]["order_count"] += 1
+        grouped[key]["revenue"] += float(o.thanh_toan or 0.0)
+
+    items = [grouped[k] for k in sorted(grouped.keys())]
+    for item in items:
+        item["revenue"] = round(item["revenue"], 2)
+
+    total_revenue = round(sum(item["revenue"] for item in items), 2)
+    return jsonify(
+        {
+            "success": True,
+            "group_by": group_by,
+            "total_revenue": total_revenue,
+            "data": items,
+        }
+    )
+
+
+@app.get("/api/reports/channels")
+@permission_required("view_reports")
+def api_reports_channels():
+    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy."""
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
+
+    stats = {
+        "Online": {"channel": "Online", "label": "Online", "order_count": 0, "revenue": 0.0},
+        "Tại quầy": {"channel": "Tại quầy", "label": "Tại quầy", "order_count": 0, "revenue": 0.0},
+    }
+
+    for o in orders:
+        if not o.ngay_dat:
+            continue
+        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
+        if from_date and order_date < from_date:
+            continue
+        if to_date and order_date > to_date:
+            continue
+
+        raw_channel = (o.kenh_ban or "").strip()
+        channel_key = "Tại quầy" if raw_channel.lower() in ("tại quầy", "tai_quay", "pos") else "Online"
+        stats[channel_key]["order_count"] += 1
+        stats[channel_key]["revenue"] += float(o.thanh_toan or 0.0)
+
+    result = []
+    for k in ("Online", "Tại quầy"):
+        item = stats[k]
+        item["revenue"] = round(item["revenue"], 2)
+        result.append(item)
+
+    return jsonify({"success": True, "data": result})
+
+
+@app.get("/api/reports/top-products")
+@permission_required("view_reports")
+def api_reports_top_products():
+    """Top 5 sản phẩm áo dài bán chạy nhất (từ đơn hoàn thành, không tính đơn hủy)."""
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    query = (
+        db.session.query(
+            OrderItem.product_id,
+            OrderItem.ma_sp,
+            OrderItem.ten_sp,
+            db.func.sum(OrderItem.so_luong).label("total_qty"),
+            db.func.sum(OrderItem.thanh_tien).label("total_rev"),
+        )
+        .join(Order, Order.id == OrderItem.order_id)
+        .filter(Order.trang_thai == "Hoàn thành")
+    )
+
+    if from_date:
+        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) >= from_date)
+    if to_date:
+        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) <= to_date)
+
+    rows = (
+        query.group_by(OrderItem.product_id, OrderItem.ma_sp, OrderItem.ten_sp)
+        .order_by(db.desc("total_qty"), db.desc("total_rev"))
+        .limit(5)
+        .all()
+    )
+
+    products = [
+        {
+            "rank": idx + 1,
+            "product_id": r.product_id,
+            "ma_sp": r.ma_sp,
+            "ten_sp": r.ten_sp,
+            "so_luong_ban": int(r.total_qty or 0),
+            "doanh_thu": round(float(r.total_rev or 0.0), 2),
+        }
+        for idx, r in enumerate(rows)
+    ]
+
+    return jsonify({"success": True, "data": products})
+
+# =========================================================
 # PRODUCTS CRUD & THRESHOLD
 # =========================================================
 
