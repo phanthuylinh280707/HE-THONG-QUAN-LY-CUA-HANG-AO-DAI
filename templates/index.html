@@ -168,6 +168,7 @@
           <button class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan</button>
           <button class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
           <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
+          <button class="tab-btn" data-tab="stock-logs" onclick="switchAdminTab('stock-logs')">📋 Lịch sử biến động kho</button>
           <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
           <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
           <button id="tabVouchersBtn" class="tab-btn" data-tab="vouchers" onclick="switchAdminTab('vouchers')" style="display:none;">🎟️ Mã giảm giá</button>
@@ -326,6 +327,69 @@
               </table>
             </div>
           </div>
+        </div>
+
+        <!-- TAB: STOCK LOGS -->
+        <div id="admin-tab-stock-logs" class="admin-tab-panel" style="display:none;">
+
+            <section id="stockLogsSection">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3>Lịch sử biến động kho</h3>
+                    </div>
+
+                    <p>Theo dõi toàn bộ hoạt động nhập kho, bán hàng và hủy đơn.</p>
+
+                    <div class="stock-log-filters">
+                        <input type="text" id="stockLogSearch"
+                              placeholder="Tìm mã SP, tên SP hoặc mã đơn hàng">
+
+                        <select id="stockLogType">
+                            <option value="">Tất cả biến động</option>
+                            <option value="NHAP_KHO">Nhập kho</option>
+                            <option value="BAN_ONLINE">Bán online</option>
+                            <option value="BAN_TAI_QUAY">Bán tại quầy</option>
+                            <option value="HUY_DON">Hủy đơn</option>
+                        </select>
+
+                        <input type="date" id="stockLogFrom">
+                        <input type="date" id="stockLogTo">
+
+                        <button type="button" class="btn btn-primary"
+                                onclick="loadStockLogs()">
+                            Tìm kiếm
+                        </button>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="stock-log-table">
+                            <thead>
+                                <tr>
+                                    <th>Thời gian</th>
+                                    <th>Mã SP</th>
+                                    <th>Tên sản phẩm</th>
+                                    <th>Loại biến động</th>
+                                    <th>Số lượng thay đổi</th>
+                                    <th>Tồn trước</th>
+                                    <th>Tồn sau</th>
+                                    <th>Mã tham chiếu</th>
+                                    <th>Người thực hiện</th>
+                                    <th>Ghi chú</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="stockLogsTableBody">
+                                <tr>
+                                    <td colspan="10">Chưa có dữ liệu.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="stockLogsPagination"></div>
+                </div>
+            </section>
+
         </div>
 
         <!-- TAB: ORDERS -->

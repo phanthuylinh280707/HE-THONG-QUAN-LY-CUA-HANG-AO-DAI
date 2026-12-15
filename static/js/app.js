@@ -1591,7 +1591,9 @@ function switchAdminTab(tab) {
   document.querySelectorAll(".admin-tabs .tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
-}
+if (tab === "stock-logs") {
+    loadStockLogs();
+}}
 
 async function refreshAdminData() {
   await Promise.all([
@@ -1602,6 +1604,7 @@ async function refreshAdminData() {
     loadCustomers(),
     hasPerm("manage_products") ? loadAdminVouchers() : Promise.resolve(),
     hasPerm("manage_accounts") ? loadUsers() : Promise.resolve(),
+    hasPerm("manage_inventory") ? loadStockLogs() : Promise.resolve(),
   ]);
 }
 
@@ -2481,3 +2484,110 @@ loadCart();
 loadWishlist();
 loadSavedCustomerInfo();
 loadStoreProducts();
+
+
+// ==========================================
+// LỊCH SỬ BIẾN ĐỘNG KHO
+// ==========================================
+
+function escapeStockLog(value) {
+    return String(value ?? "").replace(
+        /[&<>"']/g,
+        char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]
+    );
+}
+
+async function loadStockLogs(page = 1) {
+    try {
+        const q = document.getElementById("stockLogSearch").value;
+        const loai = document.getElementById("stockLogType").value;
+        const tuNgay = document.getElementById("stockLogFrom").value;
+        const denNgay = document.getElementById("stockLogTo").value;
+
+        const params = new URLSearchParams({
+            q: q,
+            loai: loai,
+            tu_ngay: tuNgay,
+            den_ngay: denNgay,
+            page: page,
+            per_page: 20
+        });
+
+        const data = await apiFetch(
+            `/api/stock-logs?${params.toString()}`
+        );
+
+        const tbody = document.getElementById("stockLogsTableBody");
+
+        if (!data.success) {
+            throw new Error(data.message || "Không thể tải lịch sử kho.");
+        }
+
+        if (data.logs.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="10">Không tìm thấy lịch sử biến động kho.</td>
+                </tr>
+            `;
+            return;
+        }
+
+        const tenLoai = {
+            "NHAP_KHO": "Nhập kho",
+            "BAN_ONLINE": "Bán online",
+            "BAN_TAI_QUAY": "Bán tại quầy",
+            "HUY_DON": "Hủy đơn"
+        };
+
+        tbody.innerHTML = data.logs.map(log => {
+            const soLuong = Number(log.so_luong_thay_doi) || 0;
+
+            return `
+                <tr>
+                    <td>${escapeStockLog(log.thoi_gian)}</td>
+                    <td>${escapeStockLog(log.ma_sp)}</td>
+                    <td>${escapeStockLog(log.ten_sp)}</td>
+                    <td>${escapeStockLog(tenLoai[log.loai_bien_dong] || log.loai_bien_dong)}</td>
+                    <td>${soLuong > 0 ? "+" : ""}${soLuong}</td>
+                    <td>${escapeStockLog(log.ton_truoc)}</td>
+                    <td>${escapeStockLog(log.ton_sau)}</td>
+                    <td>${escapeStockLog(log.ma_tham_chieu)}</td>
+                    <td>${escapeStockLog(log.nguoi_thuc_hien)}</td>
+                    <td>${escapeStockLog(log.ghi_chu)}</td>
+                </tr>
+            `;
+        }).join("");
+
+        const pagination = data.pagination;
+        const paginationDiv = document.getElementById("stockLogsPagination");
+
+        paginationDiv.innerHTML = `
+            <button type="button" ${pagination.page <= 1 ? "disabled" : ""}
+                onclick="loadStockLogs(${pagination.page - 1})">
+                Trang trước
+            </button>
+
+            <span>Trang ${pagination.page} / ${pagination.pages}</span>
+
+            <button type="button" ${pagination.page >= pagination.pages ? "disabled" : ""}
+                onclick="loadStockLogs(${pagination.page + 1})">
+                Trang sau
+            </button>
+        `;
+
+    } catch (error) {
+        console.error("Lỗi tải lịch sử kho:", error);
+
+        document.getElementById("stockLogsTableBody").innerHTML = `
+            <tr>
+                <td colspan="10">Không thể tải lịch sử kho.</td>
+            </tr>
+        `;
+    }
+}
