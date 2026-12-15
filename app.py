@@ -1,7 +1,10 @@
 import os
-from datetime import datetime
+from datetime import datetime, date
 from functools import wraps
 from urllib.parse import quote_plus
+from appointment import LichHen
+from appointment_repository import KhoLichHen
+from appointment_service import DichVuLichHen
 
 try:
     from dotenv import load_dotenv
@@ -137,6 +140,10 @@ login_manager = LoginManager()
 login_manager.init_app(app)
 
 app.register_blueprint(store_bp)
+
+# Khoi tao dich vu quan ly lich hen
+kho_lich_hen = KhoLichHen()
+dich_vu_lich_hen = DichVuLichHen(kho_lich_hen)
 
 
 # =========================================================
@@ -1087,6 +1094,387 @@ def _ensure_db_ready():
     if not app.config.get("_DB_INITIALIZED") and not app.config.get("TESTING"):
         init_database()
 
+
+
+# =========================================================
+# API QUAN LY LICH HEN THU DO
+# =========================================================
+
+TRANG_THAI_LICH_HEN = [
+    "Đã đặt",
+    "Đã thử",
+    "Đã giao áo",
+    "Đã hủy"
+]
+
+
+# Chuyen doi doi tuong lich hen thanh JSON
+def lich_hen_to_dict(lich_hen):
+
+    return {
+        "ma_lich_hen": lich_hen.ma_lich_hen,
+        "ma_kh": lich_hen.ma_kh,
+        "ngay_thu_do": lich_hen.ngay_thu_do.isoformat(),
+        "ngay_hen_giao_ao": (
+            lich_hen.ngay_hen_giao_ao.isoformat()
+            if lich_hen.ngay_hen_giao_ao else None
+        ),
+        "trang_thai": lich_hen.trang_thai,
+        "ghi_chu": lich_hen.ghi_chu
+    }
+
+
+# Lay danh sach hoac loc lich hen theo ngay
+@app.get("/api/appointments")
+@permission_required("manage_customers")
+def api_get_appointments():
+
+    ngay_loc = request.args.get("date")
+
+    try:
+
+        if ngay_loc:
+
+            ngay_thu_do = date.fromisoformat(ngay_loc)
+
+            ket_qua, danh_sach = (
+                dich_vu_lich_hen.loc_lich_hen_theo_ngay(
+                    ngay_thu_do
+                )
+            )
+
+            if not ket_qua:
+                return jsonify({
+                    "success": False,
+                    "message": danh_sach
+                }), 400
+
+        else:
+
+            danh_sach = (
+                dich_vu_lich_hen.lay_danh_sach_lich_hen()
+            )
+
+        return jsonify({
+            "success": True,
+            "appointments": [
+                lich_hen_to_dict(lich_hen)
+                for lich_hen in danh_sach
+            ]
+        }), 200
+
+    except ValueError:
+
+        return jsonify({
+            "success": False,
+            "message": "Ngay loc khong dung dinh dang YYYY-MM-DD."
+        }), 400
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+
+# Tim lich hen theo ma
+@app.get("/api/appointments/<string:ma_lich_hen>")
+@permission_required("manage_customers")
+def api_get_appointment(ma_lich_hen):
+
+    try:
+
+        ket_qua, lich_hen = (
+            dich_vu_lich_hen.tim_lich_hen_theo_ma(
+                ma_lich_hen
+            )
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": lich_hen
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "appointment": lich_hen_to_dict(lich_hen)
+        }), 200
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+
+# Tao lich hen moi
+@app.post("/api/appointments")
+@permission_required("manage_customers")
+def api_create_appointment():
+
+    try:
+
+        data = request.get_json(silent=True) or {}
+
+        ma_lich_hen = str(
+            data.get("ma_lich_hen") or ""
+        ).strip().upper()
+
+        ma_kh = str(
+            data.get("ma_kh") or ""
+        ).strip().upper()
+
+        ngay_thu_do_text = data.get("ngay_thu_do")
+
+        ngay_giao_text = data.get("ngay_hen_giao_ao")
+
+        trang_thai = (
+            data.get("trang_thai") or "Đã đặt"
+        ).strip()
+
+        ghi_chu = data.get("ghi_chu")
+
+        if not ma_lich_hen or not ma_kh or not ngay_thu_do_text:
+            return jsonify({
+                "success": False,
+                "message": "Vui lòng nhập mã lịch hẹn, mã khách hàng và ngày thử đồ."
+            }), 400
+
+        if trang_thai not in TRANG_THAI_LICH_HEN:
+            return jsonify({
+                "success": False,
+                "message": "Trạng thái lịch hẹn không hợp lệ."
+            }), 400
+
+        ngay_thu_do = date.fromisoformat(
+            ngay_thu_do_text
+        )
+
+        ngay_hen_giao_ao = (
+            date.fromisoformat(ngay_giao_text)
+            if ngay_giao_text else None
+        )
+
+        lich_hen_cu = (
+            dich_vu_lich_hen.tim_lich_hen_theo_ma(
+                ma_lich_hen
+            )
+        )
+
+        if lich_hen_cu[0]:
+            return jsonify({
+                "success": False,
+                "message": "Mã lịch hẹn đã tồn tại."
+            }), 409
+
+        lich_hen = LichHen(
+            ma_lich_hen=ma_lich_hen,
+            ma_kh=ma_kh,
+            ngay_thu_do=ngay_thu_do,
+            ngay_hen_giao_ao=ngay_hen_giao_ao,
+            trang_thai=trang_thai,
+            ghi_chu=ghi_chu
+        )
+
+        ket_qua, thong_bao = (
+            dich_vu_lich_hen.them_lich_hen(lich_hen)
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": thong_bao
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "message": thong_bao,
+            "appointment": lich_hen_to_dict(lich_hen)
+        }), 201
+
+    except ValueError:
+
+        return jsonify({
+            "success": False,
+            "message": "Ngày tháng không hợp lệ. Vui lòng dùng YYYY-MM-DD."
+        }), 400
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+
+# Cap nhat thong tin lich hen
+@app.put("/api/appointments/<string:ma_lich_hen>")
+@permission_required("manage_customers")
+def api_update_appointment(ma_lich_hen):
+
+    try:
+
+        data = request.get_json(silent=True) or {}
+
+        ket_qua, lich_hen_cu = (
+            dich_vu_lich_hen.tim_lich_hen_theo_ma(
+                ma_lich_hen
+            )
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": lich_hen_cu
+            }), 404
+
+        ma_kh = str(
+            data.get("ma_kh", lich_hen_cu.ma_kh)
+        ).strip().upper()
+
+        ngay_thu_do = date.fromisoformat(
+            data.get(
+                "ngay_thu_do",
+                lich_hen_cu.ngay_thu_do.isoformat()
+            )
+        )
+
+        ngay_giao_text = data.get(
+            "ngay_hen_giao_ao",
+            (
+                lich_hen_cu.ngay_hen_giao_ao.isoformat()
+                if lich_hen_cu.ngay_hen_giao_ao else None
+            )
+        )
+
+        ngay_hen_giao_ao = (
+            date.fromisoformat(ngay_giao_text)
+            if ngay_giao_text else None
+        )
+
+        trang_thai = data.get(
+            "trang_thai",
+            lich_hen_cu.trang_thai
+        )
+
+        if trang_thai not in TRANG_THAI_LICH_HEN:
+            return jsonify({
+                "success": False,
+                "message": "Trạng thái lịch hẹn không hợp lệ."
+            }), 400
+
+        lich_hen_moi = LichHen(
+            ma_lich_hen=ma_lich_hen,
+            ma_kh=ma_kh,
+            ngay_thu_do=ngay_thu_do,
+            ngay_hen_giao_ao=ngay_hen_giao_ao,
+            trang_thai=trang_thai,
+            ghi_chu=data.get("ghi_chu", lich_hen_cu.ghi_chu)
+        )
+
+        ket_qua, thong_bao = (
+            dich_vu_lich_hen.cap_nhat_lich_hen(
+                lich_hen_moi
+            )
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": thong_bao
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "message": thong_bao,
+            "appointment": lich_hen_to_dict(lich_hen_moi)
+        }), 200
+
+    except ValueError:
+
+        return jsonify({
+            "success": False,
+            "message": "Ngày tháng không hợp lệ."
+        }), 400
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+
+# Xoa lich hen
+@app.delete("/api/appointments/<string:ma_lich_hen>")
+@permission_required("manage_customers")
+def api_delete_appointment(ma_lich_hen):
+
+    try:
+
+        ket_qua, thong_bao = (
+            dich_vu_lich_hen.xoa_lich_hen(
+                ma_lich_hen
+            )
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": thong_bao
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "message": thong_bao
+        }), 200
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
+
+
+# Cap nhat trang thai lich hen
+@app.put("/api/appointments/<string:ma_lich_hen>/status")
+@permission_required("manage_customers")
+def api_update_appointment_status(ma_lich_hen):
+
+    try:
+
+        data = request.get_json(silent=True) or {}
+
+        trang_thai = data.get("trang_thai")
+
+        ket_qua, thong_bao = (
+            dich_vu_lich_hen.cap_nhat_trang_thai(
+                ma_lich_hen,
+                trang_thai
+            )
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": thong_bao
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "message": thong_bao
+        }), 200
+
+    except Exception as e:
+
+        return jsonify({
+            "success": False,
+            "message": str(e)
+        }), 500
 
 if __name__ == "__main__":
     init_database()
