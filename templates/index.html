@@ -218,6 +218,27 @@
             </table>
           </div>
         </div>
+          <!-- CDN Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<div id="dashboard-charts-section" class="panel" style="margin-top: 16px;">
+  <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center;">
+    <h3>Biểu đồ doanh thu theo ngày &amp; tỷ trọng kênh bán</h3>
+    <small id="charts-status" style="color: #666;">Đang tải dữ liệu biểu đồ...</small>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px;">
+    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
+      <h4 style="margin: 0 0 8px 0;">Doanh thu theo ngày</h4>
+      <canvas id="dailyRevenueChart" height="180"></canvas>
+    </div>
+
+    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
+      <h4 style="margin: 0 0 8px 0;">Tỷ trọng kênh bán (Online vs Tại quầy)</h4>
+      <canvas id="channelShareChart" height="180"></canvas>
+    </div>
+  </div>
+</div>
           <div class="panel">
             <div class="panel-head">
               <h3>⚠️ Cảnh báo sản phẩm sắp hết / hết hàng</h3>
@@ -851,6 +872,122 @@
   }
 
   document.addEventListener("DOMContentLoaded", renderTop5ProductsTable);
+</script>
+<script>
+  let dailyRevenueChartInstance = null;
+  let channelShareChartInstance = null;
+
+  function formatCurrencyVND(amount) {
+    return new Intl.NumberFormat("vi-VN").format(Number(amount || 0)) + " ₫";
+  }
+
+  async function renderDailyRevenueChart() {
+    const canvas = document.getElementById("dailyRevenueChart");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    const resp = await fetch("/api/reports/revenue?group_by=day");
+    const result = await resp.json();
+    const rows = Array.isArray(result) ? result : (result.data || []);
+
+    const labels = rows.map((item) => item.label || item.date || item.ngay || item.period || "");
+    const values = rows.map((item) => Number(item.revenue ?? item.doanh_thu ?? item.total ?? 0));
+
+    if (dailyRevenueChartInstance) {
+      dailyRevenueChartInstance.destroy();
+    }
+
+    dailyRevenueChartInstance = new Chart(canvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Doanh thu (₫)",
+            data: values,
+            borderWidth: 1
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => formatCurrencyVND(ctx.parsed.y)
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: (val) => new Intl.NumberFormat("vi-VN").format(val)
+            }
+          }
+        }
+      }
+    });
+  }
+
+  async function renderChannelShareChart() {
+    const canvas = document.getElementById("channelShareChart");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    const resp = await fetch("/api/reports/channels");
+    const result = await resp.json();
+    const rows = Array.isArray(result) ? result : (result.data || []);
+
+    const labels = rows.map((item) => item.channel || item.kenh || item.channel_name || "Khác");
+    const values = rows.map((item) => Number(item.revenue ?? item.doanh_thu ?? item.total ?? 0));
+
+    if (channelShareChartInstance) {
+      channelShareChartInstance.destroy();
+    }
+
+    channelShareChartInstance = new Chart(canvas.getContext("2d"), {
+      type: "pie",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Doanh thu kênh",
+            data: values,
+            borderWidth: 1
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: (ctx) => {
+                const label = ctx.label || "";
+                const val = Number(ctx.parsed || 0);
+                const sum = ctx.dataset.data.reduce((a, b) => a + Number(b || 0), 0);
+                const pct = sum > 0 ? ((val / sum) * 100).toFixed(1) : "0.0";
+                return `${label}: ${formatCurrencyVND(val)} (${pct}%)`;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  async function initDashboardCharts() {
+    const statusEl = document.getElementById("charts-status");
+    try {
+      await Promise.all([renderDailyRevenueChart(), renderChannelShareChart()]);
+      if (statusEl) statusEl.textContent = "Đã cập nhật";
+    } catch (err) {
+      if (statusEl) statusEl.textContent = "Không tải được dữ liệu biểu đồ";
+      console.error("Chart error:", err);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", initDashboardCharts);
 </script>
 </body>
 </html>
