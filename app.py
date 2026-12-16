@@ -470,13 +470,14 @@ def api_create_product():
         return jsonify({"success": False, "message": f"Mã sản phẩm '{ma_sp}' đã tồn tại."}), 409
 
     gia_ban = parse_float(data.get("gia_ban"))
+    gia_nhap = parse_float(data.get("gia_nhap"), 0)
     so_luong_ton = parse_int(data.get("so_luong_ton"), 0)
     nguong_toi_thieu = parse_int(data.get("nguong_toi_thieu"), 5)
 
-    if gia_ban is None or gia_ban <= 0 or so_luong_ton is None or so_luong_ton < 0 or nguong_toi_thieu is None or nguong_toi_thieu < 0:
+    if gia_ban is None or gia_ban <= 0 or gia_nhap is None or gia_nhap < 0 or so_luong_ton is None or so_luong_ton < 0 or nguong_toi_thieu is None or nguong_toi_thieu < 0:
         return jsonify(
-            {"success": False, "message": "Giá bán phải > 0 và số lượng/ngưỡng không được âm."}
-        ), 400
+        {"success": False, "message": "Giá bán phải > 0, giá nhập không được âm và số lượng/ngưỡng không được âm."}
+    ), 400
 
     prod = AoDaiProduct(
         ma_sp=ma_sp,
@@ -488,6 +489,7 @@ def api_create_product():
         mau_hex=(data.get("mau_hex") or "#8b1e24").strip(),
         image_url=(data.get("image_url") or "").strip() or None,
         gia_ban=gia_ban,
+        gia_nhap=gia_nhap,
         so_luong_ton=so_luong_ton,
         nguong_toi_thieu=nguong_toi_thieu,
         trang_thai=(data.get("trang_thai") or "Đang kinh doanh").strip(),
@@ -525,6 +527,11 @@ def api_update_product(prod_id):
         if val is None or val <= 0:
             return jsonify({"success": False, "message": "Giá bán phải > 0."}), 400
         prod.gia_ban = val
+    if "gia_nhap" in data:
+        val = parse_float(data["gia_nhap"])
+        if val is None or val < 0:
+            return jsonify({"success": False,"message": "Giá nhập không được âm."}), 400
+        prod.gia_nhap = val
     if "so_luong_ton" in data:
         val = parse_int(data["so_luong_ton"])
         if val is None or val < 0:
@@ -668,6 +675,7 @@ def api_create_receipt():
 
     tong_tien = sl * don_gia
     prod.so_luong_ton += sl
+    prod.gia_nhap = don_gia
     receipt = StockReceipt(
         ma_phieu=ma_phieu,
         nha_cung_cap=nha_cung_cap,

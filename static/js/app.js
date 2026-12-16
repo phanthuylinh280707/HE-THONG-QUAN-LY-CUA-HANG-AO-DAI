@@ -1663,6 +1663,7 @@ function openProductModal(prodId = null) {
     document.getElementById("pmSize").value = p.kich_co;
     document.getElementById("pmColor").value = p.mau_sac;
     document.getElementById("pmPrice").value = p.gia_ban;
+    document.getElementById("pmPurchasePrice").value = p.gia_nhap || 0;
     document.getElementById("pmStock").value = p.so_luong_ton;
     document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
     document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
@@ -1691,6 +1692,7 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
     kich_co: document.getElementById("pmSize").value.trim(),
     mau_sac: document.getElementById("pmColor").value.trim(),
     gia_ban: Number(document.getElementById("pmPrice").value),
+    gia_nhap: Number(document.getElementById("pmPurchasePrice").value),
     so_luong_ton: Number(document.getElementById("pmStock").value),
     nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
     mau_hex: document.getElementById("pmHex").value,
