@@ -6,6 +6,7 @@ from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
+from stock_log_service import ghi_nhan_bien_dong_kho
 
 try:
     from dotenv import load_dotenv
@@ -31,7 +32,9 @@ from models import (
     Customer,
     Order,
     OrderItem,
+    ProductReview,
     StockReceipt,
+    StockLog,
     User,
     Voucher,
     db,
@@ -244,6 +247,8 @@ def api_store_products():
     q = (request.args.get("q") or "").strip()
     loai_sp = (request.args.get("loai_sp") or "").strip()
     kich_co = (request.args.get("kich_co") or "").strip().upper()
+    chat_lieu = (request.args.get("chat_lieu") or "").strip()
+    mau_sac = (request.args.get("mau_sac") or "").strip()
     stock_filter = (request.args.get("stock") or "").strip()
     price_range = (request.args.get("price_range") or "").strip()
     sort_by = (request.args.get("sort") or "default").strip()
@@ -265,6 +270,10 @@ def api_store_products():
         query = query.filter(AoDaiProduct.loai_sp == loai_sp)
     if kich_co and kich_co != "TẤT CẢ":
         query = query.filter(AoDaiProduct.kich_co == kich_co)
+    if chat_lieu and chat_lieu != "Tất cả":
+        query = query.filter(AoDaiProduct.chat_lieu == chat_lieu)
+    if mau_sac and mau_sac != "Tất cả":
+        query = query.filter(AoDaiProduct.mau_sac == mau_sac)
     if stock_filter == "in_stock":
         query = query.filter(AoDaiProduct.so_luong_ton > 0)
     if price_range == "under_1m":
@@ -302,6 +311,26 @@ def api_store_products():
             .all()
         }
     )
+    all_materials = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.chat_lieu)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+            if row[0]
+        }
+    )
+    all_colors = sorted(
+        {
+            row[0]
+            for row in db.session.query(AoDaiProduct.mau_sac)
+            .filter(AoDaiProduct.trang_thai == "Đang kinh doanh")
+            .distinct()
+            .all()
+            if row[0]
+        }
+    )
 
     # Tính số lượng đã bán cho từng sản phẩm (từ các đơn không bị hủy)
     sold_rows = (
@@ -313,9 +342,27 @@ def api_store_products():
     )
     sold_map = {pid: int(qty or 0) for pid, qty in sold_rows}
 
+    # Tính điểm sao trung bình & số lượt đánh giá
+    review_rows = (
+        db.session.query(
+            ProductReview.product_id,
+            db.func.avg(ProductReview.so_sao),
+            db.func.count(ProductReview.id),
+        )
+        .group_by(ProductReview.product_id)
+        .all()
+    )
+    review_map = {
+        pid: (round(float(avg_s or 0), 1), int(cnt or 0))
+        for pid, avg_s, cnt in review_rows
+    }
+
     def serialize_store_product(p):
         d = p.to_dict()
         d["da_ban"] = sold_map.get(p.id, 0)
+        avg_s, cnt = review_map.get(p.id, (0.0, 0))
+        d["avg_rating"] = avg_s
+        d["review_count"] = cnt
         return d
 
     serialized_products = [serialize_store_product(p) for p in products]
@@ -342,12 +389,84 @@ def api_store_products():
             "featured_products": featured_products,
             "categories": all_categories,
             "sizes": all_sizes,
+            "materials": all_materials,
+            "colors": all_colors,
             "vouchers": [v.to_dict() for v in get_active_vouchers()],
-            "shipping_fee": SHIPPING_FEE,
-            "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
-            "bank_info": BANK_TRANSFER_INFO,
         }
     )
+
+
+@app.get("/api/store/products/<int:prod_id>/reviews")
+def api_get_product_reviews(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+
+    reviews = (
+        ProductReview.query.filter_by(product_id=prod_id)
+        .order_by(ProductReview.id.desc())
+        .all()
+    )
+    count = len(reviews)
+    avg_rating = round(sum(r.so_sao for r in reviews) / count, 1) if count else 0.0
+    return jsonify(
+        {
+            "success": True,
+            "product_id": prod_id,
+            "avg_rating": avg_rating,
+            "review_count": count,
+            "reviews": [r.to_dict() for r in reviews],
+        }
+    )
+
+
+@app.post("/api/store/products/<int:prod_id>/reviews")
+def api_create_product_review(prod_id):
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+
+    data = json_body()
+    ten_khach = (data.get("ten_khach") or "").strip()
+    so_sao = parse_int(data.get("so_sao"))
+    binh_luan = (data.get("binh_luan") or "").strip()
+
+    if not ten_khach:
+        return jsonify({"success": False, "message": "Vui lòng nhập tên của bạn."}), 400
+    if so_sao is None or so_sao < 1 or so_sao > 5:
+        return jsonify({"success": False, "message": "Số sao đánh giá phải từ 1 đến 5."}), 400
+    if len(binh_luan) > 500:
+        return jsonify({"success": False, "message": "Bình luận tối đa 500 ký tự."}), 400
+
+    review = ProductReview(
+        product_id=prod_id,
+        ten_khach=ten_khach,
+        so_sao=so_sao,
+        binh_luan=binh_luan,
+    )
+    db.session.add(review)
+    db.session.commit()
+
+    all_reviews = (
+        ProductReview.query.filter_by(product_id=prod_id)
+        .order_by(ProductReview.id.desc())
+        .all()
+    )
+    count = len(all_reviews)
+    avg_rating = round(sum(r.so_sao for r in all_reviews) / count, 1) if count else 0.0
+    return jsonify(
+        {
+            "success": True,
+            "message": "Cảm ơn bạn đã gửi đánh giá!",
+            "review": review.to_dict(),
+            "avg_rating": avg_rating,
+            "review_count": count,
+        }
+    ), 201
+
+
+# Các route /api/store/vouchers, /api/store/voucher, /api/store/cart/sync,
+# /api/store/checkout và /api/admin/vouchers được đăng ký qua Blueprint routes/store.py
 
 
 @app.get("/api/store/orders/lookup")
@@ -369,6 +488,63 @@ def api_store_order_lookup():
         .all()
     )
     return jsonify({"success": True, "orders": [o.to_dict() for o in orders]})
+
+
+@app.post("/api/store/orders/<string:ma_don_hang>/cancel")
+def api_store_cancel_order(ma_don_hang):
+    """Cho khách hàng tự hủy đơn ở trang Tra cứu khi đơn vẫn đang 'Chờ xác nhận' và hoàn kho."""
+    code = (ma_don_hang or "").strip()
+    order = Order.query.filter(Order.ma_don_hang.ilike(code)).first()
+    if not order:
+        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+
+    data = json_body()
+    phone = (data.get("so_dien_thoai") or "").strip()
+    if phone and phone != (order.so_dien_thoai_nhan or "").strip():
+        return jsonify({"success": False, "message": "Số điện thoại xác nhận không khớp với đơn hàng."}), 403
+
+    if order.trang_thai != "Chờ xác nhận":
+        return jsonify(
+            {
+                "success": False,
+                "message": "Chỉ có thể hủy đơn hàng khi đang ở trạng thái 'Chờ xác nhận'.",
+            }
+        ), 400
+
+    for item in order.items:
+        if item.san_pham:
+            ton_truoc = item.san_pham.so_luong_ton
+            item.san_pham.so_luong_ton += item.so_luong
+            db.session.add(
+                StockLog(
+                    product_id=item.san_pham.id,
+                    ma_sp=item.san_pham.ma_sp,
+                    ten_sp=item.san_pham.ten_sp,
+                    kich_co=item.san_pham.kich_co,
+                    mau_sac=item.san_pham.mau_sac,
+                    loai_bien_dong="HOAN_KHO_HUY_DON",
+                    so_luong_thay_doi=item.so_luong,
+                    ton_truoc=ton_truoc,
+                    ton_sau=item.san_pham.so_luong_ton,
+                    ma_tham_chieu=order.ma_don_hang,
+                    ghi_chu="Khách tự hủy đơn tại trang Tra cứu",
+                    user_id=None,
+                )
+            )
+
+    reason = (data.get("ly_do") or "").strip()
+    order.trang_thai = "Đã hủy"
+    if reason:
+        order.ghi_chu = f"{order.ghi_chu + ' | ' if order.ghi_chu else ''}Khách tự hủy: {reason}"
+
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "message": f"Đã hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
+            "order": order.to_dict(),
+        }
+    )
 
 
 # =========================================================
@@ -440,6 +616,154 @@ def api_dashboard():
         }
     )
 
+
+# =========================================================
+# REVENUE & TOP PRODUCTS ANALYTICS APIs
+# =========================================================
+
+def _parse_query_date(raw_val: str | None):
+    if not raw_val:
+        return None
+    val = raw_val.strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(val, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+@app.get("/api/reports/revenue")
+@permission_required("view_reports")
+def api_reports_revenue():
+    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') từ đơn hoàn thành."""
+    group_by = (request.args.get("group_by") or "day").strip().lower()
+    if group_by not in ("day", "month"):
+        return jsonify(
+            {"success": False, "message": "Tham số group_by chỉ hỗ trợ 'day' hoặc 'month'."}
+        ), 400
+
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
+
+    grouped: dict[str, dict] = {}
+    for o in orders:
+        if not o.ngay_dat:
+            continue
+        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
+        if from_date and order_date < from_date:
+            continue
+        if to_date and order_date > to_date:
+            continue
+
+        key = (
+            order_date.strftime("%Y-%m-%d")
+            if group_by == "day"
+            else order_date.strftime("%Y-%m")
+        )
+        if key not in grouped:
+            grouped[key] = {"period": key, "order_count": 0, "revenue": 0.0}
+        grouped[key]["order_count"] += 1
+        grouped[key]["revenue"] += float(o.thanh_toan or 0.0)
+
+    items = [grouped[k] for k in sorted(grouped.keys())]
+    for item in items:
+        item["revenue"] = round(item["revenue"], 2)
+
+    total_revenue = round(sum(item["revenue"] for item in items), 2)
+    return jsonify(
+        {
+            "success": True,
+            "group_by": group_by,
+            "total_revenue": total_revenue,
+            "data": items,
+        }
+    )
+
+
+@app.get("/api/reports/channels")
+@permission_required("view_reports")
+def api_reports_channels():
+    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy."""
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
+
+    stats = {
+        "Online": {"channel": "Online", "label": "Online", "order_count": 0, "revenue": 0.0},
+        "Tại quầy": {"channel": "Tại quầy", "label": "Tại quầy", "order_count": 0, "revenue": 0.0},
+    }
+
+    for o in orders:
+        if not o.ngay_dat:
+            continue
+        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
+        if from_date and order_date < from_date:
+            continue
+        if to_date and order_date > to_date:
+            continue
+
+        raw_channel = (o.kenh_ban or "").strip()
+        channel_key = "Tại quầy" if raw_channel.lower() in ("tại quầy", "tai_quay", "pos") else "Online"
+        stats[channel_key]["order_count"] += 1
+        stats[channel_key]["revenue"] += float(o.thanh_toan or 0.0)
+
+    result = []
+    for k in ("Online", "Tại quầy"):
+        item = stats[k]
+        item["revenue"] = round(item["revenue"], 2)
+        result.append(item)
+
+    return jsonify({"success": True, "data": result})
+
+
+@app.get("/api/reports/top-products")
+@permission_required("view_reports")
+def api_reports_top_products():
+    """Top 5 sản phẩm áo dài bán chạy nhất (từ đơn hoàn thành, không tính đơn hủy)."""
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+
+    query = (
+        db.session.query(
+            OrderItem.product_id,
+            OrderItem.ma_sp,
+            OrderItem.ten_sp,
+            db.func.sum(OrderItem.so_luong).label("total_qty"),
+            db.func.sum(OrderItem.thanh_tien).label("total_rev"),
+        )
+        .join(Order, Order.id == OrderItem.order_id)
+        .filter(Order.trang_thai == "Hoàn thành")
+    )
+
+    if from_date:
+        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) >= from_date)
+    if to_date:
+        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) <= to_date)
+
+    rows = (
+        query.group_by(OrderItem.product_id, OrderItem.ma_sp, OrderItem.ten_sp)
+        .order_by(db.desc("total_qty"), db.desc("total_rev"))
+        .limit(5)
+        .all()
+    )
+
+    products = [
+        {
+            "rank": idx + 1,
+            "product_id": r.product_id,
+            "ma_sp": r.ma_sp,
+            "ten_sp": r.ten_sp,
+            "so_luong_ban": int(r.total_qty or 0),
+            "doanh_thu": round(float(r.total_rev or 0.0), 2),
+        }
+        for idx, r in enumerate(rows)
+    ]
+
+    return jsonify({"success": True, "data": products})
 
 # =========================================================
 # PRODUCTS CRUD & THRESHOLD
@@ -661,33 +985,55 @@ def api_get_receipts():
     })
 
 
+
 @app.post("/api/stock-receipts")
 @permission_required("manage_inventory")
 def api_create_receipt():
     data = json_body()
+
     ma_phieu = (data.get("ma_phieu") or "").strip().upper() or generate_code("PN", StockReceipt, "ma_phieu")
+
     if len(ma_phieu) > 30:
-        return jsonify({"success": False, "message": "Mã phiếu nhập không được vượt quá 30 ký tự."}), 400
-    
+      return jsonify({"success": False,"message": "Mã phiếu nhập không được vượt quá 30 ký tự."}), 400
+
     nha_cung_cap = (data.get("nha_cung_cap") or "").strip()
     product_id = parse_int(data.get("product_id"))
+
     if not nha_cung_cap or product_id is None:
-        return jsonify({"success": False, "message": "Thiếu nhà cung cấp hoặc sản phẩm."}), 400
+        return jsonify({
+            "success": False,
+            "message": "Thiếu nhà cung cấp hoặc sản phẩm."
+        }), 400
+
     if StockReceipt.query.filter_by(ma_phieu=ma_phieu).first():
-        return jsonify({"success": False, "message": f"Mã phiếu '{ma_phieu}' đã tồn tại."}), 409
+        return jsonify({
+            "success": False,
+            "message": f"Mã phiếu '{ma_phieu}' đã tồn tại."
+        }), 409
 
     prod = db.session.get(AoDaiProduct, product_id)
+
     if not prod:
-        return jsonify({"success": False, "message": "Không tìm thấy sản phẩm."}), 404
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy sản phẩm."
+        }), 404
 
     sl = parse_int(data.get("so_luong_nhap"))
     don_gia = parse_float(data.get("don_gia_nhap"))
+
     if sl is None or sl <= 0 or don_gia is None or don_gia < 0:
-        return jsonify(
-            {"success": False, "message": "Số lượng nhập phải > 0 và đơn giá không được âm."}
-        ), 400
+        return jsonify({
+            "success": False,
+            "message": "Số lượng nhập phải > 0 và đơn giá không được âm."
+        }), 400
 
     tong_tien = sl * don_gia
+
+    # Lưu tồn kho trước khi nhập
+    ton_truoc = prod.so_luong_ton
+
+    # Cộng số lượng nhập vào kho
     prod.so_luong_ton += sl
     prod.gia_nhap = don_gia
     receipt = StockReceipt(
@@ -699,14 +1045,103 @@ def api_create_receipt():
         tong_tien=tong_tien,
         ghi_chu=(data.get("ghi_chu") or "").strip(),
     )
-    db.session.add(receipt)
-    try:
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return jsonify({ "success": False,"message": "Mã phiếu nhập đã tồn tại hoặc dữ liệu bị trùng."}), 409
-    return jsonify({"success": True, "receipt": receipt.to_dict()}), 201
 
+        db.session.add(receipt)
+
+        # Ghi lịch sử nhập kho
+        ghi_nhan_bien_dong_kho(
+            prod=prod,
+            loai_bien_dong="NHAP_KHO",
+            so_luong_thay_doi=sl,
+            ton_truoc=ton_truoc,
+            ma_tham_chieu=ma_phieu,
+            ghi_chu="Nhập hàng từ nhà cung cấp",
+            user_id=current_user.id
+        )
+
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Mã phiếu nhập đã tồn tại hoặc dữ liệu bị trùng."
+            }), 409
+
+        return jsonify({
+            "success": True,
+            "receipt": receipt.to_dict()
+        }), 201
+
+# =========================================================
+# STOCK LOGS (LỊCH SỬ BIẾN ĐỘNG KHO)
+# =========================================================
+
+@app.get("/api/stock-logs")
+@permission_required("manage_inventory")
+def api_get_stock_logs():
+    query = StockLog.query
+
+    loai = (request.args.get("loai") or "").strip()
+    q = (request.args.get("q") or "").strip()
+    tu_ngay = (request.args.get("tu_ngay") or "").strip()
+    den_ngay = (request.args.get("den_ngay") or "").strip()
+
+    page = max(parse_int(request.args.get("page")) or 1, 1)
+    per_page = min(max(parse_int(request.args.get("per_page")) or 20, 1), 100)
+
+    if loai:
+        query = query.filter(StockLog.loai_bien_dong == loai)
+
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                StockLog.ma_sp.ilike(pattern),
+                StockLog.ten_sp.ilike(pattern),
+                StockLog.ma_tham_chieu.ilike(pattern)
+            )
+        )
+
+    if tu_ngay:
+        try:
+            ngay_bat_dau = datetime.strptime(tu_ngay, "%Y-%m-%d")
+            query = query.filter(StockLog.thoi_gian >= ngay_bat_dau)
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Ngày bắt đầu không hợp lệ."
+            }), 400
+
+    if den_ngay:
+        try:
+            ngay_ket_thuc = datetime.strptime(den_ngay, "%Y-%m-%d") + timedelta(days=1)
+            query = query.filter(StockLog.thoi_gian < ngay_ket_thuc)
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Ngày kết thúc không hợp lệ."
+            }), 400
+
+    pagination = query.order_by(
+        StockLog.thoi_gian.desc(),
+        StockLog.id.desc()
+    ).paginate(
+        page=page,
+        per_page=per_page,
+        error_out=False
+    )
+
+    return jsonify({
+        "success": True,
+        "logs": [log.to_dict() for log in pagination.items],
+        "pagination": {
+            "page": pagination.page,
+            "per_page": pagination.per_page,
+            "total": pagination.total,
+            "pages": pagination.pages
+        }
+    })
 
 # =========================================================
 # CUSTOMERS (KHÁCH HÀNG)
@@ -761,11 +1196,30 @@ def api_create_customer():
 @login_required
 def api_get_orders():
     status = (request.args.get("status") or "").strip()
+    q = (request.args.get("q") or request.args.get("keyword") or "").strip()
     query = Order.query
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
+    if q:
+        pattern = f"%{q}%"
+        query = query.outerjoin(Customer, Order.khach_hang_id == Customer.id).filter(
+            or_(
+                Order.ma_don_hang.ilike(pattern),
+                Order.so_dien_thoai_nhan.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+            )
+        )
     rows = query.order_by(Order.id.desc()).all()
     return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+
+@app.get("/api/orders/<int:order_id>")
+@login_required
+def api_get_order_detail(order_id):
+    order = db.session.get(Order, order_id)
+    if not order:
+        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+    return jsonify({"success": True, "order": order.to_dict()})
 
 
 @app.post("/api/orders")
@@ -776,6 +1230,7 @@ def api_create_order():
         "DH", Order, "ma_don_hang"
     )
     khach_hang_id = parse_int(data.get("khach_hang_id"))
+    ten_khach_hang = (data.get("ten_khach_hang") or "").strip()
     dia_chi_giao = (data.get("dia_chi_giao") or "").strip()
     sdt_nhan = (data.get("so_dien_thoai_nhan") or "").strip()
 
@@ -784,26 +1239,46 @@ def api_create_order():
     if not raw_items and data.get("product_id"):
         raw_items = [{"product_id": data.get("product_id"), "so_luong": data.get("so_luong", 1)}]
 
-    if khach_hang_id is None or not raw_items or not dia_chi_giao or not sdt_nhan:
+    if not raw_items or not sdt_nhan:
         return jsonify({"success": False, "message": "Vui lòng nhập đầy đủ thông tin đơn hàng."}), 400
+    if khach_hang_id is None and not ten_khach_hang:
+        return jsonify({"success": False, "message": "Vui lòng chọn hoặc nhập tên khách hàng."}), 400
+    if not dia_chi_giao:
+        dia_chi_giao = "Mua tại cửa hàng"
     if Order.query.filter_by(ma_don_hang=ma_don_hang).first():
         return jsonify({"success": False, "message": f"Mã đơn hàng '{ma_don_hang}' đã tồn tại."}), 409
 
-    cust = db.session.get(Customer, khach_hang_id)
-    if not cust:
-        return jsonify({"success": False, "message": "Khách hàng không tồn tại."}), 404
+    if khach_hang_id is not None:
+        cust = db.session.get(Customer, khach_hang_id)
+        if not cust:
+            return jsonify({"success": False, "message": "Khách hàng không tồn tại."}), 404
+    else:
+        cust = Customer.query.filter_by(so_dien_thoai=sdt_nhan).first()
+        if not cust:
+            cust = Customer(
+                ma_kh=generate_code("KH", Customer, "ma_kh"),
+                ho_ten=ten_khach_hang,
+                so_dien_thoai=sdt_nhan,
+                dia_chi=dia_chi_giao,
+            )
+            db.session.add(cust)
+            db.session.flush()
 
     giam_gia = parse_float(data.get("giam_gia"), 0.0)
     if giam_gia is None or giam_gia < 0:
         return jsonify({"success": False, "message": "Giảm giá không được âm."}), 400
 
     parsed_items = []
+    seen_pids = set()
     tong_tien = 0.0
     for entry in raw_items:
         pid = parse_int(entry.get("product_id"))
         sl = parse_int(entry.get("so_luong"), 1)
         if pid is None or sl is None or sl <= 0:
             return jsonify({"success": False, "message": "Sản phẩm hoặc số lượng không hợp lệ."}), 400
+        if pid in seen_pids:
+            return jsonify({"success": False, "message": "Sản phẩm bị trùng trong đơn hàng."}), 400
+        seen_pids.add(pid)
         prod = db.session.get(AoDaiProduct, pid)
         if not prod:
             return jsonify({"success": False, "message": "Sản phẩm không tồn tại."}), 404
@@ -835,8 +1310,26 @@ def api_create_order():
     db.session.add(order)
     db.session.flush()
 
+    
     for prod, sl, line_total in parsed_items:
+        # Lưu số lượng tồn trước khi bán
+        ton_truoc = prod.so_luong_ton
+
+        # Trừ số lượng sản phẩm trong kho
         prod.so_luong_ton -= sl
+        
+        # Ghi lịch sử biến động kho
+        ghi_nhan_bien_dong_kho(
+            prod=prod,
+            loai_bien_dong="BAN_TAI_QUAY",
+            so_luong_thay_doi=-sl,
+            ton_truoc=ton_truoc,
+            ma_tham_chieu=order.ma_don_hang,
+            ghi_chu="Bán hàng trực tiếp tại quầy",
+            user_id=current_user.id,
+            kich_co=prod.kich_co
+        )
+
         db.session.add(
             OrderItem(
                 order_id=order.id,
@@ -850,6 +1343,7 @@ def api_create_order():
                 thanh_tien=line_total,
             )
         )
+
 
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()}), 201
@@ -866,10 +1360,30 @@ def api_update_order_status(order_id):
         return jsonify({"success": False, "message": "Trạng thái không hợp lệ."}), 400
 
     # Nếu chuyển sang Đã hủy -> hoàn tồn kho cho toàn bộ sản phẩm trong đơn
+    
     if order.trang_thai != "Đã hủy" and new_status == "Đã hủy":
+
         for item in order.items:
+
             if item.san_pham:
-                item.san_pham.so_luong_ton += item.so_luong
+
+                prod = item.san_pham
+                # Lưu tồn kho trước khi hoàn hàng
+                ton_truoc = prod.so_luong_ton
+                # Hoàn số lượng sản phẩm
+                prod.so_luong_ton += item.so_luong
+                # Ghi lịch sử hủy đơn
+                ghi_nhan_bien_dong_kho(
+                    prod=prod,
+                    loai_bien_dong="HUY_DON",
+                    so_luong_thay_doi=item.so_luong,
+                    ton_truoc=ton_truoc,
+                    ma_tham_chieu=order.ma_don_hang,
+                    ghi_chu="Hoàn tồn kho do đơn hàng bị hủy",
+                    user_id=current_user.id,
+                    kich_co=item.kich_co
+                )
+
 
     # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tồn kho rồi trừ lại
     elif order.trang_thai == "Đã hủy" and new_status != "Đã hủy":
@@ -881,8 +1395,28 @@ def api_update_order_status(order_id):
                         "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'.",
                     }
                 ), 400
+        
         for item in order.items:
-            item.san_pham.so_luong_ton -= item.so_luong
+            prod = item.san_pham
+            ton_truoc = prod.so_luong_ton
+
+            prod.so_luong_ton -= item.so_luong
+
+            ghi_nhan_bien_dong_kho(
+                prod=prod,
+                loai_bien_dong=(
+                    "BAN_ONLINE"
+                    if order.kenh_ban == "Online"
+                    else "BAN_TAI_QUAY"
+                ),
+                so_luong_thay_doi=-item.so_luong,
+                ton_truoc=ton_truoc,
+                ma_tham_chieu=order.ma_don_hang,
+                ghi_chu="Trừ lại tồn kho khi khôi phục đơn hàng",
+                user_id=current_user.id,
+                kich_co=item.kich_co
+            )
+        
 
     order.trang_thai = new_status
     db.session.commit()
