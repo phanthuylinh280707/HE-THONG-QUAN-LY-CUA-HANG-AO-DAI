@@ -17,7 +17,7 @@ from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
-
+from datetime import datetime
 
 # 1. KHOI TAO UNG DUNG
 
@@ -183,8 +183,130 @@ class Product(db.Model):
             "quantity": self.quantity,
             "description": self.description
         }
+# 3.2. XAY DUNG BANG DON HANG
 
+class Order(db.Model):
 
+    __tablename__ = "orders"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    order_code = db.Column(
+        db.String(30),
+        unique=True,
+        nullable=False
+    )
+
+    customer_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
+
+    customer_phone = db.Column(
+        db.String(15),
+        nullable=True
+    )
+
+    shipping_address = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    employee_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+
+    total_amount = db.Column(
+        db.Float,
+        nullable=False,
+        default=0
+    )
+
+    discount = db.Column(
+        db.Float,
+        nullable=False,
+        default=0
+    )
+
+    payment_method = db.Column(
+        db.String(50),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(50),
+        nullable=False,
+        default="Chờ xác nhận"
+    )
+
+    note = db.Column(
+        db.Text,
+        nullable=True
+    )
+
+    order_details = db.relationship(
+        "OrderDetail",
+        backref="order",
+        cascade="all, delete-orphan"
+    )
+# 3.3. XAY DUNG BANG CHI TIET DON HANG
+
+class OrderDetail(db.Model):
+
+    __tablename__ = "order_details"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    order_id = db.Column(
+        db.Integer,
+        db.ForeignKey("orders.id"),
+        nullable=False
+    )
+
+    product_id = db.Column(
+        db.Integer,
+        db.ForeignKey("products.id"),
+        nullable=False
+    )
+
+    product_name = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    quantity = db.Column(
+        db.Integer,
+        nullable=False
+    )
+
+    unit_price = db.Column(
+        db.Float,
+        nullable=False
+    )
+
+    discount = db.Column(
+        db.Float,
+        default=0
+    )
+
+    subtotal = db.Column(
+        db.Float,
+        nullable=False
+    )
 # 4. LOAD THONG TIN NGUOI DUNG
 
 
@@ -888,8 +1010,15 @@ register_product_routes(
     permission_required,
     get_request_data
 )
+# QUAN LY DON HANG VA TRA CUU VAN DON
+from order_routes import register_order_routes
 
-
+register_order_routes(
+    app,
+    login_required,
+    role_required,
+    current_user
+)
 # 23. CHẠY ỨNG DỤNG
 if __name__ == "__main__":
     app.run(
