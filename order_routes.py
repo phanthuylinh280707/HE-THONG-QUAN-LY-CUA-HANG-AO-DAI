@@ -1,452 +1,227 @@
-
-import pyodbc
 import uuid
 
-from flask import request, jsonify
+from flask import jsonify, request
 
 
 def register_order_routes(
     app,
+    db,
+    Product,
+    Order,
+    OrderDetail,
     login_required,
     role_required,
     current_user
 ):
-
-    # KET NOI SQL SERVER
-    def get_connection():
-        return pyodbc.connect(
-            "DRIVER={ODBC Driver 18 for SQL Server};"
-            "SERVER=localhost\\SQLEXPRESS;"
-            "DATABASE=QuanLyCuaHangAoDai;"
-            "Trusted_Connection=yes;"
-            "TrustServerCertificate=yes;"
-        )
+    """Đăng ký các route quản lý đơn hàng và bán hàng tại quầy (POS)."""
 
     # 1. LAY DANH SACH SAN PHAM CHO POS
     @app.route("/orders/products", methods=["GET"])
     @login_required
     def get_order_products():
+        products = (
+            Product.query
+            .filter(Product.quantity > 0)
+            .order_by(Product.name.asc())
+            .all()
+        )
+        return jsonify({
+            "success": True,
+            "products": [product.to_dict() for product in products]
+        })
 
-        conn = get_connection()
-
-        try:
-            cursor = conn.cursor()
-
-            cursor.execute("""
-                SELECT
-                    ct.MaChiTietSP,
-                    sp.MaSP,
-                    sp.TenSP,
-                    ct.KichCo,
-                    ct.MauSac,
-                    sp.GiaBan,
-                    ct.SoLuongTon
-                FROM dbo.CHI_TIET_SAN_PHAM ct
-                JOIN dbo.SAN_PHAM sp
-                    ON ct.MaSP = sp.MaSP
-                WHERE sp.TrangThai = N'Dang kinh doanh'
-                ORDER BY sp.TenSP
-            """)
-
-            rows = cursor.fetchall()
-
-            products = [
-                {
-                    "ma_chi_tiet_sp": row.MaChiTietSP,
-                    "ma_sp": row.MaSP,
-                    "ten_sp": row.TenSP,
-                    "kich_co": row.KichCo,
-                    "mau_sac": row.MauSac,
-                    "gia_ban": float(row.GiaBan),
-                    "so_luong_ton": row.SoLuongTon
-                }
-                for row in rows
-            ]
-
-            return jsonify({
-                "success": True,
-                "products": products
-            })
-
-        finally:
-            conn.close()
-
-    # 2. TAO DON HANG POS
+    # 2. TAO DON HANG BAN TAI QUAY (POS - NHIEU SAN PHAM)
     @app.route("/orders/pos", methods=["POST"])
-    @login_required
+    @role_required("admin", "manager", "employee")
     def create_pos_order():
-
         data = request.get_json(silent=True) or {}
 
-        ma_kh = data.get("MaKH")
-        items = data.get("items", [])
-        dia_chi = data.get("DiaChiGiaoHang")
-        so_dien_thoai = data.get("SoDienThoaiNhan")
+        customer_name = (data.get("customer_name") or "Khách lẻ").strip() or "Khách lẻ"
+        customer_phone = (data.get("customer_phone") or "").strip() or None
+        shipping_address = (data.get("shipping_address") or "Mua tại quầy").strip() or "Mua tại quầy"
+        payment_method = (data.get("payment_method") or "Tiền mặt").strip() or "Tiền mặt"
+        note = (data.get("note") or "").strip() or None
+        items = data.get("items")
 
-        if not ma_kh or not items:
+        if not isinstance(items, list) or not items:
             return jsonify({
                 "success": False,
-                "message": "Vui lòng chọn khách hàng và sản phẩm."
+                "message": "Vui lòng chọn ít nhất một sản phẩm."
             }), 400
-
-        if not dia_chi or not so_dien_thoai:
-            return jsonify({
-                "success": False,
-                "message": "Vui lòng nhập địa chỉ và số điện thoại nhận hàng."
-            }), 400
-
-        conn = get_connection()
 
         try:
-            cursor = conn.cursor()
+            discount = float(data.get("discount", 0) or 0)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "message": "Giảm giá không hợp lệ."
+            }), 400
 
-            # KIEM TRA KHACH HANG
-            cursor.execute("""
-                SELECT MaKH
-                FROM dbo.KHACH_HANG
-                WHERE MaKH = ?
-            """, ma_kh)
+        if discount < 0:
+            return jsonify({
+                "success": False,
+                "message": "Giảm giá không được âm."
+            }), 400
 
-            if cursor.fetchone() is None:
+        seen_product_ids = set()
+        prepared_items = []
+        gross_total = 0.0
+
+        for item in items:
+            if not isinstance(item, dict):
                 return jsonify({
                     "success": False,
-                    "message": "Không tìm thấy khách hàng."
+                    "message": "Dữ liệu sản phẩm không hợp lệ."
+                }), 400
+
+            product_id = item.get("product_id")
+            quantity = item.get("quantity")
+
+            if (
+                isinstance(product_id, bool)
+                or not isinstance(product_id, int)
+                or isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or quantity <= 0
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "Mã sản phẩm và số lượng phải là số nguyên dương."
+                }), 400
+
+            if product_id in seen_product_ids:
+                return jsonify({
+                    "success": False,
+                    "message": "Sản phẩm bị trùng trong đơn hàng."
+                }), 400
+
+            seen_product_ids.add(product_id)
+
+            product = db.session.get(Product, product_id)
+            if product is None:
+                return jsonify({
+                    "success": False,
+                    "message": f"Không tìm thấy sản phẩm ID {product_id}."
                 }), 404
 
-            # TIM MA NHAN VIEN THEO TAI KHOAN DANG NHAP
-            cursor.execute("""
-                SELECT MaNV
-                FROM dbo.TAI_KHOAN
-                WHERE TenDangNhap = ?
-            """, current_user.username)
+            if product.quantity < quantity:
+                return jsonify({
+                    "success": False,
+                    "message": f"Sản phẩm '{product.name}' chỉ còn {product.quantity} trong kho.",
+                    "product_id": product.id
+                }), 400
 
-            employee = cursor.fetchone()
+            unit_price = float(product.price)
+            subtotal = unit_price * quantity
+            gross_total += subtotal
 
-            ma_nv = employee.MaNV if employee else None
+            prepared_items.append((product, quantity, unit_price, subtotal))
 
-            tong_tien = 0
-            order_items = []
+        if discount > gross_total:
+            return jsonify({
+                "success": False,
+                "message": "Giảm giá không được lớn hơn tổng tiền hàng."
+            }), 400
 
-            ma_ctsp_da_chon = set()
+        total_amount = gross_total - discount
+        order_code = "DH" + uuid.uuid4().hex[:8].upper()
 
-            # KIEM TRA SAN PHAM VA TON KHO
-            for item in items:
-
-                ma_ctsp = item.get("MaChiTietSP")
-                so_luong = item.get("SoLuong")
-
-                if (
-                    not ma_ctsp
-                    or isinstance(so_luong, bool)
-                    or not isinstance(so_luong, int)
-                    or so_luong <= 0
-                ):
-                    return jsonify({
-                        "success": False,
-                        "message": "Thông tin sản phẩm không hợp lệ."
-                    }), 400
-
-                if ma_ctsp in ma_ctsp_da_chon:
-                    return jsonify({
-                        "success": False,
-                        "message": "Sản phẩm bị trùng trong đơn hàng."
-                    }), 400
-
-                ma_ctsp_da_chon.add(ma_ctsp)
-
-                ma_ctsp = item.get("MaChiTietSP")
-                so_luong = item.get("SoLuong")
-
-                if (
-                    not ma_ctsp
-                    or isinstance(so_luong, bool)
-                    or not isinstance(so_luong, int)
-                    or so_luong <= 0
-                ):
-                    return jsonify({
-                        "success": False,
-                        "message": "Thông tin sản phẩm không hợp lệ."
-                    }), 400
-
-                cursor.execute("""
-                    SELECT
-                        sp.GiaBan,
-                        ct.SoLuongTon
-                    FROM dbo.CHI_TIET_SAN_PHAM ct
-                    JOIN dbo.SAN_PHAM sp
-                        ON ct.MaSP = sp.MaSP
-                    WHERE ct.MaChiTietSP = ?
-                      AND sp.TrangThai = N'Dang kinh doanh'
-                """, ma_ctsp)
-
-                product = cursor.fetchone()
-
-                if product is None:
-                    return jsonify({
-                        "success": False,
-                        "message": "Sản phẩm không tồn tại."
-                    }), 404
-
-                if product.SoLuongTon < so_luong:
-                    return jsonify({
-                        "success": False,
-                        "message": "Sản phẩm không đủ số lượng tồn kho.",
-                        "ma_chi_tiet_sp": ma_ctsp
-                    }), 400
-
-                don_gia = product.GiaBan
-                thanh_tien = don_gia * so_luong
-
-                tong_tien += thanh_tien
-
-                order_items.append((
-                    ma_ctsp,
-                    so_luong,
-                    don_gia,
-                    thanh_tien
-                ))
-
-            # TAO MA DON HANG
-            ma_don_hang = "DH" + uuid.uuid4().hex[:10].upper()
-
-            # LUU DON HANG
-            cursor.execute("""
-                INSERT INTO dbo.DON_HANG (
-                    MaDonHang,
-                    MaKH,
-                    MaNV,
-                    DiaChiGiaoHang,
-                    SoDienThoaiNhan,
-                    TongTien,
-                    GiamGia,
-                    ThanhToan,
-                    TrangThai
-                )
-                VALUES (?, ?, ?, ?, ?, ?, 0, ?, N'Chờ xác nhận')
-            """,
-                ma_don_hang,
-                ma_kh,
-                ma_nv,
-                dia_chi,
-                so_dien_thoai,
-                tong_tien,
-                tong_tien
+        try:
+            order = Order(
+                order_code=order_code,
+                customer_name=customer_name,
+                customer_phone=customer_phone,
+                shipping_address=shipping_address,
+                employee_id=current_user.id,
+                total_amount=total_amount,
+                discount=discount,
+                payment_method=payment_method,
+                status="Hoàn thành",
+                channel="POS",
+                note=note
             )
+            db.session.add(order)
+            db.session.flush()
 
-            # LUU CHI TIET VA CAP NHAT TON KHO
-            for item in order_items:
-
-                ma_ctsp, so_luong, don_gia, thanh_tien = item
-
-                cursor.execute("""
-                    INSERT INTO dbo.CHI_TIET_DON_HANG (
-                        MaDonHang,
-                        MaChiTietSP,
-                        SoLuong,
-                        DonGia,
-                        GiamGia,
-                        ThanhTien
-                    )
-                    VALUES (?, ?, ?, ?, 0, ?)
-                """,
-                    ma_don_hang,
-                    ma_ctsp,
-                    so_luong,
-                    don_gia,
-                    thanh_tien
+            created_details = []
+            for product, quantity, unit_price, subtotal in prepared_items:
+                product.quantity -= quantity
+                detail = OrderDetail(
+                    order_id=order.id,
+                    product_id=product.id,
+                    product_name=product.name,
+                    quantity=quantity,
+                    unit_price=unit_price,
+                    discount=0,
+                    subtotal=subtotal
                 )
-                cursor.execute("""
-                        UPDATE dbo.CHI_TIET_SAN_PHAM
-                        SET SoLuongTon = SoLuongTon - ?
-                        WHERE MaChiTietSP = ?
-                        AND SoLuongTon >= ?
-                    """, so_luong, ma_ctsp, so_luong)
+                db.session.add(detail)
+                created_details.append(detail)
 
-                if cursor.rowcount != 1:
-                    conn.rollback()
-                    return jsonify({
-                        "success": False,
-                        "message": "Số lượng tồn kho đã thay đổi. Vui lòng thử lại."
-                    }), 409
-
-            # LUU LICH SU TRANG THAI
-            cursor.execute("""
-                INSERT INTO dbo.LICH_SU_TRANG_THAI (
-                    MaLichSu,
-                    MaDonHang,
-                    MaNV,
-                    TrangThaiCu,
-                    TrangThaiMoi,
-                    GhiChu
-                )
-                VALUES (?, ?, ?, NULL, N'Chờ xác nhận',
-                        N'Tạo đơn hàng POS')
-            """,
-                "LS" + uuid.uuid4().hex[:10].upper(),
-                ma_don_hang,
-                ma_nv
-            )
-
-            conn.commit()
+            db.session.commit()
 
             return jsonify({
                 "success": True,
-                "message": "Tạo đơn hàng thành công.",
-                "MaDonHang": ma_don_hang,
-                "TongTien": float(tong_tien)
+                "message": "Tạo đơn hàng tại quầy thành công.",
+                "order": order.to_dict(),
+                "details": [detail.to_dict() for detail in created_details]
             }), 201
 
-        except Exception as e:
-            conn.rollback()
-
+        except Exception as exc:
+            db.session.rollback()
             return jsonify({
                 "success": False,
                 "message": "Không thể tạo đơn hàng.",
-                "error": str(e)
+                "error": str(exc)
             }), 500
 
-        finally:
-            conn.close()
-
-    # 3. ADMIN XEM DANH SACH DON HANG
+    # 3. ADMIN XEM & TIM KIEM DANH SACH DON HANG (MA DON / TEN / SDT)
     @app.route("/admin/orders", methods=["GET"])
-    @role_required("admin")
+    @role_required("admin", "manager", "employee")
     def get_orders():
+        keyword = request.args.get("keyword", "").strip()
+        status = request.args.get("status", "").strip()
 
-        conn = get_connection()
+        query = Order.query
 
-        try:
-            cursor = conn.cursor()
-
-            keyword = request.args.get("keyword", "").strip()
-            trang_thai = request.args.get("status", "").strip()
-
-            sql = """
-                SELECT
-                    dh.MaDonHang,
-                    kh.HoTen,
-                    dh.NgayDat,
-                    dh.TongTien,
-                    dh.TrangThai,
-                    dh.DiaChiGiaoHang
-                FROM dbo.DON_HANG dh
-                JOIN dbo.KHACH_HANG kh
-                    ON dh.MaKH = kh.MaKH
-                WHERE (
-                    dh.MaDonHang LIKE ?
-                    OR kh.HoTen LIKE ?
+        if keyword:
+            kw = f"%{keyword}%"
+            query = query.filter(
+                db.or_(
+                    Order.order_code.ilike(kw),
+                    Order.customer_name.ilike(kw),
+                    Order.customer_phone.ilike(kw)
                 )
-            """
+            )
 
-            params = [f"%{keyword}%", f"%{keyword}%"]
+        if status:
+            query = query.filter(Order.status == status)
 
-            if trang_thai:
-                sql += " AND dh.TrangThai = ?"
-                params.append(trang_thai)
+        orders = query.order_by(Order.created_at.desc(), Order.id.desc()).all()
 
-            sql += " ORDER BY dh.NgayDat DESC"
+        return jsonify({
+            "success": True,
+            "total": len(orders),
+            "orders": [order.to_dict() for order in orders]
+        })
 
-            cursor.execute(sql, params)
+    # 4. ADMIN XEM CHI TIET DON HANG (HO TRO ID HOAC MA DON HANG)
+    @app.route("/admin/orders/<order_identifier>", methods=["GET"])
+    @role_required("admin", "manager", "employee")
+    def get_order_detail(order_identifier):
+        if order_identifier.isdigit():
+            order = db.session.get(Order, int(order_identifier))
+        else:
+            order = Order.query.filter_by(order_code=order_identifier).first()
 
-            orders = [
-                {
-                    "MaDonHang": row.MaDonHang,
-                    "TenKhachHang": row.HoTen,
-                    "NgayDat": str(row.NgayDat),
-                    "TongTien": float(row.TongTien),
-                    "TrangThai": row.TrangThai,
-                    "DiaChiGiaoHang": row.DiaChiGiaoHang
-                }
-                for row in cursor.fetchall()
-            ]
-
+        if order is None:
             return jsonify({
-                "success": True,
-                "total": len(orders),
-                "orders": orders
-            })
+                "success": False,
+                "message": "Không tìm thấy đơn hàng."
+            }), 404
 
-        finally:
-            conn.close()
-
-    # 4. ADMIN XEM CHI TIET DON HANG
-    @app.route("/admin/orders/<ma_don_hang>", methods=["GET"])
-    @role_required("admin")
-    def get_order_detail(ma_don_hang):
-
-        conn = get_connection()
-
-        try:
-            cursor = conn.cursor()
-
-            cursor.execute("""
-                SELECT
-                    dh.MaDonHang,
-                    kh.HoTen,
-                    dh.NgayDat,
-                    dh.DiaChiGiaoHang,
-                    dh.SoDienThoaiNhan,
-                    dh.TongTien,
-                    dh.GiamGia,
-                    dh.ThanhToan,
-                    dh.TrangThai
-                FROM dbo.DON_HANG dh
-                JOIN dbo.KHACH_HANG kh
-                    ON dh.MaKH = kh.MaKH
-                WHERE dh.MaDonHang = ?
-            """, ma_don_hang)
-
-            order = cursor.fetchone()
-
-            if order is None:
-                return jsonify({
-                    "success": False,
-                    "message": "Không tìm thấy đơn hàng."
-                }), 404
-
-            cursor.execute("""
-                SELECT
-                    sp.TenSP,
-                    ct.KichCo,
-                    ct.MauSac,
-                    ctdh.SoLuong,
-                    ctdh.DonGia,
-                    ctdh.ThanhTien
-                FROM dbo.CHI_TIET_DON_HANG ctdh
-                JOIN dbo.CHI_TIET_SAN_PHAM ct
-                    ON ctdh.MaChiTietSP = ct.MaChiTietSP
-                JOIN dbo.SAN_PHAM sp
-                    ON ct.MaSP = sp.MaSP
-                WHERE ctdh.MaDonHang = ?
-            """, ma_don_hang)
-
-            details = [
-                {
-                    "TenSP": row.TenSP,
-                    "KichCo": row.KichCo,
-                    "MauSac": row.MauSac,
-                    "SoLuong": row.SoLuong,
-                    "DonGia": float(row.DonGia),
-                    "ThanhTien": float(row.ThanhTien)
-                }
-                for row in cursor.fetchall()
-            ]
-
-            return jsonify({
-                "success": True,
-                "order": {
-                    "MaDonHang": order.MaDonHang,
-                    "TenKhachHang": order.HoTen,
-                    "NgayDat": str(order.NgayDat),
-                    "DiaChiGiaoHang": order.DiaChiGiaoHang,
-                    "SoDienThoaiNhan": order.SoDienThoaiNhan,
-                    "TongTien": float(order.TongTien),
-                    "GiamGia": float(order.GiamGia),
-                    "ThanhToan": float(order.ThanhToan),
-                    "TrangThai": order.TrangThai
-                },
-                "details": details
-            })
-
-        finally:
-            conn.close()
+        return jsonify({
+            "success": True,
+            "order": order.to_dict(),
+            "details": [detail.to_dict() for detail in order.order_details]
+        })

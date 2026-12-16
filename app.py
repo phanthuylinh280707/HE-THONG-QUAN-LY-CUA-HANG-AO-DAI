@@ -254,7 +254,28 @@ class Order(db.Model):
         db.Text,
         nullable=True
     )
+    channel = db.Column(
+        db.String(20),
+        nullable=False,
+        default="POS"
+    )
 
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_code": self.order_code,
+            "customer_name": self.customer_name,
+            "customer_phone": self.customer_phone,
+            "shipping_address": self.shipping_address,
+            "employee_id": self.employee_id,
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
+            "total_amount": float(self.total_amount or 0),
+            "discount": float(self.discount or 0),
+            "payment_method": self.payment_method,
+            "status": self.status,
+            "channel": self.channel,
+            "note": self.note
+        }
     order_details = db.relationship(
         "OrderDetail",
         backref="order",
@@ -307,6 +328,17 @@ class OrderDetail(db.Model):
         db.Float,
         nullable=False
     )
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "product_id": self.product_id,
+            "product_name": self.product_name,
+            "quantity": self.quantity,
+            "unit_price": float(self.unit_price or 0),
+            "discount": float(self.discount or 0),
+            "subtotal": float(self.subtotal or 0)
+        }
 # 4. LOAD THONG TIN NGUOI DUNG
 
 
@@ -1015,6 +1047,10 @@ from order_routes import register_order_routes
 
 register_order_routes(
     app,
+    db,
+    Product,
+    Order,
+    OrderDetail,
     login_required,
     role_required,
     current_user
