@@ -57,3 +57,5 @@ def export_imports_to_csv(records, filepath="import_history.csv"):
         writer.writeheader()
         writer.writerows(records)
     return True
+def format_vnd(amount):
+    return f"{int(amount):,}".replace(",", ".") + " đ"
