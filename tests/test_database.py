@@ -1,10 +1,18 @@
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from add_ao_dai import Base, AoDai, create_aodai_product
+_spec = importlib.util.spec_from_file_location(
+    "add_ao_dai", Path(__file__).with_name("add.ao_dai.py")
+)
+_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+Base, AoDai, create_aodai_product = _mod.Base, _mod.AoDai, _mod.create_aodai_product
 
 @pytest.fixture
 def session():

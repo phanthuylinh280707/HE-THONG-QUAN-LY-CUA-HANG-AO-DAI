@@ -1,0 +1,32 @@
+<div id="role-switcher-component" data-roles="admin,manager,employee">
+  <h3>Đổi vai trò tài khoản</h3>
+  <label for="target-account-input">Tài khoản:</label>
+  <input id="target-account-input" type="text" value="employee" />
+
+  <label for="role-select-control">Vai trò:</label>
+  <select id="role-select-control">
+    <option value="admin">admin</option>
+    <option value="manager">manager</option>
+    <option value="employee" selected>employee</option>
+  </select>
+
+  <button id="btn-apply-role" type="button" onclick="applyRoleSelection()">
+    Đổi vai trò
+  </button>
+  <p id="role-switch-status"></p>
+</div>
+
+<script>
+async function applyRoleSelection() {
+  const username = document.getElementById("target-account-input").value.trim();
+  const role = document.getElementById("role-select-control").value;
+  const statusEl = document.getElementById("role-switch-status");
+  const res = await fetch(`/api/v2/security/users/${encodeURIComponent(username)}/role`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role })
+  });
+  const payload = await res.json();
+  statusEl.textContent = payload.message || "Đã gửi yêu cầu đổi vai trò.";
+}
+</script>
