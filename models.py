@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -99,6 +98,7 @@ class AoDaiProduct(db.Model):
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
     image_url = db.Column(db.String(500), nullable=True)
     gia_ban = db.Column(db.Float, nullable=False)
+    gia_nhap = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
     nguong_toi_thieu = db.Column(db.Integer, nullable=False, default=5)
     trang_thai = db.Column(db.Unicode(30), nullable=False, default="Đang kinh doanh")
@@ -130,6 +130,7 @@ class AoDaiProduct(db.Model):
             "mau_hex": self.mau_hex or "#8b1e24",
             "image_url": self.image_url or "",
             "gia_ban": self.gia_ban,
+            "gia_nhap": float(self.gia_nhap or 0),
             "so_luong_ton": self.so_luong_ton,
             "nguong_toi_thieu": self.nguong_toi_thieu,
             "thieu_hut": thieu_hut,
