@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý Đơn hàng - Admin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      background-color: #f8f9fa;
+    }
+    .navbar-brand {
+      font-weight: 700;
+      color: #8b1e3f !important;
+    }
+    .table td, .table th {
+      vertical-align: middle;
+    }
+    .order-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 600;
+      color: #8b1e3f;
+    }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg bg-white border-bottom mb-4">
+    <div class="container">
+      <span class="navbar-brand">Áo Dài Store — Quản lý Đơn hàng</span>
+      <div class="d-flex align-items-center gap-3">
+        <span class="text-muted small">
+          Xin chào, <strong>{{ user.full_name }}</strong>
+          <span class="badge text-bg-light border ms-1">{{ user.role }}</span>
+        </span>
+        <button id="logoutBtn" class="btn btn-outline-secondary btn-sm">Đăng xuất</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container pb-5">
+    <div id="pageAlert" class="alert alert-success d-none alert-dismissible fade show" role="alert">
+      <span id="pageAlertText"></span>
+      <button type="button" class="btn-close" aria-label="Đóng" onclick="hidePageAlert()"></button>
+    </div>
+
+    <div class="card shadow-sm border-0">
+      <div class="card-body">
+        <div class="row g-2 align-items-center mb-3">
+          <div class="col-12 col-md-6">
+            <div class="input-group">
+              <input
+                type="text"
+                id="orderSearchInput"
+                class="form-control"
+                placeholder="Tìm kiếm đơn hàng theo mã đơn, tên khách hoặc SĐT..."
+              >
+              <button class="btn btn-outline-primary" type="button" id="searchBtn">Tìm</button>
+              <button class="btn btn-outline-secondary" type="button" id="clearSearchBtn">Xóa</button>
+            </div>
+          </div>
+          <div class="col-12 col-md-6 d-flex justify-content-md-end align-items-center gap-2">
+            <span class="badge text-bg-secondary" id="totalOrdersBadge">Tổng: 0 đơn</span>
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="openPosModalBtn"
+              data-bs-toggle="modal"
+              data-bs-target="#posModal"
+            >
+              + Tạo đơn tại quầy (POS)
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Mã đơn</th>
+                <th>Khách hàng</th>
+                <th>SĐT</th>
+                <th>Kênh bán</th>
+                <th class="text-end">Tổng tiền</th>
+                <th>Trạng thái</th>
+                <th>Ngày đặt</th>
+                <th class="text-end">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody">
+              <tr>
+                <td colspan="8" class="text-center text-muted py-4">Đang tải danh sách đơn hàng...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TAO DON BAN TAI QUAY (POS - NHIEU SAN PHAM) -->
+  <div class="modal fade" id="posModal" tabindex="-1" aria-labelledby="posModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="posModalLabel">Tạo đơn bán tại quầy (POS)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+        <div class="modal-body">
+          <div id="posErrorAlert" class="alert alert-danger d-none py-2 small"></div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">
+              <label for="posCustomerName" class="form-label">Tên khách hàng</label>
+              <input type="text" id="posCustomerName" class="form-control" value="Khách lẻ" placeholder="Nhập tên khách">
+            </div>
+            <div class="col-md-4">
+              <label for="posCustomerPhone" class="form-label">Số điện thoại</label>
+              <input type="text" id="posCustomerPhone" class="form-control" placeholder="VD: 0901234567">
+            </div>
+            <div class="col-md-4">
+              <label for="posPaymentMethod" class="form-label">Thanh toán</label>
+              <select id="posPaymentMethod" class="form-select">
+                <option value="Tiền mặt">Tiền mặt</option>
+                <option value="Chuyển khoản">Chuyển khoản</option>
+                <option value="Quẹt thẻ">Quẹt thẻ</option>
+              </select>
+            </div>
+            <div class="col-md-8">
+              <label for="posShippingAddress" class="form-label">Địa chỉ</label>
+              <input type="text" id="posShippingAddress" class="form-control" value="Mua tại quầy">
+            </div>
+            <div class="col-md-4">
+              <label for="posDiscount" class="form-label">Giảm giá (VNĐ)</label>
+              <input type="number" id="posDiscount" class="form-control" min="0" step="1000" value="0">
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="mb-0">Danh sách sản phẩm trong đơn</h6>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="addPosRowBtn">
+              + Thêm sản phẩm
+            </button>
+          </div>
+
+          <div class="table-responsive border rounded mb-3">
+            <table class="table table-sm mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width: 44%">Sản phẩm</th>
+                  <th class="text-end" style="width: 18%">Đơn giá</th>
+                  <th style="width: 15%">Số lượng</th>
+                  <th class="text-end" style="width: 18%">Thành tiền</th>
+                  <th style="width: 5%"></th>
+                </tr>
+              </thead>
+              <tbody id="posItemsBody"></tbody>
+            </table>
+          </div>
+
+          <div class="mb-2">
+            <label for="posNote" class="form-label">Ghi chú</label>
+            <textarea id="posNote" class="form-control" rows="2" placeholder="Ghi chú đơn hàng (nếu có)"></textarea>
+          </div>
+
+          <div class="bg-light p-3 rounded border">
+            <div class="d-flex justify-content-between small mb-1">
+              <span>Tạm tính:</span>
+              <strong id="posSubtotalText">0 đ</strong>
+            </div>
+            <div class="d-flex justify-content-between small mb-1">
+              <span>Giảm giá:</span>
+              <strong id="posDiscountText">0 đ</strong>
+            </div>
+            <div class="d-flex justify-content-between fs-5 text-primary">
+              <span>Khách phải trả:</span>
+              <strong id="posTotalText">0 đ</strong>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-primary" id="submitPosOrderBtn">Xác nhận tạo đơn</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL XEM CHI TIET DON HANG TRONG ADMIN -->
+  <div class="modal fade" id="orderDetailModal" tabindex="-1" aria-labelledby="orderDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="orderDetailModalLabel">
+            Chi tiết đơn hàng <span class="order-code" id="detailOrderCode"></span>
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+        <div class="modal-body">
+          <div id="detailErrorAlert" class="alert alert-danger d-none py-2 small"></div>
+
+          <div class="row g-3 mb-3 small">
+            <div class="col-md-6">
+              <div><strong>Khách hàng:</strong> <span id="detailCustomerName">-</span></div>
+              <div><strong>Số điện thoại:</strong> <span id="detailCustomerPhone">-</span></div>
+              <div><strong>Địa chỉ:</strong> <span id="detailAddress">-</span></div>
+            </div>
+            <div class="col-md-6">
+              <div><strong>Ngày đặt:</strong> <span id="detailCreatedAt">-</span></div>
+              <div><strong>Kênh bán:</strong> <span id="detailChannel">-</span></div>
+              <div><strong>Thanh toán:</strong> <span id="detailPaymentMethod">-</span></div>
+              <div><strong>Trạng thái:</strong> <span id="detailStatus">-</span></div>
+            </div>
+            <div class="col-12">
+              <strong>Ghi chú:</strong> <span id="detailNote">-</span>
+            </div>
+          </div>
+
+          <div class="table-responsive border rounded mb-3">
+            <table class="table table-sm mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>#</th>
+                  <th>Tên sản phẩm</th>
+                  <th class="text-end">Đơn giá</th>
+                  <th class="text-center">SL</th>
+                  <th class="text-end">Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody id="detailItemsBody"></tbody>
+            </table>
+          </div>
+
+          <div class="bg-light p-3 rounded border">
+            <div class="d-flex justify-content-between small mb-1">
+              <span>Giảm giá:</span>
+              <strong id="detailDiscount">0 đ</strong>
+            </div>
+            <div class="d-flex justify-content-between fs-5 text-primary">
+              <span>Tổng thanh toán:</span>
+              <strong id="detailTotalAmount">0 đ</strong>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    let posProducts = [];
+    let searchTimer = null;
+
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return "";
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatCurrency(amount) {
+      return Number(amount || 0).toLocaleString("vi-VN") + " đ";
+    }
+
+    function statusBadge(status) {
+      if (status === "Hoàn thành") return '<span class="badge text-bg-success">Hoàn thành</span>';
+      if (status === "Đã hủy") return '<span class="badge text-bg-danger">Đã hủy</span>';
+      if (status === "Đang giao") return '<span class="badge text-bg-info">Đang giao</span>';
+      return `<span class="badge text-bg-warning">${escapeHtml(status || "Chờ xác nhận")}</span>`;
+    }
+
+    function showPageAlert(message) {
+      const box = document.getElementById("pageAlert");
+      document.getElementById("pageAlertText").textContent = message;
+      box.classList.remove("d-none");
+    }
+
+    function hidePageAlert() {
+      document.getElementById("pageAlert").classList.add("d-none");
+    }
+
+    async function loadOrders(keyword = "") {
+      const tbody = document.getElementById("ordersTableBody");
+      const badge = document.getElementById("totalOrdersBadge");
+      const url = "/admin/orders" + (keyword ? `?keyword=${encodeURIComponent(keyword)}` : "");
+
+      try {
+        const res = await fetch(url);
+        if (res.status === 401) {
+          window.location.href = "/login-page";
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${escapeHtml(data.message || "Không tải được đơn hàng.")}</td></tr>`;
+          return;
+        }
+
+        const orders = data.orders || [];
+        badge.textContent = `Tổng: ${orders.length} đơn`;
+
+        if (orders.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Không tìm thấy đơn hàng nào.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = orders.map((o) => `
+          <tr>
+            <td class="order-code">${escapeHtml(o.order_code)}</td>
+            <td>${escapeHtml(o.customer_name || "-")}</td>
+            <td>${escapeHtml(o.customer_phone || "-")}</td>
+            <td><span class="badge ${o.channel === "POS" ? "text-bg-primary" : "text-bg-secondary"}">${escapeHtml(o.channel || "POS")}</span></td>
+            <td class="text-end fw-semibold">${formatCurrency(o.total_amount)}</td>
+            <td>${statusBadge(o.status)}</td>
+            <td class="small text-muted">${escapeHtml(o.created_at || "-")}</td>
+            <td class="text-end">
+              <button class="btn btn-sm btn-outline-dark" onclick="openOrderDetail(${Number(o.id)})">
+                Xem chi tiết
+              </button>
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">Lỗi kết nối máy chủ.</td></tr>';
+      }
+    }
+
+    async function loadPosProducts() {
+      const res = await fetch("/orders/products");
+      if (res.status === 401) {
+        window.location.href = "/login-page";
+        return;
+      }
+      const data = await res.json();
+      if (res.ok && data.success) {
+        posProducts = data.products || [];
+      } else {
+        posProducts = [];
+      }
+    }
+
+    function buildProductOptions(selectedId = "") {
+      const defaultOpt = '<option value="">-- Chọn sản phẩm --</option>';
+      const opts = posProducts.map((p) => {
+        const selected = String(p.id) === String(selectedId) ? "selected" : "";
+        return `<option value="${p.id}" ${selected}>${escapeHtml(p.name)} - ${formatCurrency(p.price)} (Tồn: ${p.quantity})</option>`;
+      });
+      return defaultOpt + opts.join("");
+    }
+
+    function addPosRow() {
+      const tbody = document.getElementById("posItemsBody");
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>
+          <select class="form-select form-select-sm pos-product-select">
+            ${buildProductOptions()}
+          </select>
+        </td>
+        <td class="text-end pos-unit-price">0 đ</td>
+        <td>
+          <input type="number" class="form-control form-control-sm pos-qty-input" min="1" value="1">
+        </td>
+        <td class="text-end fw-semibold pos-line-subtotal">0 đ</td>
+        <td class="text-center">
+          <button type="button" class="btn btn-sm btn-outline-danger pos-remove-row" title="Xóa dòng">&times;</button>
+        </td>
+      `;
+
+      const selectEl = tr.querySelector(".pos-product-select");
+      const qtyEl = tr.querySelector(".pos-qty-input");
+      const removeEl = tr.querySelector(".pos-remove-row");
+
+      selectEl.addEventListener("change", () => recalcPosTotals());
+      qtyEl.addEventListener("input", () => recalcPosTotals());
+      removeEl.addEventListener("click", () => {
+        if (tbody.querySelectorAll("tr").length > 1) {
+          tr.remove();
+          recalcPosTotals();
+        }
+      });
+
+      tbody.appendChild(tr);
+      recalcPosTotals();
+    }
+
+    function recalcPosTotals() {
+      const rows = document.querySelectorAll("#posItemsBody tr");
+      let subtotal = 0;
+
+      rows.forEach((row) => {
+        const selectEl = row.querySelector(".pos-product-select");
+        const qtyEl = row.querySelector(".pos-qty-input");
+        const unitPriceCell = row.querySelector(".pos-unit-price");
+        const lineSubtotalCell = row.querySelector(".pos-line-subtotal");
+
+        const productId = Number(selectEl.value);
+        const product = posProducts.find((p) => p.id === productId);
+        const qty = Math.max(0, parseInt(qtyEl.value || "0", 10) || 0);
+
+        if (product) {
+          qtyEl.max = product.quantity;
+          const lineTotal = Number(product.price) * qty;
+          unitPriceCell.textContent = formatCurrency(product.price);
+          lineSubtotalCell.textContent = formatCurrency(lineTotal);
+          subtotal += lineTotal;
+        } else {
+          qtyEl.removeAttribute("max");
+          unitPriceCell.textContent = "0 đ";
+          lineSubtotalCell.textContent = "0 đ";
+        }
+      });
+
+      const discount = Math.max(0, Number(document.getElementById("posDiscount").value || 0));
+      const total = Math.max(0, subtotal - discount);
+
+      document.getElementById("posSubtotalText").textContent = formatCurrency(subtotal);
+      document.getElementById("posDiscountText").textContent = formatCurrency(discount);
+      document.getElementById("posTotalText").textContent = formatCurrency(total);
+    }
+
+    function showPosError(msg) {
+      const box = document.getElementById("posErrorAlert");
+      box.textContent = msg;
+      box.classList.remove("d-none");
+    }
+
+    function hidePosError() {
+      document.getElementById("posErrorAlert").classList.add("d-none");
+    }
+
+    async function resetPosModal() {
+      hidePosError();
+      document.getElementById("posCustomerName").value = "Khách lẻ";
+      document.getElementById("posCustomerPhone").value = "";
+      document.getElementById("posShippingAddress").value = "Mua tại quầy";
+      document.getElementById("posPaymentMethod").value = "Tiền mặt";
+      document.getElementById("posDiscount").value = "0";
+      document.getElementById("posNote").value = "";
+
+      await loadPosProducts();
+      const tbody = document.getElementById("posItemsBody");
+      tbody.innerHTML = "";
+      if (posProducts.length === 0) {
+        showPosError("Hiện chưa có sản phẩm còn tồn kho để tạo đơn.");
+      }
+      addPosRow();
+    }
+
+    async function submitPosOrder() {
+      hidePosError();
+
+      const rows = document.querySelectorAll("#posItemsBody tr");
+      const items = [];
+      const seenIds = new Set();
+
+      for (const row of rows) {
+        const productId = Number(row.querySelector(".pos-product-select").value);
+        const qty = parseInt(row.querySelector(".pos-qty-input").value, 10);
+
+        if (!productId) {
+          showPosError("Vui lòng chọn đầy đủ sản phẩm hoặc xóa dòng trống.");
+          return;
+        }
+        if (seenIds.has(productId)) {
+          showPosError("Mỗi sản phẩm chỉ nên chọn 1 dòng (hãy tăng số lượng thay vì chọn trùng).");
+          return;
+        }
+        if (!Number.isInteger(qty) || qty <= 0) {
+          showPosError("Số lượng sản phẩm phải là số nguyên lớn hơn 0.");
+          return;
+        }
+        seenIds.add(productId);
+        items.push({ product_id: productId, quantity: qty });
+      }
+
+      if (items.length === 0) {
+        showPosError("Vui lòng chọn ít nhất một sản phẩm.");
+        return;
+      }
+
+      const payload = {
+        customer_name: document.getElementById("posCustomerName").value.trim() || "Khách lẻ",
+        customer_phone: document.getElementById("posCustomerPhone").value.trim(),
+        shipping_address: document.getElementById("posShippingAddress").value.trim() || "Mua tại quầy",
+        payment_method: document.getElementById("posPaymentMethod").value,
+        discount: Number(document.getElementById("posDiscount").value || 0),
+        note: document.getElementById("posNote").value.trim(),
+        items
+      };
+
+      const btn = document.getElementById("submitPosOrderBtn");
+      btn.disabled = true;
+
+      try {
+        const res = await fetch("/orders/pos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showPosError(data.message || "Không thể tạo đơn hàng.");
+          return;
+        }
+
+        const modalEl = document.getElementById("posModal");
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+        showPageAlert(`Đã tạo đơn hàng ${data.order.order_code} (${formatCurrency(data.order.total_amount)}) thành công!`);
+        await loadOrders(document.getElementById("orderSearchInput").value.trim());
+      } catch (err) {
+        showPosError("Lỗi kết nối máy chủ khi tạo đơn.");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function openOrderDetail(orderId) {
+      const errorBox = document.getElementById("detailErrorAlert");
+      errorBox.classList.add("d-none");
+      document.getElementById("detailItemsBody").innerHTML =
+        '<tr><td colspan="5" class="text-center text-muted py-3">Đang tải...</td></tr>';
+
+      const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("orderDetailModal"));
+      modal.show();
+
+      try {
+        const res = await fetch(`/admin/orders/${orderId}`);
+        if (res.status === 401) {
+          window.location.href = "/login-page";
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          errorBox.textContent = data.message || "Không tải được chi tiết đơn hàng.";
+          errorBox.classList.remove("d-none");
+          return;
+        }
+
+        const o = data.order;
+        const details = data.details || [];
+
+        document.getElementById("detailOrderCode").textContent = o.order_code;
+        document.getElementById("detailCustomerName").textContent = o.customer_name || "-";
+        document.getElementById("detailCustomerPhone").textContent = o.customer_phone || "-";
+        document.getElementById("detailAddress").textContent = o.shipping_address || "-";
+        document.getElementById("detailCreatedAt").textContent = o.created_at || "-";
+        document.getElementById("detailChannel").textContent = o.channel || "POS";
+        document.getElementById("detailPaymentMethod").textContent = o.payment_method || "-";
+        document.getElementById("detailStatus").innerHTML = statusBadge(o.status);
+        document.getElementById("detailNote").textContent = o.note || "Không có";
+        document.getElementById("detailDiscount").textContent = formatCurrency(o.discount);
+        document.getElementById("detailTotalAmount").textContent = formatCurrency(o.total_amount);
+
+        document.getElementById("detailItemsBody").innerHTML = details.map((d, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${escapeHtml(d.product_name)}</td>
+            <td class="text-end">${formatCurrency(d.unit_price)}</td>
+            <td class="text-center">${d.quantity}</td>
+            <td class="text-end fw-semibold">${formatCurrency(d.subtotal)}</td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        errorBox.textContent = "Lỗi kết nối máy chủ.";
+        errorBox.classList.remove("d-none");
+      }
+    }
+
+    document.getElementById("posModal").addEventListener("show.bs.modal", resetPosModal);
+    document.getElementById("addPosRowBtn").addEventListener("click", addPosRow);
+    document.getElementById("posDiscount").addEventListener("input", recalcPosTotals);
+    document.getElementById("submitPosOrderBtn").addEventListener("click", submitPosOrder);
+
+    const searchInput = document.getElementById("orderSearchInput");
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadOrders(searchInput.value.trim()), 300);
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        clearTimeout(searchTimer);
+        loadOrders(searchInput.value.trim());
+      }
+    });
+    document.getElementById("searchBtn").addEventListener("click", () => {
+      loadOrders(searchInput.value.trim());
+    });
+    document.getElementById("clearSearchBtn").addEventListener("click", () => {
+      searchInput.value = "";
+      loadOrders("");
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      await fetch("/logout", { method: "POST" });
+      window.location.href = "/login-page";
+    });
+
+    loadOrders();
+  </script>
+</body>
+</html>
