@@ -3,7 +3,7 @@ import os
 from functools import wraps
 
 import click
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template, redirect
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import (
     LoginManager,
@@ -445,6 +445,13 @@ def home():
 
 
 # 8. DANG NHAP
+
+@app.route("/login-page", methods=["GET"])
+def login_page():
+    if current_user.is_authenticated:
+        return redirect("/admin/orders-page")
+    return render_template("login.html")
+
 
 @app.route("/login", methods=["POST"])
 def login():

@@ -1,6 +1,6 @@
 import uuid
 
-from flask import jsonify, request
+from flask import jsonify, redirect, render_template, request
 
 
 def register_order_routes(
@@ -14,6 +14,18 @@ def register_order_routes(
     current_user
 ):
     """Đăng ký các route quản lý đơn hàng và bán hàng tại quầy (POS)."""
+
+    # 0. TRANG QUAN LY DON HANG ADMIN
+    @app.route("/admin/orders-page", methods=["GET"])
+    def admin_orders_page():
+        if not current_user.is_authenticated:
+            return redirect("/login-page")
+        if current_user.role not in ("admin", "manager", "employee"):
+            return jsonify({
+                "success": False,
+                "message": "Bạn không có quyền truy cập trang quản lý đơn hàng."
+            }), 403
+        return render_template("admin_orders.html", user=current_user)
 
     # 1. LAY DANH SACH SAN PHAM CHO POS
     @app.route("/orders/products", methods=["GET"])
