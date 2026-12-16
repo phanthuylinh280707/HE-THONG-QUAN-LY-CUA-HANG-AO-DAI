@@ -288,9 +288,63 @@
               </div>
             </form>
           </div>
+          
           <div class="panel">
-            <div class="panel-head"><h3>Lịch sử phiếu nhập kho</h3></div>
+            <div class="panel-head">
+              <h3>Lịch sử phiếu nhập kho</h3>
+            </div>
+
+            <!-- BỘ LỌC PHIẾU NHẬP KHO -->
+            <div class="grid-3" style="margin-bottom:16px;">
+
+              <div class="field">
+                <label>Nhà cung cấp</label>
+                <input
+                  type="text"
+                  id="receiptSupplierFilter"
+                  placeholder="Nhập tên nhà cung cấp..."
+                />
+              </div>
+
+              <div class="field">
+                <label>Từ ngày</label>
+                <input
+                  type="date"
+                  id="receiptFromDate"
+                />
+              </div>
+
+              <div class="field">
+                <label>Đến ngày</label>
+                <input
+                  type="date"
+                  id="receiptToDate"
+                />
+              </div>
+
+              <div style="grid-column:1/-1; display:flex; gap:10px;">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  id="btnFilterReceipts"
+                >
+                  🔍 Tìm kiếm
+                </button>
+
+                <button
+                  type="button"
+                  class="btn"
+                  id="btnResetReceiptFilter"
+                >
+                  Xóa bộ lọc
+                </button>
+              </div>
+
+            </div>
+
+            <!-- BẢNG LỊCH SỬ PHIẾU NHẬP -->
             <div class="table-wrap">
+
               <table>
                 <thead>
                   <tr>
@@ -829,6 +883,10 @@
           <div class="field">
             <label>Giá bán (VNĐ) *</label>
             <input id="pmPrice" type="number" min="1000" step="1000" required />
+          </div>
+          <div class="field">
+              <label>Giá nhập (VNĐ)</label>
+              <input id="pmPurchasePrice" type="number" min="0" step="1000" value="0" />
           </div>
           <div class="field">
             <label>Số lượng tồn *</label>

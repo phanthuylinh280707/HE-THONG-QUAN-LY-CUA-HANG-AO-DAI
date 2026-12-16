@@ -1666,6 +1666,7 @@ function openProductModal(prodId = null) {
     document.getElementById("pmSize").value = p.kich_co;
     document.getElementById("pmColor").value = p.mau_sac;
     document.getElementById("pmPrice").value = p.gia_ban;
+    document.getElementById("pmPurchasePrice").value = p.gia_nhap || 0;
     document.getElementById("pmStock").value = p.so_luong_ton;
     document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
     document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
@@ -1694,6 +1695,7 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
     kich_co: document.getElementById("pmSize").value.trim(),
     mau_sac: document.getElementById("pmColor").value.trim(),
     gia_ban: Number(document.getElementById("pmPrice").value),
+    gia_nhap: Number(document.getElementById("pmPurchasePrice").value),
     so_luong_ton: Number(document.getElementById("pmStock").value),
     nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
     mau_hex: document.getElementById("pmHex").value,
@@ -1730,16 +1732,56 @@ async function deleteProduct(id) {
   }
 }
 
+
 // ==================== STOCK RECEIPTS ====================
 async function loadReceipts() {
   try {
-    const data = await apiFetch("/api/stock-receipts");
+    // Lấy giá trị bộ lọc
+    const supplier = document
+      .getElementById("receiptSupplierFilter")
+      .value.trim();
+
+    const fromDate = document
+      .getElementById("receiptFromDate")
+      .value;
+
+    const toDate = document
+      .getElementById("receiptToDate")
+      .value;
+
+    // Tạo tham số tìm kiếm
+    const params = new URLSearchParams();
+
+    if (supplier) {
+      params.append("nha_cung_cap", supplier);
+    }
+
+    if (fromDate) {
+      params.append("from_date", fromDate);
+    }
+
+    if (toDate) {
+      params.append("to_date", toDate);
+    }
+
+    // Gọi API kèm điều kiện lọc
+    const url = "/api/stock-receipts?" + params.toString();
+    const data = await apiFetch(url);
+
     const tbody = document.getElementById("receiptsBody");
     const rows = data.receipts || [];
+
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Chưa có phiếu nhập kho nào.</td></tr>`;
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="empty-state">
+            Không tìm thấy phiếu nhập kho phù hợp.
+          </td>
+        </tr>`;
       return;
     }
+
+    // Hiển thị danh sách phiếu nhập
     tbody.innerHTML = rows
       .map(
         (r) => `
@@ -1754,10 +1796,27 @@ async function loadReceipts() {
         </tr>`
       )
       .join("");
+
   } catch (err) {
     showToast(err.message, "error");
   }
 }
+
+// Sự kiện tìm kiếm phiếu nhập
+document.getElementById("btnFilterReceipts")
+  .addEventListener("click", loadReceipts);
+
+// Sự kiện xóa bộ lọc
+document.getElementById("btnResetReceiptFilter")
+  .addEventListener("click", () => {
+
+    document.getElementById("receiptSupplierFilter").value = "";
+    document.getElementById("receiptFromDate").value = "";
+    document.getElementById("receiptToDate").value = "";
+
+    loadReceipts();
+  });
+
 
 document.getElementById("receiptForm").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta
 from datetime import datetime, date
 from functools import wraps
 from urllib.parse import quote_plus
@@ -477,13 +478,14 @@ def api_create_product():
         return jsonify({"success": False, "message": f"Mã sản phẩm '{ma_sp}' đã tồn tại."}), 409
 
     gia_ban = parse_float(data.get("gia_ban"))
+    gia_nhap = parse_float(data.get("gia_nhap"), 0)
     so_luong_ton = parse_int(data.get("so_luong_ton"), 0)
     nguong_toi_thieu = parse_int(data.get("nguong_toi_thieu"), 5)
 
-    if gia_ban is None or gia_ban <= 0 or so_luong_ton is None or so_luong_ton < 0 or nguong_toi_thieu is None or nguong_toi_thieu < 0:
+    if gia_ban is None or gia_ban <= 0 or gia_nhap is None or gia_nhap < 0 or so_luong_ton is None or so_luong_ton < 0 or nguong_toi_thieu is None or nguong_toi_thieu < 0:
         return jsonify(
-            {"success": False, "message": "Giá bán phải > 0 và số lượng/ngưỡng không được âm."}
-        ), 400
+        {"success": False, "message": "Giá bán phải > 0, giá nhập không được âm và số lượng/ngưỡng không được âm."}
+    ), 400
 
     prod = AoDaiProduct(
         ma_sp=ma_sp,
@@ -495,6 +497,7 @@ def api_create_product():
         mau_hex=(data.get("mau_hex") or "#8b1e24").strip(),
         image_url=(data.get("image_url") or "").strip() or None,
         gia_ban=gia_ban,
+        gia_nhap=gia_nhap,
         so_luong_ton=so_luong_ton,
         nguong_toi_thieu=nguong_toi_thieu,
         trang_thai=(data.get("trang_thai") or "Đang kinh doanh").strip(),
@@ -532,6 +535,11 @@ def api_update_product(prod_id):
         if val is None or val <= 0:
             return jsonify({"success": False, "message": "Giá bán phải > 0."}), 400
         prod.gia_ban = val
+    if "gia_nhap" in data:
+        val = parse_float(data["gia_nhap"])
+        if val is None or val < 0:
+            return jsonify({"success": False,"message": "Giá nhập không được âm."}), 400
+        prod.gia_nhap = val
     if "so_luong_ton" in data:
         val = parse_int(data["so_luong_ton"])
         if val is None or val < 0:
@@ -584,11 +592,68 @@ def api_delete_product(prod_id):
 # STOCK RECEIPTS (NHẬP HÀNG)
 # =========================================================
 
+
 @app.get("/api/stock-receipts")
 @login_required
 def api_get_receipts():
-    rows = StockReceipt.query.order_by(StockReceipt.id.desc()).all()
-    return jsonify({"success": True, "receipts": [r.to_dict() for r in rows]})
+
+    # Nhận dữ liệu bộ lọc từ giao diện
+    nha_cung_cap = (
+        request.args.get("nha_cung_cap") or ""
+    ).strip()
+
+    from_date = _parse_query_date(
+        request.args.get("from_date")
+    )
+
+    to_date = _parse_query_date(
+        request.args.get("to_date")
+    )
+
+    # Kiểm tra khoảng ngày
+    if from_date and to_date and from_date > to_date:
+        return jsonify({
+            "success": False,
+            "message": "Ngày bắt đầu không được lớn hơn ngày kết thúc."
+        }), 400
+
+    # Lấy dữ liệu phiếu nhập
+    query = StockReceipt.query
+
+    # Lọc theo nhà cung cấp
+    if nha_cung_cap:
+        query = query.filter(
+            StockReceipt.nha_cung_cap.ilike(
+                f"%{nha_cung_cap}%"
+            )
+        )
+
+    # Lọc từ ngày
+    if from_date:
+        query = query.filter(
+            db.func.cast(
+                StockReceipt.ngay_nhap, db.Date
+            ) >= from_date
+        )
+
+    # Lọc đến ngày
+    if to_date:
+        query = query.filter(
+            db.func.cast(
+                StockReceipt.ngay_nhap, db.Date
+            ) <= to_date
+        )
+
+    # Sắp xếp mới nhất trước
+    rows = query.order_by(
+        StockReceipt.ngay_nhap.desc(),
+        StockReceipt.id.desc()
+    ).all()
+
+    return jsonify({
+        "success": True,
+        "receipts": [r.to_dict() for r in rows]
+    })
 
 
 @app.post("/api/stock-receipts")
@@ -618,6 +683,7 @@ def api_create_receipt():
 
     tong_tien = sl * don_gia
     prod.so_luong_ton += sl
+    prod.gia_nhap = don_gia
     receipt = StockReceipt(
         ma_phieu=ma_phieu,
         nha_cung_cap=nha_cung_cap,
