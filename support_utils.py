@@ -32,3 +32,5 @@ def validate_import_entry(quantity, unit_price):
     if unit_price < 0:
         return False, "Đơn giá nhập không được âm"
     return True, "Hợp lệ"
+def calculate_import_total(items):
+    return sum(item.get("quantity", 0) * item.get("unit_price", 0) for item in items)
