@@ -7,7 +7,12 @@ from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
+<<<<<<< HEAD
+from account_security_blueprint import create_account_security_blueprint
+from last_login_tracker import LastLoginTracker
+=======
 from routes.inventory import inventory_bp
+>>>>>>> origin/main
 
 try:
     from dotenv import load_dotenv
@@ -140,7 +145,11 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 db.init_app(app)
+def _get_security_db_conn():
+    return db.engine.raw_connection()
 
+
+app.register_blueprint(create_account_security_blueprint(_get_security_db_conn))
 login_manager = LoginManager()
 login_manager.init_app(app)
 
@@ -568,7 +577,11 @@ def api_login():
         return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
     login_user(user)
-    return jsonify({"success": True, "message": "Đăng nhập thành công.", "user": user.to_dict()})
+    try:
+        LastLoginTracker(_get_security_db_conn).record_login(user.id)
+    except Exception:
+        pass
+    return jsonify({"success": True, "message": "Đăng nhập thành..."})
 
 
 @app.post("/api/auth/logout")
