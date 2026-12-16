@@ -34,3 +34,9 @@ def validate_import_entry(quantity, unit_price):
     return True, "Hợp lệ"
 def calculate_import_total(items):
     return sum(item.get("quantity", 0) * item.get("unit_price", 0) for item in items)
+def get_stock_status(current_stock, threshold=5):
+    if current_stock <= 0:
+        return "Hết hàng"
+    if current_stock < threshold:
+        return "Sắp hết hàng"
+    return "Còn hàng"
