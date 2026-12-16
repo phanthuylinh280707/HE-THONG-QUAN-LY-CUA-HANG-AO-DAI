@@ -143,7 +143,7 @@ class AoDaiProduct(db.Model):
 
 
 class Customer(db.Model):
-    __tablename__ = "khach_hang"
+    __tablename__ = "app_khach_hang"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_kh = db.Column(db.String(30), unique=True, nullable=False, index=True)
@@ -168,11 +168,11 @@ class Customer(db.Model):
 
 
 class Order(db.Model):
-    __tablename__ = "don_hang"
+    __tablename__ = "app_don_hang"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_don_hang = db.Column(db.String(30), unique=True, nullable=False, index=True)
-    khach_hang_id = db.Column(db.Integer, db.ForeignKey("khach_hang.id"), nullable=False)
+    khach_hang_id = db.Column(db.Integer, db.ForeignKey("app_khach_hang.id"), nullable=False)
     tong_tien = db.Column(db.Float, nullable=False, default=0.0)
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
@@ -228,10 +228,10 @@ class Order(db.Model):
 
 
 class OrderItem(db.Model):
-    __tablename__ = "chi_tiet_don_hang"
+    __tablename__ = "app_chi_tiet_don_hang"
 
     id = db.Column(db.Integer, primary_key=True)
-    order_id = db.Column(db.Integer, db.ForeignKey("don_hang.id"), nullable=False)
+    order_id = db.Column(db.Integer, db.ForeignKey("app_don_hang.id"), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
     ma_sp = db.Column(db.String(30), nullable=False)
     ten_sp = db.Column(db.Unicode(150), nullable=False)
@@ -258,7 +258,7 @@ class OrderItem(db.Model):
 
 
 class StockReceipt(db.Model):
-    __tablename__ = "phieu_nhap"
+    __tablename__ = "app_phieu_nhap"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_phieu = db.Column(db.String(30), unique=True, nullable=False, index=True)
