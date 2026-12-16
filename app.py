@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import quote_plus
 
@@ -577,11 +577,68 @@ def api_delete_product(prod_id):
 # STOCK RECEIPTS (NHẬP HÀNG)
 # =========================================================
 
+
 @app.get("/api/stock-receipts")
 @login_required
 def api_get_receipts():
-    rows = StockReceipt.query.order_by(StockReceipt.id.desc()).all()
-    return jsonify({"success": True, "receipts": [r.to_dict() for r in rows]})
+
+    # Nhận dữ liệu bộ lọc từ giao diện
+    nha_cung_cap = (
+        request.args.get("nha_cung_cap") or ""
+    ).strip()
+
+    from_date = _parse_query_date(
+        request.args.get("from_date")
+    )
+
+    to_date = _parse_query_date(
+        request.args.get("to_date")
+    )
+
+    # Kiểm tra khoảng ngày
+    if from_date and to_date and from_date > to_date:
+        return jsonify({
+            "success": False,
+            "message": "Ngày bắt đầu không được lớn hơn ngày kết thúc."
+        }), 400
+
+    # Lấy dữ liệu phiếu nhập
+    query = StockReceipt.query
+
+    # Lọc theo nhà cung cấp
+    if nha_cung_cap:
+        query = query.filter(
+            StockReceipt.nha_cung_cap.ilike(
+                f"%{nha_cung_cap}%"
+            )
+        )
+
+    # Lọc từ ngày
+    if from_date:
+        query = query.filter(
+            db.func.cast(
+                StockReceipt.ngay_nhap, db.Date
+            ) >= from_date
+        )
+
+    # Lọc đến ngày
+    if to_date:
+        query = query.filter(
+            db.func.cast(
+                StockReceipt.ngay_nhap, db.Date
+            ) <= to_date
+        )
+
+    # Sắp xếp mới nhất trước
+    rows = query.order_by(
+        StockReceipt.ngay_nhap.desc(),
+        StockReceipt.id.desc()
+    ).all()
+
+    return jsonify({
+        "success": True,
+        "receipts": [r.to_dict() for r in rows]
+    })
 
 
 @app.post("/api/stock-receipts")
