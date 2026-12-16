@@ -1,253 +1,143 @@
+import os
+
 import pytest
 
-from app import Order, OrderDetail, Product, User, app, db
+os.environ["DATABASE_URL"] = "sqlite://"
 
-
-@pytest.fixture(scope="module", autouse=True)
-def configure_test_db():
-    old_uri = app.config.get("SQLALCHEMY_DATABASE_URI")
-    old_testing = app.config.get("TESTING")
-
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-    app.config["TESTING"] = True
-    app.extensions.pop("sqlalchemy", None)
-    db.init_app(app)
-
-    yield
-
-    app.config["SQLALCHEMY_DATABASE_URI"] = old_uri
-    app.config["TESTING"] = old_testing
+import app as aodai_app
+from models import AoDaiProduct, Customer, Order, db
 
 
 @pytest.fixture
 def client():
-    with app.app_context():
-        db.create_all()
+    aodai_app.app.config["TESTING"] = True
+    aodai_app.app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
 
-        admin = User(
-            username="admin_test",
-            full_name="Admin Test",
-            role="admin",
-            is_active_account=True,
-        )
-        admin.set_password("12345678")
-
-        p1 = Product(name="Ao dai lua do", price=500000, quantity=5)
-        p2 = Product(name="Ao dai gam xanh", price=800000, quantity=2)
-        p3 = Product(name="Ao dai het hang", price=600000, quantity=0)
-
-        db.session.add_all([admin, p1, p2, p3])
-        db.session.commit()
-
-        seed = {"p1_id": p1.id, "p2_id": p2.id, "p3_id": p3.id}
-        test_client = app.test_client()
-
-        yield test_client, seed
-
+    with aodai_app.app.app_context():
+        db.drop_all()
+        aodai_app.seed_data()
+        with aodai_app.app.test_client() as test_client:
+            yield test_client
         db.session.remove()
         db.drop_all()
 
 
 def login_admin(test_client):
     res = test_client.post(
-        "/login",
-        json={"username": "admin_test", "password": "12345678"},
+        "/api/auth/login",
+        json={"username": "admin", "password": "Admin@123"},
     )
     assert res.status_code == 200
 
 
-def test_admin_orders_page_requires_login_and_renders_modals(client):
-    test_client, _ = client
-
-    assert test_client.get("/login-page").status_code == 200
-
-    unauth = test_client.get("/admin/orders-page")
-    assert unauth.status_code == 302
-    assert "/login-page" in unauth.headers["Location"]
-
-    login_admin(test_client)
-    page = test_client.get("/admin/orders-page")
-    html = page.get_data(as_text=True)
-
-    assert page.status_code == 200
-    assert 'id="posModal"' in html
-    assert 'id="orderDetailModal"' in html
-    assert 'id="orderSearchInput"' in html
+def test_index_contains_day1_order_ui_elements(client):
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="adminOrderSearch"' in html
+    assert 'id="posOrderModal"' in html
+    assert 'id="adminOrderDetailModal"' in html
 
 
-def test_get_order_products_excludes_out_of_stock(client):
-    test_client, seed = client
-    login_admin(test_client)
+def test_create_pos_order_multiple_products_and_walk_in_customer(client):
+    login_admin(client)
+    products = client.get("/api/products").get_json()["products"]
+    p1, p2 = products[0], products[1]
 
-    res = test_client.get("/orders/products")
-    data = res.get_json()
-
-    assert res.status_code == 200
-    assert data["success"] is True
-    returned_ids = [p["id"] for p in data["products"]]
-    assert seed["p1_id"] in returned_ids
-    assert seed["p2_id"] in returned_ids
-    assert seed["p3_id"] not in returned_ids
-
-
-def test_create_pos_order_multiple_products_success(client):
-    test_client, seed = client
-    login_admin(test_client)
-
-    res = test_client.post(
-        "/orders/pos",
+    res = client.post(
+        "/api/orders",
         json={
-            "customer_name": "Nguyen Van A",
-            "customer_phone": "0912345678",
-            "discount": 50000,
-            "payment_method": "Tiền mặt",
+            "ten_khach_hang": "Trần Bảo Ngọc",
+            "so_dien_thoai_nhan": "0933444555",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 50000,
             "items": [
-                {"product_id": seed["p1_id"], "quantity": 2},
-                {"product_id": seed["p2_id"], "quantity": 1},
+                {"product_id": p1["id"], "so_luong": 2},
+                {"product_id": p2["id"], "so_luong": 1},
             ],
         },
     )
     data = res.get_json()
-
     assert res.status_code == 201
     assert data["success"] is True
-    assert data["order"]["channel"] == "POS"
-    assert data["order"]["total_amount"] == 1750000.0
-    assert len(data["details"]) == 2
+    order = data["order"]
+    assert order["kenh_ban"] == "Tại quầy"
+    assert len(order["items"]) == 2
+    assert order["thanh_toan"] == p1["gia_ban"] * 2 + p2["gia_ban"] - 50000
 
-    with app.app_context():
-        assert db.session.get(Product, seed["p1_id"]).quantity == 3
-        assert db.session.get(Product, seed["p2_id"]).quantity == 1
-        assert Order.query.count() == 1
-        assert OrderDetail.query.count() == 2
+    with aodai_app.app.app_context():
+        assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == p1["so_luong_ton"] - 2
+        assert db.session.get(AoDaiProduct, p2["id"]).so_luong_ton == p2["so_luong_ton"] - 1
 
 
-def test_create_pos_order_insufficient_stock_does_not_deduct_any_item(client):
-    test_client, seed = client
-    login_admin(test_client)
+def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
+    login_admin(client)
+    products = client.get("/api/products").get_json()["products"]
+    p1 = products[0]
+    customers = client.get("/api/customers").get_json()["customers"]
+    c1 = customers[0]
 
-    res = test_client.post(
-        "/orders/pos",
+    dup = client.post(
+        "/api/orders",
         json={
-            "customer_name": "Khach Test",
+            "khach_hang_id": c1["id"],
+            "so_dien_thoai_nhan": "0912345678",
+            "dia_chi_giao": "Tại quầy",
             "items": [
-                {"product_id": seed["p1_id"], "quantity": 2},
-                {"product_id": seed["p2_id"], "quantity": 10},
+                {"product_id": p1["id"], "so_luong": 1},
+                {"product_id": p1["id"], "so_luong": 1},
             ],
         },
     )
-    data = res.get_json()
+    assert dup.status_code == 400
 
-    assert res.status_code == 400
-    assert data["success"] is False
-
-    with app.app_context():
-        assert db.session.get(Product, seed["p1_id"]).quantity == 5
-        assert db.session.get(Product, seed["p2_id"]).quantity == 2
+    over = client.post(
+        "/api/orders",
+        json={
+            "khach_hang_id": c1["id"],
+            "so_dien_thoai_nhan": "0912345678",
+            "dia_chi_giao": "Tại quầy",
+            "items": [{"product_id": p1["id"], "so_luong": p1["so_luong_ton"] + 5}],
+        },
+    )
+    assert over.status_code == 400
+    with aodai_app.app.app_context():
         assert Order.query.count() == 0
 
 
-def test_create_pos_order_validation_errors(client):
-    test_client, seed = client
-    login_admin(test_client)
+def test_search_admin_orders_by_code_name_and_phone_and_detail(client):
+    login_admin(client)
+    products = client.get("/api/products").get_json()["products"]
+    p1, p2 = products[0], products[1]
 
-    res_empty = test_client.post("/orders/pos", json={"items": []})
-    assert res_empty.status_code == 400
-
-    res_dup = test_client.post(
-        "/orders/pos",
+    o1 = client.post(
+        "/api/orders",
         json={
-            "items": [
-                {"product_id": seed["p1_id"], "quantity": 1},
-                {"product_id": seed["p1_id"], "quantity": 1},
-            ]
+            "ten_khach_hang": "Nguyễn Thị Mai",
+            "so_dien_thoai_nhan": "0911222333",
+            "items": [{"product_id": p1["id"], "so_luong": 1}],
         },
-    )
-    assert res_dup.status_code == 400
+    ).get_json()["order"]
 
-    res_neg_discount = test_client.post(
-        "/orders/pos",
+    o2 = client.post(
+        "/api/orders",
         json={
-            "discount": -1000,
-            "items": [{"product_id": seed["p1_id"], "quantity": 1}],
+            "ten_khach_hang": "Lê Hoàng Nam",
+            "so_dien_thoai_nhan": "0966777888",
+            "items": [{"product_id": p2["id"], "so_luong": 1}],
         },
-    )
-    assert res_neg_discount.status_code == 400
+    ).get_json()["order"]
 
-    res_over_discount = test_client.post(
-        "/orders/pos",
-        json={
-            "discount": 9999999,
-            "items": [{"product_id": seed["p1_id"], "quantity": 1}],
-        },
-    )
-    assert res_over_discount.status_code == 400
+    by_code = client.get(f"/api/orders?q={o1['ma_don_hang']}").get_json()["orders"]
+    assert len(by_code) == 1 and by_code[0]["id"] == o1["id"]
 
+    by_name = client.get("/api/orders?q=Hoàng Nam").get_json()["orders"]
+    assert len(by_name) == 1 and by_name[0]["id"] == o2["id"]
 
-def test_search_orders_by_code_name_and_phone(client):
-    test_client, seed = client
-    login_admin(test_client)
+    by_phone = client.get("/api/orders?q=0911222").get_json()["orders"]
+    assert len(by_phone) == 1 and by_phone[0]["id"] == o1["id"]
 
-    r1 = test_client.post(
-        "/orders/pos",
-        json={
-            "customer_name": "Tran Thi B",
-            "customer_phone": "0988111222",
-            "items": [{"product_id": seed["p1_id"], "quantity": 1}],
-        },
-    ).get_json()
+    detail = client.get(f"/api/orders/{o1['id']}")
+    assert detail.status_code == 200
+    assert detail.get_json()["order"]["ma_don_hang"] == o1["ma_don_hang"]
+    assert len(detail.get_json()["order"]["items"]) == 1
 
-    r2 = test_client.post(
-        "/orders/pos",
-        json={
-            "customer_name": "Le Van C",
-            "customer_phone": "0977333444",
-            "items": [{"product_id": seed["p2_id"], "quantity": 1}],
-        },
-    ).get_json()
-
-    code1 = r1["order"]["order_code"]
-    code2 = r2["order"]["order_code"]
-
-    by_code = test_client.get(f"/admin/orders?keyword={code1}").get_json()
-    assert by_code["total"] == 1
-    assert by_code["orders"][0]["order_code"] == code1
-
-    by_name = test_client.get("/admin/orders?keyword=Le Van").get_json()
-    assert by_name["total"] == 1
-    assert by_name["orders"][0]["order_code"] == code2
-
-    by_phone = test_client.get("/admin/orders?keyword=0988111").get_json()
-    assert by_phone["total"] == 1
-    assert by_phone["orders"][0]["order_code"] == code1
-
-
-def test_get_order_detail_by_id_code_and_not_found(client):
-    test_client, seed = client
-    login_admin(test_client)
-
-    created = test_client.post(
-        "/orders/pos",
-        json={
-            "customer_name": "Pham Minh D",
-            "customer_phone": "0909000111",
-            "items": [
-                {"product_id": seed["p1_id"], "quantity": 1},
-                {"product_id": seed["p2_id"], "quantity": 1},
-            ],
-        },
-    ).get_json()
-
-    oid = created["order"]["id"]
-    code = created["order"]["order_code"]
-
-    by_id = test_client.get(f"/admin/orders/{oid}")
-    assert by_id.status_code == 200
-    assert len(by_id.get_json()["details"]) == 2
-
-    by_code = test_client.get(f"/admin/orders/{code}")
-    assert by_code.status_code == 200
-    assert by_code.get_json()["order"]["id"] == oid
-
-    not_found = test_client.get("/admin/orders/999999")
-    assert not_found.status_code == 404
+    assert client.get("/api/orders/999999").status_code == 404

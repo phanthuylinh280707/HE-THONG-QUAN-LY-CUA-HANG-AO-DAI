@@ -1,5 +1,31 @@
-.venv/
+
+# Python cache
 __pycache__/
-*.pyc
-instance/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+
+# Test cache
+.pytest_cache/
+.coverage
+
+# IDE
+.vscode/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Database
 *.db
+instance/
+
+# Temporary Word files
+~$*.docx
