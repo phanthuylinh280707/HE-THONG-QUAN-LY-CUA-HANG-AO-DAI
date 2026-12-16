@@ -48,3 +48,12 @@ def filter_import_history(records, keyword="", target_date=""):
         if match_kw and match_date:
             result.append(r)
     return result
+def export_imports_to_csv(records, filepath="import_history.csv"):
+    if not records:
+        return False
+    keys = records[0].keys()
+    with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows(records)
+    return True
