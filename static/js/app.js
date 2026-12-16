@@ -2031,9 +2031,14 @@ async function loadAdminProducts() {
             ${
               canManage
                 ? `<div style="display:flex;gap:6px;">
-                     <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
-                     <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
-                   </div>`
+                    <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
+
+                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">
+                      Nhân bản
+                    </button>
+
+                    <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
+                  </div>`
                 : `<small style="color:var(--muted);">Chỉ xem</small>`
             }
           </td>
@@ -2083,6 +2088,48 @@ function openProductModal(prodId = null) {
 
 function closeProductModal() {
   document.getElementById("productModal").classList.remove("open");
+}
+// ==================== DUPLICATE PRODUCT ====================
+function openDuplicateProductModal(prodId) {
+  const p = adminProducts.find((x) => x.id === prodId);
+
+  if (!p) {
+    showToast("Không tìm thấy sản phẩm.", "error");
+    return;
+  }
+
+  // Mở form thêm sản phẩm mới với thông tin được sao chép
+  openProductModal();
+
+  document.getElementById("prodModalTitle").textContent =
+    "Nhân bản sản phẩm áo dài";
+
+  // Sao chép thông tin sản phẩm gốc
+  document.getElementById("pmType").value = p.loai_sp;
+  document.getElementById("pmName").value = p.ten_sp;
+  document.getElementById("pmMaterial").value = p.chat_lieu;
+  document.getElementById("pmPrice").value = p.gia_ban;
+  document.getElementById("pmPurchasePrice").value = p.gia_nhap || 0;
+  document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
+  document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
+  document.getElementById("pmImageUrl").value = p.image_url || "";
+  document.getElementById("pmStatus").value = p.trang_thai;
+  document.getElementById("pmDesc").value = p.mo_ta || "";
+
+  // Để trống mã sản phẩm mới
+  document.getElementById("pmCode").value = "";
+
+  // Cho phép nhập mã mới
+  document.getElementById("pmCode").disabled = false;
+
+  // Chọn size và màu mới
+  document.getElementById("pmSize").value = "";
+  document.getElementById("pmColor").value = "";
+
+  // Số lượng tồn ban đầu bằng 0
+  document.getElementById("pmStock").value = 0;
+
+  showToast("Đã sao chép thông tin. Hãy nhập mã, size và màu mới.");
 }
 
 document.getElementById("productForm").addEventListener("submit", async (e) => {
