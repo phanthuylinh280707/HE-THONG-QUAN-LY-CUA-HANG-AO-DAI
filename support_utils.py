@@ -10,3 +10,13 @@ MAX_IMAGE_SIZE_MB = 5
 
 def is_valid_image_size(file_size_bytes):
     return file_size_bytes <= MAX_IMAGE_SIZE_MB * 1024 * 1024
+def generate_unique_image_name(product_id, original_filename):
+    ext = os.path.splitext(original_filename)[1].lower()
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return f"aodai_{product_id}_{timestamp}{ext}"
+DEFAULT_IMAGE_PATH = "/static/images/default-aodai.png"
+
+def get_product_image_url(image_path):
+    if not image_path or not str(image_path).strip():
+        return DEFAULT_IMAGE_PATH
+    return image_path
