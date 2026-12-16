@@ -26,4 +26,9 @@ def build_image_preview_meta(filename, file_size_bytes):
         "size_kb": round(file_size_bytes / 1024, 2),
         "is_valid": is_valid_image_extension(filename) and is_valid_image_size(file_size_bytes)
     }
-    
+def validate_import_entry(quantity, unit_price):
+    if quantity <= 0:
+        return False, "Số lượng nhập phải lớn hơn 0"
+    if unit_price < 0:
+        return False, "Đơn giá nhập không được âm"
+    return True, "Hợp lệ"
