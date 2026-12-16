@@ -170,6 +170,7 @@
           <button class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
           <button class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">🧾 Đơn hàng</button>
           <button class="tab-btn" data-tab="customers" onclick="switchAdminTab('customers')">👥 Khách hàng</button>
+          <button class="tab-btn" data-tab="appointments" onclick="switchAdminTab('appointments')">📅 Lịch hẹn</button>
           <button id="tabVouchersBtn" class="tab-btn" data-tab="vouchers" onclick="switchAdminTab('vouchers')" style="display:none;">🎟️ Mã giảm giá</button>
           <button id="tabUsersBtn" class="tab-btn" data-tab="users" onclick="switchAdminTab('users')" style="display:none;">🔐 Tài khoản</button>
         </div>
@@ -439,6 +440,135 @@
               </table>
             </div>
           </div>
+        </div>
+
+
+        <!-- TAB: APPOINTMENTS -->
+        <div id="admin-tab-appointments" class="admin-tab-panel" style="display:none;">
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3 id="appointmentFormTitle">📅 Tạo lịch hẹn thử đồ</h3>
+              <button
+                id="btnResetAppointmentForm"
+                type="button"
+                class="btn btn-outline btn-sm"
+                style="display:none;"
+                onclick="resetAppointmentForm()"
+              >
+                + Tạo lịch hẹn mới
+              </button>
+            </div>
+
+            <form id="appointmentForm" class="grid-3">
+              <input id="appointmentOriginalId" type="hidden" />
+
+              <div class="field">
+                <label>Mã lịch hẹn *</label>
+                <input
+                  id="apMaLichHen"
+                  type="text"
+                  required
+                  placeholder="VD: LH001"
+                />
+              </div>
+
+              <div class="field">
+                <label>Mã khách hàng *</label>
+                <input
+                  id="apMaKH"
+                  type="text"
+                  required
+                  placeholder="VD: KH001"
+                />
+              </div>
+
+              <div class="field">
+                <label>Ngày thử đồ *</label>
+                <input id="apNgayThuDo" type="date" required />
+              </div>
+
+              <div class="field">
+                <label>Ngày hẹn giao áo</label>
+                <input id="apNgayGiaoAo" type="date" />
+              </div>
+
+              <div class="field">
+                <label>Trạng thái</label>
+                <select id="apTrangThai">
+                  <option value="Đã đặt">Đã đặt</option>
+                  <option value="Đã thử">Đã thử</option>
+                  <option value="Đã giao áo">Đã giao áo</option>
+                  <option value="Đã hủy">Đã hủy</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>Ghi chú</label>
+                <input
+                  id="apGhiChu"
+                  type="text"
+                  placeholder="Nhập ghi chú nếu có"
+                />
+              </div>
+
+              <div style="display:flex;gap:10px;margin-top:14px;grid-column:1/-1;">
+                <button id="btnSubmitAppointment" type="submit" class="btn btn-primary">
+                  + Lưu lịch hẹn
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline"
+                  onclick="resetAppointmentForm()"
+                >
+                  Làm mới
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel" style="margin-top:20px;">
+            <div class="panel-head">
+              <h3>Danh sách lịch hẹn</h3>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:16px;">
+              <div class="field">
+                <label>Lọc theo ngày thử đồ</label>
+                <input id="appointmentFilterDate" type="date" />
+              </div>
+
+              <button type="button" class="btn btn-primary" onclick="loadAppointments()">
+                Lọc
+              </button>
+
+              <button type="button" class="btn btn-outline" onclick="resetAppointmentFilter()">
+                Xóa bộ lọc
+              </button>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã lịch hẹn</th>
+                    <th>Mã khách hàng</th>
+                    <th>Ngày thử đồ</th>
+                    <th>Ngày giao áo</th>
+                    <th>Trạng thái</th>
+                    <th>Ghi chú</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="appointmentsBody">
+                  <tr>
+                    <td colspan="7">Chưa có dữ liệu lịch hẹn.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
         </div>
 
         <!-- TAB: VOUCHERS (ADMIN / MANAGER) -->

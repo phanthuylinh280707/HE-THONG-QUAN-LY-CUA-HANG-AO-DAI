@@ -14,8 +14,10 @@ class KhoLichHen:
             "DB_DRIVER",
             "ODBC Driver 18 for SQL Server"
         )
-
-        ten_server = os.getenv("DB_SERVER", "localhost")
+        ten_server = os.getenv(
+            "DB_SERVER",
+            r"DESKTOP-L361G4N\SQLEXPRESS"
+        )
 
         ten_database = os.getenv(
             "DB_NAME",
@@ -112,31 +114,23 @@ class KhoLichHen:
 
     # Tim lich hen theo ma
     def tim_lich_hen_theo_ma(self, ma_lich_hen):
-
-        cau_lenh = """
-            SELECT MaLichHen, MaKH, NgayThuDo,
-                   NgayHenGiaoAo, TrangThai, GhiChu
-            FROM dbo.APPOINTMENT
-            WHERE MaLichHen = ?
-        """
-
-        with closing(self.ket_noi()) as ket_noi:
-
-            con_tro = ket_noi.cursor()
-
-            con_tro.execute(
-                cau_lenh,
-                ma_lich_hen
-            )
-
-            ket_qua = self.chuyen_doi_lich_hen(
-                con_tro.fetchone()
-            )
-
-            con_tro.close()
-
-        return ket_qua
-
+            cau_lenh = """
+                SELECT MaLichHen, MaKH, NgayThuDo,
+                       NgayHenGiaoAo, TrangThai, GhiChu
+                FROM dbo.APPOINTMENT
+                WHERE MaLichHen = ?
+            """
+            with closing(self.ket_noi()) as ket_noi:
+                con_tro = ket_noi.cursor()
+                con_tro.execute(
+                    cau_lenh,
+                    (ma_lich_hen,)
+                )
+                ket_qua = self.chuyen_doi_lich_hen(
+                    con_tro.fetchone()
+                )
+                con_tro.close()
+            return ket_qua
     # Cap nhat thong tin lich hen
     def cap_nhat_lich_hen(self, lich_hen):
 
@@ -158,12 +152,14 @@ class KhoLichHen:
 
                 con_tro.execute(
                     cau_lenh,
-                    lich_hen.ma_kh,
-                    lich_hen.ngay_thu_do,
-                    lich_hen.ngay_hen_giao_ao,
-                    lich_hen.trang_thai,
-                    lich_hen.ghi_chu,
-                    lich_hen.ma_lich_hen
+                    (
+                        lich_hen.ma_kh,
+                        lich_hen.ngay_thu_do,
+                        lich_hen.ngay_hen_giao_ao,
+                        lich_hen.trang_thai,
+                        lich_hen.ghi_chu,
+                        lich_hen.ma_lich_hen
+                    )
                 )
 
                 so_dong_cap_nhat = con_tro.rowcount
@@ -194,7 +190,7 @@ class KhoLichHen:
 
                 con_tro.execute(
                     cau_lenh,
-                    ma_lich_hen
+                    (ma_lich_hen,)
                 )
 
                 so_dong_xoa = con_tro.rowcount
@@ -226,7 +222,7 @@ class KhoLichHen:
 
             con_tro.execute(
                 cau_lenh,
-                ngay_thu_do
+                (ngay_thu_do,)
             )
 
             danh_sach = [
@@ -237,3 +233,35 @@ class KhoLichHen:
             con_tro.close()
 
         return danh_sach
+
+    # Cap nhat trang thai lich hen
+    def cap_nhat_trang_thai(self, ma_lich_hen, trang_thai):
+
+        cau_lenh = """
+            UPDATE dbo.APPOINTMENT
+            SET TrangThai = ?
+            WHERE MaLichHen = ?
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+
+            try:
+
+                con_tro = ket_noi.cursor()
+
+                con_tro.execute(
+                    cau_lenh,
+                    (trang_thai, ma_lich_hen)
+                )
+
+                so_dong_cap_nhat = con_tro.rowcount
+
+                ket_noi.commit()
+                con_tro.close()
+
+            except Exception:
+
+                ket_noi.rollback()
+                raise
+
+        return so_dong_cap_nhat > 0
