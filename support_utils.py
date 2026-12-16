@@ -40,3 +40,11 @@ def get_stock_status(current_stock, threshold=5):
     if current_stock < threshold:
         return "Sắp hết hàng"
     return "Còn hàng"
+def filter_import_history(records, keyword="", target_date=""):
+    result = []
+    for r in records:
+        match_kw = keyword.lower() in r.get("product_name", "").lower() if keyword else True
+        match_date = r.get("date", "") == target_date if target_date else True
+        if match_kw and match_date:
+            result.append(r)
+    return result
