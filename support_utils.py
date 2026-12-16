@@ -20,3 +20,10 @@ def get_product_image_url(image_path):
     if not image_path or not str(image_path).strip():
         return DEFAULT_IMAGE_PATH
     return image_path
+def build_image_preview_meta(filename, file_size_bytes):
+    return {
+        "filename": filename,
+        "size_kb": round(file_size_bytes / 1024, 2),
+        "is_valid": is_valid_image_extension(filename) and is_valid_image_size(file_size_bytes)
+    }
+    
