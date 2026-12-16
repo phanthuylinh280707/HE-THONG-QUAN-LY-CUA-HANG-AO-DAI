@@ -1,11 +1,11 @@
 import os
-from datetime import datetime, timedelta
-from datetime import datetime, date
+from datetime import datetime, timedelta, date 
 from functools import wraps
 from urllib.parse import quote_plus
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
+from sqlalchemy.exc import IntegrityError
 
 try:
     from dotenv import load_dotenv
@@ -470,10 +470,11 @@ def api_create_product():
     data = json_body()
     ma_sp = (data.get("ma_sp") or "").strip().upper()
     ten_sp = (data.get("ten_sp") or "").strip()
+    if len(ma_sp) > 30:
+        return jsonify({"success": False,"message": "Mã sản phẩm không được vượt quá 30 ký tự."}), 400
+    
     if not ma_sp or not ten_sp:
-        return jsonify(
-            {"success": False, "message": "Mã sản phẩm và tên sản phẩm không được để trống."}
-        ), 400
+        return jsonify({"success": False, "message": "Mã sản phẩm và tên sản phẩm không được để trống."}), 400
     if AoDaiProduct.query.filter_by(ma_sp=ma_sp).first():
         return jsonify({"success": False, "message": f"Mã sản phẩm '{ma_sp}' đã tồn tại."}), 409
 
@@ -504,7 +505,11 @@ def api_create_product():
         mo_ta=(data.get("mo_ta") or "").strip(),
     )
     db.session.add(prod)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"success": False, "message": "Mã sản phẩm đã tồn tại hoặc dữ liệu bị trùng."}), 409
     return jsonify({"success": True, "product": prod.to_dict()}), 201
 
 
@@ -660,9 +665,10 @@ def api_get_receipts():
 @permission_required("manage_inventory")
 def api_create_receipt():
     data = json_body()
-    ma_phieu = (data.get("ma_phieu") or "").strip().upper() or generate_code(
-        "PN", StockReceipt, "ma_phieu"
-    )
+    ma_phieu = (data.get("ma_phieu") or "").strip().upper() or generate_code("PN", StockReceipt, "ma_phieu")
+    if len(ma_phieu) > 30:
+        return jsonify({"success": False, "message": "Mã phiếu nhập không được vượt quá 30 ký tự."}), 400
+    
     nha_cung_cap = (data.get("nha_cung_cap") or "").strip()
     product_id = parse_int(data.get("product_id"))
     if not nha_cung_cap or product_id is None:
@@ -694,7 +700,11 @@ def api_create_receipt():
         ghi_chu=(data.get("ghi_chu") or "").strip(),
     )
     db.session.add(receipt)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({ "success": False,"message": "Mã phiếu nhập đã tồn tại hoặc dữ liệu bị trùng."}), 409
     return jsonify({"success": True, "receipt": receipt.to_dict()}), 201
 
 
