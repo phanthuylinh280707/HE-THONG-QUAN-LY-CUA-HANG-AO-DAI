@@ -8,7 +8,7 @@ from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
 from account_security_blueprint import create_account_security_blueprint
-from last_login_tracker import LastLoginTracker
+from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
 
 try:
@@ -828,8 +828,6 @@ def api_reports_top_products():
 # ORDERS (QUẢN LÝ ĐƠN HÀNG)
 # =========================================================
 
-@app.get("/api/orders")
-@login_required
 @app.get("/api/orders")
 @login_required
 def api_get_orders():
