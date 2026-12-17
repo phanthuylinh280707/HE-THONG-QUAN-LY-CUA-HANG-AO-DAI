@@ -1718,3 +1718,114 @@ body.drawer-open {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==========================================
+   PUBLIC APPOINTMENT BOOKING
+========================================== */
+
+.appointment-booking-section {
+    max-width: 850px;
+    margin: 40px auto;
+    padding: 30px;
+    border-radius: 16px;
+}
+
+.appointment-booking-section .panel-head {
+    margin-bottom: 25px;
+}
+
+.appointment-booking-section .panel-head h3 {
+    font-size: 25px;
+    font-weight: 700;
+    text-align: center;
+    margin-bottom: 10px;
+    color: var(--crimson, #8b1e3f);
+}
+
+.appointment-booking-section .panel-head p {
+    text-align: center;
+    color: var(--muted, #777);
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+#publicAppointmentForm {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+#publicAppointmentForm .field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#publicAppointmentForm label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text, #333);
+}
+
+#publicAppointmentForm input,
+#publicAppointmentForm textarea {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--border, #ddd);
+    border-radius: 8px;
+    background: var(--surface, #fff);
+    color: var(--text, #333);
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+#publicAppointmentForm input:focus,
+#publicAppointmentForm textarea:focus {
+    border-color: var(--crimson, #8b1e3f);
+    box-shadow: 0 0 0 3px rgba(139, 30, 63, 0.1);
+}
+
+#publicAppointmentForm textarea {
+    resize: vertical;
+    min-height: 100px;
+}
+
+#publicAppointmentForm .btn {
+    width: 100%;
+    min-height: 46px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#publicAppointmentForm .btn:hover {
+    opacity: 0.9;
+}
+
+#appointmentBookingMessage {
+    margin-top: 15px;
+    font-size: 14px;
+    line-height: 1.6;
+    text-align: center;
+}
+
+@media (max-width: 600px) {
+    .appointment-booking-section {
+        margin: 25px 10px;
+        padding: 20px 15px;
+    }
+
+    .appointment-booking-section .panel-head h3 {
+        font-size: 21px;
+    }
+
+    #publicAppointmentForm {
+        gap: 15px;
+    }
+}
+
+/* END PUBLIC APPOINTMENT BOOKING */
