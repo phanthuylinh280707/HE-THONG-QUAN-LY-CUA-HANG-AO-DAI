@@ -28,6 +28,7 @@ from models import (
     Customer,
     Order,
     OrderItem,
+    OrderStatusHistory,
     ProductReview,
     StockReceipt,
     StockLog,
@@ -183,7 +184,31 @@ def generate_code(prefix: str, model, column_name: str) -> str:
         if not exists:
             return candidate
         base_count += 1
+def ghi_nhan_lich_su_don_hang(
+    order,
+    trang_thai_cu,
+    trang_thai_moi,
+    nguoi_thuc_hien=None,
+    ghi_chu=""
+):
+    history = OrderStatusHistory(
+        order_id=order.id,
+        trang_thai_cu=trang_thai_cu,
+        trang_thai_moi=trang_thai_moi,
+        user_id=nguoi_thuc_hien.id if nguoi_thuc_hien else None,
+        nguoi_thuc_hien=(
+            nguoi_thuc_hien.full_name
+            if nguoi_thuc_hien else "Khách hàng"
+        ),
+        vai_tro=(
+            nguoi_thuc_hien.role
+            if nguoi_thuc_hien else "customer"
+        ),
+        ghi_chu=ghi_chu
+    )
 
+    db.session.add(history)
+    return history
 
 # =========================================================
 # AUTH & PERMISSION DECORATORS
@@ -524,20 +549,34 @@ def api_store_cancel_order(ma_don_hang):
                 )
             )
 
-    reason = (data.get("ly_do") or "").strip()
-    order.trang_thai = "Đã hủy"
-    if reason:
-        order.ghi_chu = f"{order.ghi_chu + ' | ' if order.ghi_chu else ''}Khách tự hủy: {reason}"
+ reason = (data.get("ly_do") or "").strip()
+    old_status = order.trang_thai
+    new_status = "Đã hủy"
+
+    if old_status != new_status:
+        order.trang_thai = new_status
+        actor = current_user if getattr(current_user, "is_authenticated", False) else None
+        note_parts = ["Khách tự hủy đơn tại trang Tra cứu"]
+        if reason:
+            note_parts.append(f"Lý do: {reason}")
+
+        ghi_nhan_lich_su_don_hang(
+            order=order,
+            trang_thai_cu=old_status,
+            trang_thai_moi=new_status,
+            nguoi_thuc_hien=actor,
+            ghi_chu=" - ".join(note_parts),
+        )
 
     db.session.commit()
+
     return jsonify(
         {
             "success": True,
-            "message": f"Đã hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
+            "message": "Hủy đơn hàng thành công.",
             "order": order.to_dict(),
         }
     )
-
 
 # =========================================================
 # AUTH ROUTES (QUẢN TRỊ)
@@ -1333,10 +1372,58 @@ def api_update_order_status(order_id):
             )
         
 
-    order.trang_thai = new_status
-    db.session.commit()
-    return jsonify({"success": True, "order": order.to_dict()})
+    old_status = order.trang_thai
 
+    if old_status != new_status:
+        order.trang_thai = new_status
+
+        ghi_nhan_lich_su_don_hang(
+            order=order,
+            trang_thai_cu=old_status,
+            trang_thai_moi=new_status,
+            nguoi_thuc_hien=current_user,
+            ghi_chu="Nhân viên cập nhật trạng thái đơn hàng"
+        )
+
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Cập nhật trạng thái đơn hàng thành công.",
+        "order": order.to_dict()
+    })
+# =========================================================
+# ORDER STATUS HISTORY - LICH SU TRANG THAI DON HANG
+# =========================================================
+
+@app.get("/api/orders/<int:order_id>/history")
+@login_required
+def api_get_order_history(order_id):
+    order = db.session.get(Order, order_id)
+
+    if not order:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy đơn hàng."
+        }), 404
+
+    histories = (
+        OrderStatusHistory.query
+        .filter_by(order_id=order_id)
+        .order_by(
+            OrderStatusHistory.thoi_gian.asc(),
+            OrderStatusHistory.id.asc()
+        )
+        .all()
+    )
+
+    return jsonify({
+        "success": True,
+        "ma_don_hang": order.ma_don_hang,
+        "trang_thai_hien_tai": order.trang_thai,
+        "total": len(histories),
+        "history": [item.to_dict() for item in histories]
+    })
 
 # =========================================================
 # ADMIN ACCOUNT MANAGEMENT
