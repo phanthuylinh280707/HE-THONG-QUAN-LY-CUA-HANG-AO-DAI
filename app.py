@@ -1487,6 +1487,149 @@ def api_get_appointment(ma_lich_hen):
         }), 500
 
 
+# Khach hang dat lich thu do cong khai
+@app.post("/api/public/appointments")
+def api_public_create_appointment():
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        ho_ten = str(data.get("ho_ten") or "").strip()
+        so_dien_thoai = str(
+            data.get("so_dien_thoai") or ""
+        ).strip()
+        email = str(data.get("email") or "").strip()
+        ngay_thu_do_text = str(
+            data.get("ngay_thu_do") or ""
+        ).strip()
+        ghi_chu = str(data.get("ghi_chu") or "").strip()
+
+        # 1. Kiem tra thong tin bat buoc
+        if not ho_ten or not so_dien_thoai or not ngay_thu_do_text:
+            return jsonify({
+                "success": False,
+                "message": "Vui lòng nhập họ tên, số điện thoại và ngày thử đồ."
+            }), 400
+
+        if len(ho_ten) > 120:
+            return jsonify({
+                "success": False,
+                "message": "Họ tên không được vượt quá 120 ký tự."
+            }), 400
+
+        # 2. Kiem tra so dien thoai
+        if (
+            len(so_dien_thoai) != 10
+            or not so_dien_thoai.isdigit()
+            or not so_dien_thoai.startswith(("03", "05", "07", "08", "09"))
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Số điện thoại không hợp lệ."
+            }), 400
+
+        # 3. Kiem tra email
+        if email:
+            if len(email) > 120 or "@" not in email or "." not in email.split("@")[-1]:
+                return jsonify({
+                    "success": False,
+                    "message": "Email không hợp lệ."
+                }), 400
+
+        # 4. Kiem tra ngay thu do
+        ngay_thu_do = date.fromisoformat(ngay_thu_do_text)
+
+        if ngay_thu_do < date.today():
+            return jsonify({
+                "success": False,
+                "message": "Ngày thử đồ không được ở trong quá khứ."
+            }), 400
+
+        if len(ghi_chu) > 500:
+            return jsonify({
+                "success": False,
+                "message": "Ghi chú không được vượt quá 500 ký tự."
+            }), 400
+
+        # 5. Tim khach hang theo so dien thoai
+        khach_hang = Customer.query.filter_by(
+            so_dien_thoai=so_dien_thoai
+        ).first()
+
+        khach_hang_moi = False
+
+        # 6. Neu chua co thi tao khach hang moi
+        if khach_hang is None:
+            ma_kh = generate_code(
+                "KH",
+                Customer,
+                "ma_kh"
+            )
+
+            khach_hang = Customer(
+                ma_kh=ma_kh,
+                ho_ten=ho_ten,
+                so_dien_thoai=so_dien_thoai,
+                email=email or None,
+                dia_chi=None
+            )
+
+            db.session.add(khach_hang)
+            db.session.commit()
+
+            khach_hang_moi = True
+
+        # 7. Tao ma lich hen rieng
+        ma_lich_hen = datetime.utcnow().strftime(
+            "LH%y%m%d%H%M%S%f"
+        )
+
+        # 8. Tao lich hen cho khach hang
+        lich_hen = LichHen(
+            ma_lich_hen=ma_lich_hen,
+            ma_kh=khach_hang.ma_kh,
+            ngay_thu_do=ngay_thu_do,
+            ngay_hen_giao_ao=None,
+            trang_thai="Đã đặt",
+            ghi_chu=ghi_chu or None
+        )
+
+        ket_qua, thong_bao = (
+            dich_vu_lich_hen.them_lich_hen(lich_hen)
+        )
+
+        if not ket_qua:
+            return jsonify({
+                "success": False,
+                "message": thong_bao
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "message": "Đặt lịch thử áo dài thành công!",
+            "customer_created": khach_hang_moi,
+            "customer": {
+                "ma_kh": khach_hang.ma_kh,
+                "ho_ten": khach_hang.ho_ten,
+                "so_dien_thoai": khach_hang.so_dien_thoai
+            },
+            "appointment": lich_hen_to_dict(lich_hen)
+        }), 201
+
+    except ValueError:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Ngày tháng không hợp lệ. Vui lòng chọn ngày hợp lệ."
+        }), 400
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Không thể đặt lịch: " + str(e)
+        }), 500
+
 # Tao lich hen moi
 @app.post("/api/appointments")
 @permission_required("manage_customers")
