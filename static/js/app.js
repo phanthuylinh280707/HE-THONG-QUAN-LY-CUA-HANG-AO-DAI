@@ -3182,6 +3182,81 @@ async function deleteAdminVoucher(voucherId, code) {
   }
 }
 
+// ==================== DAT LICH THU AO DAI CONG KHAI ====================
+
+const publicAppointmentForm = document.getElementById("publicAppointmentForm");
+
+if (publicAppointmentForm) {
+  const appointmentDateInput = document.getElementById("appointmentDate");
+  const appointmentMessage = document.getElementById("appointmentBookingMessage");
+  const submitAppointmentBtn = document.getElementById("submitAppointmentBtn");
+
+  // Khong cho chon ngay trong qua khu
+  if (appointmentDateInput) {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, "0");
+    const day = String(today.getDate()).padStart(2, "0");
+
+    appointmentDateInput.min = `${year}-${month}-${day}`;
+  }
+
+  publicAppointmentForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+
+    const formData = new FormData(publicAppointmentForm);
+
+    const appointmentData = {
+      ho_ten: String(formData.get("ho_ten") || "").trim(),
+      so_dien_thoai: String(formData.get("so_dien_thoai") || "").trim(),
+      email: String(formData.get("email") || "").trim(),
+      ngay_thu_do: String(formData.get("ngay_thu_do") || "").trim(),
+      ghi_chu: String(formData.get("ghi_chu") || "").trim()
+    };
+
+    if (appointmentMessage) {
+      appointmentMessage.textContent = "";
+    }
+
+    submitAppointmentBtn.disabled = true;
+    submitAppointmentBtn.textContent = "Đang gửi yêu cầu...";
+
+    try {
+      const result = await apiFetch("/api/public/appointments", {
+        method: "POST",
+        body: JSON.stringify(appointmentData)
+      });
+
+      if (appointmentMessage) {
+        appointmentMessage.textContent = result.message;
+        appointmentMessage.dataset.type = "success";
+      }
+
+      showToast(result.message, "success");
+      publicAppointmentForm.reset();
+
+      // Cap nhat lai ngay toi thieu sau khi reset
+      if (appointmentDateInput) {
+        appointmentDateInput.min = `${new Date().getFullYear()}-${String(
+          new Date().getMonth() + 1
+        ).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
+      }
+
+    } catch (error) {
+      if (appointmentMessage) {
+        appointmentMessage.textContent = error.message;
+        appointmentMessage.dataset.type = "error";
+      }
+
+      showToast(error.message, "error");
+
+    } finally {
+      submitAppointmentBtn.disabled = false;
+      submitAppointmentBtn.textContent = "Gửi yêu cầu đặt lịch";
+    }
+  });
+}
+
 // ==================== INIT ====================
 loadCart();
 loadWishlist();
