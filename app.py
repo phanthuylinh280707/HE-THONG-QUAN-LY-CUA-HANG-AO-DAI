@@ -408,9 +408,42 @@ def api_store_cancel_order(ma_don_hang):
             )
 
     reason = (data.get("ly_do") or "").strip()
-    order.trang_thai = "Đã hủy"
-    if reason:
-        order.ghi_chu = f"{order.ghi_chu + ' | ' if order.ghi_chu else ''}Khách tự hủy: {reason}"
+
+
+    old_status = order.trang_thai
+    new_status = "Đã hủy"
+
+    if old_status != new_status:
+        order.trang_thai = new_status
+
+        actor = current_user if getattr(current_user, "is_authenticated", False) else None
+
+        note_parts = ["Khách tự hủy đơn tại trang Tra cứu"]
+        if reason:
+            note_parts.append(f"Lý do: {reason}")
+
+        order.ghi_chu = (
+            f"{order.ghi_chu} | " if order.ghi_chu else ""
+        ) + " - ".join(note_parts)
+
+        ghi_nhan_lich_su_don_hang(
+            order=order,
+            trang_thai_cu=old_status,
+            trang_thai_moi=new_status,
+            nguoi_thuc_hien=actor,
+            ghi_chu=" - ".join(note_parts),
+        )
+
+    db.session.commit()
+
+    return jsonify(
+        {
+            "success": True,
+            "message": f"Hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
+            "order": order.to_dict(),
+        }
+    )
+
 
     db.session.commit()
     return jsonify(
@@ -420,6 +453,7 @@ def api_store_cancel_order(ma_don_hang):
             "order": order.to_dict(),
         }
     )
+           
 
 
 # =========================================================

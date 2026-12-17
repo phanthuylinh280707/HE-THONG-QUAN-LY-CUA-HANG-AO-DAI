@@ -1798,16 +1798,15 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
               <span style="font-size:12px;color:var(--muted);margin-left:8px;">Ngày đặt: ${escapeHtml(o.ngay_dat)}</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              ${statusBadge(o.trang_thai)}
+             ${statusBadge(o.trang_thai)}
 
 <button
-  type="button"
-  class="btn btn-outline btn-sm"
-  onclick="printTrackedInvoice('${escapeHtml(o.ma_don_hang)}')"
+    type="button"
+    class="btn btn-outline btn-sm"
+    onclick="printTrackedInvoice('${o.ma_don_hang}')"
 >
-  🖨️ In hóa đơn
+    🖨️ In hóa đơn
 </button>
-
               ${
                 o.trang_thai === "Chờ xác nhận"
                   ? `<button type="button" class="btn btn-danger btn-sm" onclick="cancelTrackedOrder('${escapeHtml(o.ma_don_hang)}', '${escapeHtml(o.so_dien_thoai_nhan)}')">❌ Hủy đơn</button>`
