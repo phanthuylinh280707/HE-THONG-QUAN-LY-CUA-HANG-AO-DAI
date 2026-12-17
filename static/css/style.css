@@ -1095,6 +1095,256 @@ th {
   font-weight: 700;
 }
 
+/* SIZE SELECTOR PILLS & MEASUREMENT ADVISOR */
+.size-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.size-picker-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.size-pill {
+  min-width: 32px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #fffdfb;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.size-pill:hover {
+  border-color: var(--crimson);
+  color: var(--crimson);
+}
+
+.size-pill.active {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+  box-shadow: 0 3px 8px rgba(139, 30, 36, 0.22);
+}
+
+.measure-advisor {
+  background: #fff8ef;
+  border: 1px solid #e7d1ae;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.measure-advisor-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--crimson);
+  margin-bottom: 8px;
+}
+
+.measure-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.measure-inputs label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.measure-inputs input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 12px;
+  background: #fff;
+}
+
+.measure-result {
+  font-size: 12px;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #eefaf2;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+  display: none;
+}
+
+.measure-result.show {
+  display: block;
+}
+
+/* QUICK CATEGORY TABS */
+.category-tabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.cat-tab {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  box-shadow: 0 4px 10px rgba(42, 30, 28, 0.05);
+}
+
+.cat-tab:hover {
+  border-color: var(--crimson);
+  color: var(--crimson);
+  transform: translateY(-1px);
+}
+
+.cat-tab.active {
+  background: linear-gradient(135deg, var(--crimson) 0%, var(--crimson-dark) 100%);
+  border-color: var(--crimson);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(139, 30, 36, 0.25);
+}
+
+/* SHARE BUTTON & CARD RATING */
+.share-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.9);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
+}
+
+.share-icon-btn:hover {
+  transform: scale(1.1);
+  background: #fff;
+}
+
+.card-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #b45309;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+/* PRODUCT REVIEWS & STAR RATING */
+.reviews-section {
+  border-top: 1px dashed var(--border);
+  padding-top: 14px;
+  margin-top: 6px;
+}
+
+.reviews-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.reviews-head h4 {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 16px;
+  color: var(--crimson);
+  margin: 0;
+}
+
+.review-form {
+  background: #fcf8f2;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.star-picker {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.star-btn {
+  background: none;
+  border: none;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: #d6c9b8;
+  transition: transform 0.12s ease, color 0.12s ease;
+  padding: 2px;
+}
+
+.star-btn.active, .star-btn:hover {
+  color: #f59e0b;
+  transform: scale(1.12);
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.review-item {
+  background: #fffdfb;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+
+.review-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.review-stars {
+  color: #f59e0b;
+  letter-spacing: 1px;
+}
+
+@media (max-width: 540px) {
+  .measure-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* PAGINATION BAR */
 .pagination-bar {
   margin-top: 28px;
@@ -1829,3 +2079,198 @@ body.drawer-open {
 }
 
 /* END PUBLIC APPOINTMENT BOOKING */
+
+
+/* ==================== ORDER 5-STEP STEPPER ==================== */
+.order-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 16px;
+  padding: 14px 12px;
+  background: #fcf8f2;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.stepper-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.stepper-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 18px);
+  width: calc(100% - 36px);
+  height: 3px;
+  background: #e5d8c8;
+  border-radius: 99px;
+}
+
+.stepper-step.done:not(:last-child)::after {
+  background: #1f7a4c;
+}
+
+.stepper-dot {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  background: #efe6da;
+  color: var(--muted);
+  border: 2px solid #dfd2c0;
+  position: relative;
+  z-index: 2;
+}
+
+.stepper-step.done .stepper-dot {
+  background: #1f7a4c;
+  border-color: #1f7a4c;
+  color: #fff;
+}
+
+.stepper-step.active .stepper-dot {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(139, 30, 36, 0.16);
+}
+
+.stepper-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.stepper-step.done .stepper-label {
+  color: #1f7a4c;
+}
+
+.stepper-step.active .stepper-label {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.order-cancelled-banner {
+  margin: 12px 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .order-stepper {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .stepper-step {
+    flex-direction: row;
+    text-align: left;
+    gap: 10px;
+  }
+  .stepper-step:not(:last-child)::after {
+    display: none;
+  }
+}
+
+/* ==================== PRINT RETAIL INVOICE ==================== */
+.print-invoice-area {
+  display: none;
+}
+
+@media print {
+  body > *:not(#printInvoiceArea) {
+    display: none !important;
+  }
+  #printInvoiceArea {
+    display: block !important;
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 16px 24px;
+    color: #111;
+    font-family: "Times New Roman", Georgia, serif;
+    background: #fff;
+  }
+  .invoice-header {
+    text-align: center;
+    border-bottom: 2px solid #222;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .invoice-store-name {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .invoice-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin-top: 8px;
+    text-transform: uppercase;
+  }
+  .invoice-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 18px;
+    font-size: 13px;
+    margin-bottom: 14px;
+  }
+  .invoice-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+  .invoice-table th,
+  .invoice-table td {
+    border: 1px solid #444;
+    padding: 6px 8px;
+  }
+  .invoice-table th {
+    background: #f3f3f3 !important;
+    color: #111 !important;
+    text-transform: none;
+    font-size: 12px;
+  }
+  .invoice-summary {
+    width: 280px;
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .invoice-summary-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+  .invoice-summary-total {
+    border-top: 1.5px solid #222;
+    margin-top: 5px;
+    padding-top: 6px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .invoice-footer {
+    margin-top: 24px;
+    text-align: center;
+    font-size: 12px;
+    font-style: italic;
+    border-top: 1px dashed #888;
+    padding-top: 10px;
+  }
+}
