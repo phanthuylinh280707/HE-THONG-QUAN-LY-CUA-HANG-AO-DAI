@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -99,6 +98,7 @@ class AoDaiProduct(db.Model):
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
     image_url = db.Column(db.String(500), nullable=True)
     gia_ban = db.Column(db.Float, nullable=False)
+    gia_nhap = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
     nguong_toi_thieu = db.Column(db.Integer, nullable=False, default=5)
     trang_thai = db.Column(db.Unicode(30), nullable=False, default="Đang kinh doanh")
@@ -130,6 +130,7 @@ class AoDaiProduct(db.Model):
             "mau_hex": self.mau_hex or "#8b1e24",
             "image_url": self.image_url or "",
             "gia_ban": self.gia_ban,
+            "gia_nhap": float(self.gia_nhap or 0),
             "so_luong_ton": self.so_luong_ton,
             "nguong_toi_thieu": self.nguong_toi_thieu,
             "thieu_hut": thieu_hut,
@@ -142,7 +143,7 @@ class AoDaiProduct(db.Model):
 
 
 class Customer(db.Model):
-    __tablename__ = "khach_hang"
+    __tablename__ = "app_khach_hang"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_kh = db.Column(db.String(30), unique=True, nullable=False, index=True)
@@ -167,11 +168,11 @@ class Customer(db.Model):
 
 
 class Order(db.Model):
-    __tablename__ = "don_hang"
+    __tablename__ = "app_don_hang"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_don_hang = db.Column(db.String(30), unique=True, nullable=False, index=True)
-    khach_hang_id = db.Column(db.Integer, db.ForeignKey("khach_hang.id"), nullable=False)
+    khach_hang_id = db.Column(db.Integer, db.ForeignKey("app_khach_hang.id"), nullable=False)
     tong_tien = db.Column(db.Float, nullable=False, default=0.0)
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
@@ -227,10 +228,10 @@ class Order(db.Model):
 
 
 class OrderItem(db.Model):
-    __tablename__ = "chi_tiet_don_hang"
+    __tablename__ = "app_chi_tiet_don_hang"
 
     id = db.Column(db.Integer, primary_key=True)
-    order_id = db.Column(db.Integer, db.ForeignKey("don_hang.id"), nullable=False)
+    order_id = db.Column(db.Integer, db.ForeignKey("app_don_hang.id"), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey("san_pham_ao_dai.id"), nullable=False)
     ma_sp = db.Column(db.String(30), nullable=False)
     ten_sp = db.Column(db.Unicode(150), nullable=False)
@@ -257,7 +258,7 @@ class OrderItem(db.Model):
 
 
 class StockReceipt(db.Model):
-    __tablename__ = "phieu_nhap"
+    __tablename__ = "app_phieu_nhap"
 
     id = db.Column(db.Integer, primary_key=True)
     ma_phieu = db.Column(db.String(30), unique=True, nullable=False, index=True)
@@ -409,7 +410,6 @@ class StockLog(db.Model):
                 self.thoi_gian.strftime("%d/%m/%Y %H:%M:%S")
                 if self.thoi_gian else ""
             )
-
         }
 
 
@@ -436,7 +436,6 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
-
 
 class OrderStatusHistory(db.Model):
     __tablename__ = "order_status_history"
@@ -489,3 +488,4 @@ class OrderStatusHistory(db.Model):
                 if self.thoi_gian else ""
             )
         }
+

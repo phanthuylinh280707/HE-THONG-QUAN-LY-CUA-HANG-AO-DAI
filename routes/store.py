@@ -16,6 +16,8 @@ from models import (
     db,
 )
 
+from stock_log_service import ghi_nhan_bien_dong_kho
+
 store_bp = Blueprint("store_cart", __name__)
 
 SHIPPING_FEE = 30000.0
@@ -585,8 +587,27 @@ def api_store_checkout():
         db.session.add(order)
         db.session.flush()
 
+        
         for prod, final_size, qty, line_total in order_items:
+
+            # Lưu tồn kho trước khi bán
+            ton_truoc = prod.so_luong_ton
+
+            # Trừ số lượng sản phẩm
             prod.so_luong_ton -= qty
+
+            # Ghi lịch sử bán online
+            ghi_nhan_bien_dong_kho(
+                prod=prod,
+                loai_bien_dong="BAN_ONLINE",
+                so_luong_thay_doi=-qty,
+                ton_truoc=ton_truoc,
+                ma_tham_chieu=order.ma_don_hang,
+                ghi_chu="Khách hàng đặt hàng trên website",
+                user_id=None,
+                kich_co=final_size
+            )
+
             db.session.add(
                 OrderItem(
                     order_id=order.id,
@@ -600,6 +621,7 @@ def api_store_checkout():
                     thanh_tien=line_total,
                 )
             )
+
 
         if voucher_obj is not None:
             voucher_obj.used_count = int(voucher_obj.used_count or 0) + 1

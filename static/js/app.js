@@ -37,6 +37,8 @@ let activeDetailProductId = null;
 let currentPage = 1;
 let pageSize = 6;
 let selectedSizes = {};
+let selectedReviewStars = 5;
+let sharedProductHandled = false;
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
@@ -279,6 +281,47 @@ function onFilterChanged() {
   loadStoreProducts();
 }
 
+function selectQuickCategory(cat) {
+  const catSel = document.getElementById("storeCategory");
+  if (catSel) catSel.value = cat;
+  document.querySelectorAll("#quickCategoryTabs .cat-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cat === cat);
+  });
+  currentPage = 1;
+  loadStoreProducts();
+}
+
+function onCategorySelectChange() {
+  const cat = document.getElementById("storeCategory").value;
+  document.querySelectorAll("#quickCategoryTabs .cat-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cat === cat);
+  });
+  onFilterChanged();
+}
+
+function shareProduct(productId, event) {
+  if (event) event.stopPropagation();
+  const p =
+    storeProducts.find((item) => item.id === productId) ||
+    featuredProducts.find((item) => item.id === productId);
+  if (!p) return;
+
+  const shareUrl = `${window.location.origin}${window.location.pathname}?product=${encodeURIComponent(p.ma_sp)}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(shareUrl)
+      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}"!`))
+      .catch(() => prompt("Sao chép link sản phẩm:", shareUrl));
+  } else {
+    prompt("Sao chép link sản phẩm:", shareUrl);
+  }
+}
+
+function renderStarsText(rating) {
+  const full = Math.round(Number(rating) || 0);
+  return "★".repeat(Math.max(0, Math.min(5, full))) + "☆".repeat(Math.max(0, 5 - full));
+}
+
 function onPageSizeChange() {
   pageSize = parseInt(document.getElementById("storePageSize").value, 10) || 6;
   currentPage = 1;
@@ -297,6 +340,8 @@ async function loadStoreProducts() {
   const params = new URLSearchParams({
     q: document.getElementById("storeSearch").value.trim(),
     loai_sp: document.getElementById("storeCategory").value,
+    chat_lieu: document.getElementById("storeMaterial")?.value || "Tất cả",
+    mau_sac: document.getElementById("storeColor")?.value || "Tất cả",
     kich_co: document.getElementById("storeSize").value,
     stock: document.getElementById("storeStock").value,
     price_range: document.getElementById("storePriceRange").value,
@@ -315,9 +360,28 @@ async function loadStoreProducts() {
     if (!filtersInitialized) {
       filtersInitialized = true;
       const catSel = document.getElementById("storeCategory");
+      const quickTabs = document.getElementById("quickCategoryTabs");
       (data.categories || []).forEach((c) => {
         catSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`);
+        if (quickTabs) {
+          quickTabs.insertAdjacentHTML(
+            "beforeend",
+            `<button type="button" class="cat-tab" data-cat="${escapeHtml(c)}" onclick="selectQuickCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>`
+          );
+        }
       });
+      const matSel = document.getElementById("storeMaterial");
+      if (matSel) {
+        (data.materials || []).forEach((m) => {
+          matSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`);
+        });
+      }
+      const colorSel = document.getElementById("storeColor");
+      if (colorSel) {
+        (data.colors || []).forEach((cl) => {
+          colorSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(cl)}">${escapeHtml(cl)}</option>`);
+        });
+      }
       const sizeSel = document.getElementById("storeSize");
       (data.sizes || []).forEach((s) => {
         sizeSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(s)}">Size ${escapeHtml(s)}</option>`);
@@ -327,6 +391,17 @@ async function loadStoreProducts() {
     renderHeroVoucherStrip();
     renderFeaturedProducts();
     renderStoreGrid();
+
+    if (!sharedProductHandled) {
+      sharedProductHandled = true;
+      const sharedCode = new URLSearchParams(window.location.search).get("product");
+      if (sharedCode) {
+        const matched = storeProducts.find(
+          (item) => item.ma_sp.toLowerCase() === sharedCode.trim().toLowerCase()
+        );
+        if (matched) openProductDetail(matched.id);
+      }
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -415,6 +490,9 @@ function renderStoreGrid() {
               <span class="product-code">${escapeHtml(p.ma_sp)}</span>
               <div class="product-visual-right">
                 ${stockBadge}
+                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" onclick="shareProduct(${p.id}, event)">
+                  🔗
+                </button>
                 <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" onclick="toggleWishlist(${p.id}, event)">
                   ${liked ? "❤️" : "🤍"}
                 </button>
@@ -428,6 +506,13 @@ function renderStoreGrid() {
           <div class="product-body">
             <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
             <h3 class="product-title" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
+            <div class="card-rating">
+              ${
+                p.review_count > 0
+                  ? `⭐ ${p.avg_rating}/5 <span style="color:var(--muted);font-weight:400;">(${p.review_count} đánh giá)</span>`
+                  : `<span style="color:var(--muted);font-weight:400;">☆ Chưa có đánh giá</span>`
+              }
+            </div>
             <div class="product-meta">
               <span class="meta-tag">🧵 ${escapeHtml(p.chat_lieu)}</span>
               <span class="meta-tag">📏 Size ${escapeHtml(p.kich_co)}</span>
@@ -595,6 +680,9 @@ function openProductDetail(productId) {
           <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
             ${liked ? "❤️ Đã thích" : "🤍 Yêu thích"}
           </button>
+          <button type="button" class="btn btn-outline" onclick="shareProduct(${p.id})">
+            🔗 Chia sẻ
+          </button>
           <button type="button" class="btn btn-outline" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
             + Thêm vào giỏ
           </button>
@@ -602,11 +690,116 @@ function openProductDetail(productId) {
             Mua ngay
           </button>
         </div>
+
+        <div class="reviews-section">
+          <div class="reviews-head">
+            <h4>⭐ Đánh giá từ khách hàng</h4>
+            <span id="detailReviewSummary" style="font-size:12px;color:var(--muted);">Đang tải đánh giá...</span>
+          </div>
+          <form class="review-form" onsubmit="submitProductReview(event, ${p.id})">
+            <div class="star-picker" id="reviewStarPicker">
+              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chọn sao:</span>
+              ${[1, 2, 3, 4, 5]
+                .map(
+                  (n) =>
+                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" onclick="setReviewStars(${n})">★</button>`
+                )
+                .join("")}
+            </div>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <input id="rvName" type="text" required placeholder="Tên của bạn *" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
+              <input id="rvComment" type="text" maxlength="500" placeholder="Cảm nhận về chất vải, phom dáng..." style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Gửi đánh giá</button>
+          </form>
+          <div id="detailReviewList" class="review-list"></div>
+        </div>
       </div>
     </div>
   `;
 
+  selectedReviewStars = 5;
   document.getElementById("productDetailModal").classList.add("open");
+  loadProductReviews(p.id);
+}
+
+function setReviewStars(starCount) {
+  selectedReviewStars = starCount;
+  document.querySelectorAll("#reviewStarPicker .star-btn").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.star) <= starCount);
+  });
+}
+
+async function loadProductReviews(productId) {
+  const summaryEl = document.getElementById("detailReviewSummary");
+  const listEl = document.getElementById("detailReviewList");
+  if (!summaryEl || !listEl) return;
+
+  try {
+    const data = await apiFetch(`/api/store/products/${productId}/reviews`);
+    const reviews = data.reviews || [];
+    summaryEl.innerHTML =
+      data.review_count > 0
+        ? `<strong style="color:#b45309;">⭐ ${data.avg_rating}/5</strong> (${data.review_count} lượt đánh giá)`
+        : "Chưa có đánh giá nào — hãy là người đầu tiên!";
+
+    if (!reviews.length) {
+      listEl.innerHTML = `<div style="font-size:12px;color:var(--muted);text-align:center;padding:10px;">Chưa có nhận xét nào cho mẫu áo dài này.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = reviews
+      .map(
+        (r) => `
+        <div class="review-item">
+          <div class="review-item-top">
+            <strong>${escapeHtml(r.ten_khach)}</strong>
+            <span class="review-stars">${renderStarsText(r.so_sao)}</span>
+          </div>
+          ${r.binh_luan ? `<div style="color:var(--text);margin-bottom:3px;">${escapeHtml(r.binh_luan)}</div>` : ""}
+          <div style="font-size:11px;color:var(--muted);">${escapeHtml(r.ngay_tao)}</div>
+        </div>`
+      )
+      .join("");
+  } catch (err) {
+    summaryEl.textContent = "Không tải được đánh giá.";
+  }
+}
+
+async function submitProductReview(event, productId) {
+  event.preventDefault();
+  const nameEl = document.getElementById("rvName");
+  const commentEl = document.getElementById("rvComment");
+  const ten_khach = nameEl.value.trim();
+  const binh_luan = commentEl.value.trim();
+  if (!ten_khach) {
+    showToast("Vui lòng nhập tên của bạn.", "error");
+    return;
+  }
+
+  try {
+    const data = await apiFetch(`/api/store/products/${productId}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({
+        ten_khach,
+        so_sao: selectedReviewStars,
+        binh_luan,
+      }),
+    });
+    nameEl.value = "";
+    commentEl.value = "";
+    setReviewStars(5);
+    showToast(data.message || "Đã gửi đánh giá!");
+    await loadProductReviews(productId);
+    const target = storeProducts.find((x) => x.id === productId);
+    if (target) {
+      target.avg_rating = data.avg_rating;
+      target.review_count = data.review_count;
+      renderStoreGrid();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 function closeProductDetail() {
@@ -1920,7 +2113,12 @@ function switchAdminTab(tab) {
   document.querySelectorAll(".admin-tabs .tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
-}
+  if (tab === "appointments") {
+    loadAppointments();
+  }
+if (tab === "stock-logs") {
+    loadStockLogs();
+}}
 
 async function refreshAdminData() {
   await Promise.all([
@@ -1931,6 +2129,7 @@ async function refreshAdminData() {
     loadCustomers(),
     hasPerm("manage_products") ? loadAdminVouchers() : Promise.resolve(),
     hasPerm("manage_accounts") ? loadUsers() : Promise.resolve(),
+    hasPerm("manage_inventory") ? loadStockLogs() : Promise.resolve(),
   ]);
 }
 
@@ -2103,9 +2302,14 @@ async function loadAdminProducts() {
             ${
               canManage
                 ? `<div style="display:flex;gap:6px;">
-                     <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
-                     <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
-                   </div>`
+                    <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
+
+                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">
+                      Nhân bản
+                    </button>
+
+                    <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
+                  </div>`
                 : `<small style="color:var(--muted);">Chỉ xem</small>`
             }
           </td>
@@ -2139,6 +2343,7 @@ function openProductModal(prodId = null) {
     document.getElementById("pmSize").value = p.kich_co;
     document.getElementById("pmColor").value = p.mau_sac;
     document.getElementById("pmPrice").value = p.gia_ban;
+    document.getElementById("pmPurchasePrice").value = p.gia_nhap || 0;
     document.getElementById("pmStock").value = p.so_luong_ton;
     document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
     document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
@@ -2155,6 +2360,48 @@ function openProductModal(prodId = null) {
 function closeProductModal() {
   document.getElementById("productModal").classList.remove("open");
 }
+// ==================== DUPLICATE PRODUCT ====================
+function openDuplicateProductModal(prodId) {
+  const p = adminProducts.find((x) => x.id === prodId);
+
+  if (!p) {
+    showToast("Không tìm thấy sản phẩm.", "error");
+    return;
+  }
+
+  // Mở form thêm sản phẩm mới với thông tin được sao chép
+  openProductModal();
+
+  document.getElementById("prodModalTitle").textContent =
+    "Nhân bản sản phẩm áo dài";
+
+  // Sao chép thông tin sản phẩm gốc
+  document.getElementById("pmType").value = p.loai_sp;
+  document.getElementById("pmName").value = p.ten_sp;
+  document.getElementById("pmMaterial").value = p.chat_lieu;
+  document.getElementById("pmPrice").value = p.gia_ban;
+  document.getElementById("pmPurchasePrice").value = p.gia_nhap || 0;
+  document.getElementById("pmThreshold").value = p.nguong_toi_thieu;
+  document.getElementById("pmHex").value = p.mau_hex || "#8b1e24";
+  document.getElementById("pmImageUrl").value = p.image_url || "";
+  document.getElementById("pmStatus").value = p.trang_thai;
+  document.getElementById("pmDesc").value = p.mo_ta || "";
+
+  // Để trống mã sản phẩm mới
+  document.getElementById("pmCode").value = "";
+
+  // Cho phép nhập mã mới
+  document.getElementById("pmCode").disabled = false;
+
+  // Chọn size và màu mới
+  document.getElementById("pmSize").value = "";
+  document.getElementById("pmColor").value = "";
+
+  // Số lượng tồn ban đầu bằng 0
+  document.getElementById("pmStock").value = 0;
+
+  showToast("Đã sao chép thông tin. Hãy nhập mã, size và màu mới.");
+}
 
 document.getElementById("productForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2167,6 +2414,7 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
     kich_co: document.getElementById("pmSize").value.trim(),
     mau_sac: document.getElementById("pmColor").value.trim(),
     gia_ban: Number(document.getElementById("pmPrice").value),
+    gia_nhap: Number(document.getElementById("pmPurchasePrice").value),
     so_luong_ton: Number(document.getElementById("pmStock").value),
     nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
     mau_hex: document.getElementById("pmHex").value,
@@ -2203,16 +2451,56 @@ async function deleteProduct(id) {
   }
 }
 
+
 // ==================== STOCK RECEIPTS ====================
 async function loadReceipts() {
   try {
-    const data = await apiFetch("/api/stock-receipts");
+    // Lấy giá trị bộ lọc
+    const supplier = document
+      .getElementById("receiptSupplierFilter")
+      .value.trim();
+
+    const fromDate = document
+      .getElementById("receiptFromDate")
+      .value;
+
+    const toDate = document
+      .getElementById("receiptToDate")
+      .value;
+
+    // Tạo tham số tìm kiếm
+    const params = new URLSearchParams();
+
+    if (supplier) {
+      params.append("nha_cung_cap", supplier);
+    }
+
+    if (fromDate) {
+      params.append("from_date", fromDate);
+    }
+
+    if (toDate) {
+      params.append("to_date", toDate);
+    }
+
+    // Gọi API kèm điều kiện lọc
+    const url = "/api/stock-receipts?" + params.toString();
+    const data = await apiFetch(url);
+
     const tbody = document.getElementById("receiptsBody");
     const rows = data.receipts || [];
+
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Chưa có phiếu nhập kho nào.</td></tr>`;
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="empty-state">
+            Không tìm thấy phiếu nhập kho phù hợp.
+          </td>
+        </tr>`;
       return;
     }
+
+    // Hiển thị danh sách phiếu nhập
     tbody.innerHTML = rows
       .map(
         (r) => `
@@ -2227,10 +2515,27 @@ async function loadReceipts() {
         </tr>`
       )
       .join("");
+
   } catch (err) {
     showToast(err.message, "error");
   }
 }
+
+// Sự kiện tìm kiếm phiếu nhập
+document.getElementById("btnFilterReceipts")
+  .addEventListener("click", loadReceipts);
+
+// Sự kiện xóa bộ lọc
+document.getElementById("btnResetReceiptFilter")
+  .addEventListener("click", () => {
+
+    document.getElementById("receiptSupplierFilter").value = "";
+    document.getElementById("receiptFromDate").value = "";
+    document.getElementById("receiptToDate").value = "";
+
+    loadReceipts();
+  });
+
 
 document.getElementById("receiptForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2688,6 +2993,265 @@ document.getElementById("customerForm").addEventListener("submit", async (e) => 
   }
 });
 
+// ==================== APPOINTMENTS ====================
+
+async function loadAppointments() {
+  try {
+    const ngayLoc = document.getElementById("appointmentFilterDate").value;
+    const query = ngayLoc
+      ? `?date=${encodeURIComponent(ngayLoc)}`
+      : "";
+
+    const data = await apiFetch(`/api/appointments${query}`);
+    const tbody = document.getElementById("appointmentsBody");
+    const rows = data.appointments || [];
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7">Không tìm thấy lịch hẹn.</td>
+        </tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map((a) => `
+      <tr>
+        <td><strong>${escapeHtml(a.ma_lich_hen)}</strong></td>
+        <td>${escapeHtml(a.ma_kh)}</td>
+        <td>${escapeHtml(a.ngay_thu_do)}</td>
+        <td>${escapeHtml(a.ngay_hen_giao_ao || "Chưa có")}</td>
+        <td>
+          <select
+            class="appointment-status-select"
+            data-action="status"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >
+            ${["Đã đặt", "Đã thử", "Đã giao áo", "Đã hủy"].map((status) => `
+              <option value="${status}" ${a.trang_thai === status ? "selected" : ""}>
+                ${status}
+              </option>
+            `).join("")}
+          </select>
+        </td>
+        <td>${escapeHtml(a.ghi_chu || "")}</td>
+        <td>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-action="edit"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >Sửa</button>
+
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-action="delete"
+            data-id="${escapeHtml(a.ma_lich_hen)}"
+          >Xóa</button>
+        </td>
+      </tr>
+    `).join("");
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+function resetAppointmentForm() {
+  document.getElementById("appointmentForm").reset();
+  document.getElementById("appointmentOriginalId").value = "";
+  document.getElementById("apMaLichHen").readOnly = false;
+  document.getElementById("apTrangThai").value = "Đã đặt";
+
+  document.getElementById("appointmentFormTitle").textContent =
+    "📅 Tạo lịch hẹn thử đồ";
+
+  document.getElementById("btnSubmitAppointment").textContent =
+    "+ Lưu lịch hẹn";
+
+  document.getElementById("btnResetAppointmentForm").style.display =
+    "none";
+}
+
+
+async function editAppointment(maLichHen) {
+  try {
+    const data = await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}`
+    );
+
+    const a = data.appointment;
+
+    document.getElementById("appointmentOriginalId").value =
+      a.ma_lich_hen;
+
+    document.getElementById("apMaLichHen").value =
+      a.ma_lich_hen;
+
+    document.getElementById("apMaLichHen").readOnly = true;
+
+    document.getElementById("apMaKH").value = a.ma_kh;
+    document.getElementById("apNgayThuDo").value = a.ngay_thu_do;
+    document.getElementById("apNgayGiaoAo").value =
+      a.ngay_hen_giao_ao || "";
+
+    document.getElementById("apTrangThai").value = a.trang_thai;
+    document.getElementById("apGhiChu").value = a.ghi_chu || "";
+
+    document.getElementById("appointmentFormTitle").textContent =
+      `Chỉnh sửa lịch hẹn ${a.ma_lich_hen}`;
+
+    document.getElementById("btnSubmitAppointment").textContent =
+      "💾 Cập nhật lịch hẹn";
+
+    document.getElementById("btnResetAppointmentForm").style.display =
+      "inline-block";
+
+    document.getElementById("appointmentForm").scrollIntoView({
+      behavior: "smooth",
+      block: "center"
+    });
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+document.getElementById("appointmentForm").addEventListener(
+  "submit",
+  async (e) => {
+    e.preventDefault();
+
+    const maLichHenCu =
+      document.getElementById("appointmentOriginalId").value;
+
+    const maLichHen =
+      document.getElementById("apMaLichHen").value.trim().toUpperCase();
+
+    const payload = {
+      ma_lich_hen: maLichHen,
+      ma_kh: document.getElementById("apMaKH").value.trim().toUpperCase(),
+      ngay_thu_do: document.getElementById("apNgayThuDo").value,
+      ngay_hen_giao_ao: document.getElementById("apNgayGiaoAo").value || null,
+      trang_thai: document.getElementById("apTrangThai").value,
+      ghi_chu: document.getElementById("apGhiChu").value.trim()
+    };
+
+    try {
+      if (maLichHenCu) {
+        await apiFetch(
+          `/api/appointments/${encodeURIComponent(maLichHenCu)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload)
+          }
+        );
+
+        showToast("Cập nhật lịch hẹn thành công!");
+      } else {
+        await apiFetch("/api/appointments", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+
+        showToast("Thêm lịch hẹn thành công!");
+      }
+
+      resetAppointmentForm();
+      await loadAppointments();
+
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+);
+
+
+async function updateAppointmentStatus(maLichHen, trangThai) {
+  try {
+    await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}/status`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          trang_thai: trangThai
+        })
+      }
+    );
+
+    showToast("Cập nhật trạng thái lịch hẹn thành công!");
+    await loadAppointments();
+
+  } catch (err) {
+    showToast(err.message, "error");
+    await loadAppointments();
+  }
+}
+
+
+async function deleteAppointment(maLichHen) {
+  if (!confirm(`Bạn có chắc chắn muốn xóa lịch hẹn ${maLichHen}?`)) {
+    return;
+  }
+
+  try {
+    await apiFetch(
+      `/api/appointments/${encodeURIComponent(maLichHen)}`,
+      {
+        method: "DELETE"
+      }
+    );
+
+    showToast("Xóa lịch hẹn thành công!");
+    await loadAppointments();
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+function resetAppointmentFilter() {
+  document.getElementById("appointmentFilterDate").value = "";
+  loadAppointments();
+}
+
+
+// Xử lý các nút thao tác và thay đổi trạng thái trong bảng
+document.getElementById("appointmentsBody").addEventListener(
+  "click",
+  (e) => {
+    const button = e.target.closest("button[data-action]");
+
+    if (!button) return;
+
+    const maLichHen = button.dataset.id;
+
+    if (button.dataset.action === "edit") {
+      editAppointment(maLichHen);
+    }
+
+    if (button.dataset.action === "delete") {
+      deleteAppointment(maLichHen);
+    }
+  }
+);
+
+
+document.getElementById("appointmentsBody").addEventListener(
+  "change",
+  (e) => {
+    if (e.target.dataset.action !== "status") return;
+
+    updateAppointmentStatus(
+      e.target.dataset.id,
+      e.target.value
+    );
+  }
+);
+
 // ==================== ADMIN USERS ====================
 async function loadUsers() {
   try {
@@ -2894,3 +3458,110 @@ loadCart();
 loadWishlist();
 loadSavedCustomerInfo();
 loadStoreProducts();
+
+
+// ==========================================
+// LỊCH SỬ BIẾN ĐỘNG KHO
+// ==========================================
+
+function escapeStockLog(value) {
+    return String(value ?? "").replace(
+        /[&<>"']/g,
+        char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]
+    );
+}
+
+async function loadStockLogs(page = 1) {
+    try {
+        const q = document.getElementById("stockLogSearch").value;
+        const loai = document.getElementById("stockLogType").value;
+        const tuNgay = document.getElementById("stockLogFrom").value;
+        const denNgay = document.getElementById("stockLogTo").value;
+
+        const params = new URLSearchParams({
+            q: q,
+            loai: loai,
+            tu_ngay: tuNgay,
+            den_ngay: denNgay,
+            page: page,
+            per_page: 20
+        });
+
+        const data = await apiFetch(
+            `/api/stock-logs?${params.toString()}`
+        );
+
+        const tbody = document.getElementById("stockLogsTableBody");
+
+        if (!data.success) {
+            throw new Error(data.message || "Không thể tải lịch sử kho.");
+        }
+
+        if (data.logs.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="10">Không tìm thấy lịch sử biến động kho.</td>
+                </tr>
+            `;
+            return;
+        }
+
+        const tenLoai = {
+            "NHAP_KHO": "Nhập kho",
+            "BAN_ONLINE": "Bán online",
+            "BAN_TAI_QUAY": "Bán tại quầy",
+            "HUY_DON": "Hủy đơn"
+        };
+
+        tbody.innerHTML = data.logs.map(log => {
+            const soLuong = Number(log.so_luong_thay_doi) || 0;
+
+            return `
+                <tr>
+                    <td>${escapeStockLog(log.thoi_gian)}</td>
+                    <td>${escapeStockLog(log.ma_sp)}</td>
+                    <td>${escapeStockLog(log.ten_sp)}</td>
+                    <td>${escapeStockLog(tenLoai[log.loai_bien_dong] || log.loai_bien_dong)}</td>
+                    <td>${soLuong > 0 ? "+" : ""}${soLuong}</td>
+                    <td>${escapeStockLog(log.ton_truoc)}</td>
+                    <td>${escapeStockLog(log.ton_sau)}</td>
+                    <td>${escapeStockLog(log.ma_tham_chieu)}</td>
+                    <td>${escapeStockLog(log.nguoi_thuc_hien)}</td>
+                    <td>${escapeStockLog(log.ghi_chu)}</td>
+                </tr>
+            `;
+        }).join("");
+
+        const pagination = data.pagination;
+        const paginationDiv = document.getElementById("stockLogsPagination");
+
+        paginationDiv.innerHTML = `
+            <button type="button" ${pagination.page <= 1 ? "disabled" : ""}
+                onclick="loadStockLogs(${pagination.page - 1})">
+                Trang trước
+            </button>
+
+            <span>Trang ${pagination.page} / ${pagination.pages}</span>
+
+            <button type="button" ${pagination.page >= pagination.pages ? "disabled" : ""}
+                onclick="loadStockLogs(${pagination.page + 1})">
+                Trang sau
+            </button>
+        `;
+
+    } catch (error) {
+        console.error("Lỗi tải lịch sử kho:", error);
+
+        document.getElementById("stockLogsTableBody").innerHTML = `
+            <tr>
+                <td colspan="10">Không thể tải lịch sử kho.</td>
+            </tr>
+        `;
+    }
+}

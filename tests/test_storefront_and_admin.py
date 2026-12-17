@@ -174,3 +174,44 @@ def test_checkout_same_product_with_different_sizes(client):
     assert sizes == {"S": 1, "XL": 2}
     with aodai_app.app.app_context():
         assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == stock_before - 3
+
+
+def test_product_reviews_and_material_color_filters(client):
+    catalog = client.get("/api/store/products").get_json()
+    assert len(catalog["materials"]) >= 1
+    assert len(catalog["colors"]) >= 1
+    p1 = catalog["products"][0]
+
+    # Lọc theo chất liệu & màu sắc
+    mat_res = client.get(f"/api/store/products?chat_lieu={p1['chat_lieu']}").get_json()
+    assert len(mat_res["products"]) >= 1
+    assert all(p["chat_lieu"] == p1["chat_lieu"] for p in mat_res["products"])
+
+    color_res = client.get(f"/api/store/products?mau_sac={p1['mau_sac']}").get_json()
+    assert len(color_res["products"]) >= 1
+    assert all(p["mau_sac"] == p1["mau_sac"] for p in color_res["products"])
+
+    # Chấm sao ngoài 1..5 phải báo 400
+    bad_rv = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Khách A", "so_sao": 6, "binh_luan": "Quá tốt"},
+    )
+    assert bad_rv.status_code == 400
+
+    # Gửi 2 đánh giá hợp lệ (5 sao và 4 sao -> TB 4.5)
+    r1 = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Ngọc Lan", "so_sao": 5, "binh_luan": "Vải lụa rất mát và tôn dáng!"},
+    )
+    assert r1.status_code == 201
+    r2 = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Minh Anh", "so_sao": 4, "binh_luan": "Giao hàng nhanh, màu đẹp."},
+    )
+    assert r2.status_code == 201
+    assert r2.get_json()["avg_rating"] == 4.5
+    assert r2.get_json()["review_count"] == 2
+
+    rv_list = client.get(f"/api/store/products/{p1['id']}/reviews").get_json()
+    assert rv_list["review_count"] == 2
+    assert len(rv_list["reviews"]) == 2
