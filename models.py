@@ -436,3 +436,56 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
+
+class OrderStatusHistory(db.Model):
+    __tablename__ = "order_status_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    order_id = db.Column(
+        db.Integer,
+        db.ForeignKey("don_hang.id"),
+        nullable=False,
+        index=True
+    )
+
+    trang_thai_cu = db.Column(db.Unicode(40), nullable=True)
+    trang_thai_moi = db.Column(db.Unicode(40), nullable=False)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    nguoi_thuc_hien = db.Column(db.Unicode(100), nullable=True)
+    vai_tro = db.Column(db.String(20), nullable=True)
+    ghi_chu = db.Column(db.UnicodeText, nullable=True)
+
+    thoi_gian = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    don_hang = db.relationship("Order", backref="lich_su_trang_thai")
+    user = db.relationship("User")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "ma_don_hang": self.don_hang.ma_don_hang if self.don_hang else "",
+            "trang_thai_cu": self.trang_thai_cu or "",
+            "trang_thai_moi": self.trang_thai_moi,
+            "user_id": self.user_id,
+            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Khách hàng",
+            "vai_tro": self.vai_tro or "customer",
+            "ghi_chu": self.ghi_chu or "",
+            "thoi_gian": (
+                self.thoi_gian.strftime("%d/%m/%Y %H:%M:%S")
+                if self.thoi_gian else ""
+            )
+        }
+

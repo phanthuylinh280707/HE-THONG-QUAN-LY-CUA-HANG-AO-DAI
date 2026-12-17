@@ -1686,6 +1686,269 @@ function renderOrderProgressStepper(status) {
   `;
 }
 
+
+function printTrackedInvoice(orderCode) {
+  const order = trackedOrdersCache.find(
+    (o) => o.ma_don_hang === orderCode
+  );
+
+  if (!order) {
+    showToast("Không tìm thấy dữ liệu đơn hàng.", "error");
+    return;
+  }
+
+  const invoiceWindow = window.open("", "_blank");
+
+  if (!invoiceWindow) {
+    showToast("Trình duyệt đã chặn cửa sổ hóa đơn. Hãy cho phép popup.", "error");
+    return;
+  }
+
+  const productRows = (order.items || [])
+    .map(
+      (it) => `
+        <tr>
+          <td>${escapeHtml(it.ten_sp)} (${escapeHtml(it.ma_sp)})</td>
+          <td>${escapeHtml(it.kich_co)} / ${escapeHtml(it.mau_sac)}</td>
+          <td class="center">${it.so_luong}</td>
+          <td class="right">${fmtMoney(it.don_gia)}</td>
+          <td class="right">${fmtMoney(it.thanh_tien)}</td>
+        </tr>
+      `
+    )
+    .join("");
+
+  const invoiceHtml = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="UTF-8">
+      <title>Hóa đơn ${escapeHtml(order.ma_don_hang)}</title>
+
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          max-width: 850px;
+          margin: 30px auto;
+          padding: 20px;
+          color: #333;
+        }
+
+        h1, h2 {
+          text-align: center;
+        }
+
+        h1 {
+          color: #8b1e2d;
+          font-size: 26px;
+        }
+
+        .info {
+          line-height: 1.8;
+          margin: 25px 0;
+        }
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 20px;
+        }
+
+        th, td {
+          border: 1px solid #ccc;
+          padding: 10px;
+        }
+
+        th {
+          background: #f5e9eb;
+        }
+
+        .center {
+          text-align: center;
+        }
+
+        .right {
+          text-align: right;
+        }
+
+        .total {
+          margin-top: 20px;
+          text-align: right;
+          line-height: 1.8;
+        }
+
+        .grand-total {
+          font-size: 20px;
+          font-weight: bold;
+          color: #8b1e2d;
+        }
+
+        .footer {
+          margin-top: 40px;
+          text-align: center;
+          font-style: italic;
+        }
+
+        .print-btn {
+          display: block;
+          margin: 25px auto;
+          padding: 12px 25px;
+          background: #8b1e2d;
+          color: white;
+          border: none;
+          border-radius: 5px;
+          cursor: pointer;
+        }
+
+        @media print {
+          body {
+            margin: 0;
+            padding: 10px;
+          }
+
+          .print-btn {
+            display: none;
+          }
+        }
+      </style>
+    </head>
+
+    <body>
+      <h1>HÓA ĐƠN BÁN HÀNG</h1>
+      <h2>CỬA HÀNG ÁO DÀI</h2>
+
+      <div class="info">
+        <strong>Mã đơn hàng:</strong>
+        ${escapeHtml(order.ma_don_hang)}<br>
+
+        <strong>Ngày đặt:</strong>
+        ${escapeHtml(order.ngay_dat)}<br>
+
+        <strong>Khách hàng:</strong>
+        ${escapeHtml(order.ten_khach_hang)}<br>
+
+        <strong>Số điện thoại:</strong>
+        ${escapeHtml(order.so_dien_thoai_nhan)}<br>
+
+        <strong>Địa chỉ giao hàng:</strong>
+        ${escapeHtml(order.dia_chi_giao)}<br>
+
+        <strong>Phương thức thanh toán:</strong>
+        ${escapeHtml(order.phuong_thuc_tt)}
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Sản phẩm</th>
+            <th>Size / Màu</th>
+            <th>Số lượng</th>
+            <th>Đơn giá</th>
+            <th>Thành tiền</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${productRows}
+        </tbody>
+      </table>
+
+      <div class="total">
+        ${
+          order.phi_ship > 0
+            ? `<div>Phí vận chuyển: ${fmtMoney(order.phi_ship)}</div>`
+            : ""
+        }
+
+        ${
+          order.giam_gia > 0
+            ? `<div>Giảm giá (${escapeHtml(order.ma_giam_gia || "")}): -${fmtMoney(order.giam_gia)}</div>`
+            : ""
+        }
+
+        <div class="grand-total">
+          Tổng thanh toán: ${fmtMoney(order.thanh_toan)}
+        </div>
+      </div>
+
+      <div class="footer">
+        Cảm ơn quý khách đã mua hàng!
+      </div>
+
+      <button class="print-btn" onclick="window.print()">
+        🖨️ In hóa đơn / Lưu PDF
+      </button>
+    </body>
+    </html>
+  `;
+
+  invoiceWindow.document.open();
+  invoiceWindow.document.write(invoiceHtml);
+  invoiceWindow.document.close();
+}
+
+
+        @media print {
+          body {
+            margin: 0;
+            padding: 10px;
+          }
+
+          .print-btn {
+            display: none;
+          }
+        }
+      </style>
+    </head>
+
+    <body>
+      <h1>HÓA ĐƠN BÁN HÀNG</h1>
+      <h2>CỬA HÀNG ÁO DÀI</h2>
+
+      <div class="info">
+        <strong>Mã đơn hàng:</strong> ${escapeHtml(order.ma_don_hang)}<br>
+        <strong>Ngày đặt:</strong> ${escapeHtml(order.ngay_dat)}<br>
+        <strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang)}<br>
+        <strong>Số điện thoại:</strong> ${escapeHtml(order.so_dien_thoai_nhan)}<br>
+        <strong>Địa chỉ giao hàng:</strong> ${escapeHtml(order.dia_chi_giao)}<br>
+        <strong>Phương thức thanh toán:</strong> ${escapeHtml(order.phuong_thuc_tt)}
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Sản phẩm</th>
+            <th>Số lượng</th>
+            <th>Đơn giá</th>
+            <th>Thành tiền</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${productRows}
+        </tbody>
+      </table>
+
+      <div class="total">
+        ${order.phi_ship > 0 ? `Phí vận chuyển: ${fmtMoney(order.phi_ship)}<br>` : ""}
+        ${order.giam_gia > 0 ? `Giảm giá: -${fmtMoney(order.giam_gia)}<br>` : ""}
+        Tổng thanh toán: ${fmtMoney(order.thanh_toan)}
+      </div>
+
+      <div class="footer">
+        Cảm ơn quý khách đã mua hàng!
+      </div>
+
+      <button class="print-btn" onclick="window.print()">
+        🖨️ In hóa đơn / Lưu PDF
+      </button>
+    </body>
+    </html>
+  `);
+
+  invoiceWindow.document.close();
+}
+
 async function cancelTrackedOrder(orderCode, phone) {
   if (!confirm(`Bạn chắc chắn muốn hủy đơn hàng ${orderCode}? Tồn kho sản phẩm sẽ được hoàn lại.`)) {
     return;
@@ -1728,7 +1991,15 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
               <span style="font-size:12px;color:var(--muted);margin-left:8px;">Ngày đặt: ${escapeHtml(o.ngay_dat)}</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              ${statusBadge(o.trang_thai)}
+             ${statusBadge(o.trang_thai)}
+
+<button
+    type="button"
+    class="btn btn-outline btn-sm"
+    onclick="printTrackedInvoice('${o.ma_don_hang}')"
+>
+    🖨️ In hóa đơn
+</button>
               ${
                 o.trang_thai === "Chờ xác nhận"
                   ? `<button type="button" class="btn btn-danger btn-sm" onclick="cancelTrackedOrder('${escapeHtml(o.ma_don_hang)}', '${escapeHtml(o.so_dien_thoai_nhan)}')">❌ Hủy đơn</button>`
