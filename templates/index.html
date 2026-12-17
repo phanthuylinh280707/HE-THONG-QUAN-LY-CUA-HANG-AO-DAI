@@ -43,6 +43,103 @@
         </div>
       </div>
 
+    <!-- ==================== PUBLIC APPOINTMENT BOOKING ==================== -->
+    <section id="publicAppointmentSection" class="panel appointment-booking-section">
+        <div class="panel-head">
+            <h3>Đặt lịch đến tiệm thử áo dài</h3>
+            <p>
+                Vui lòng cung cấp thông tin để cửa hàng sắp xếp
+                lịch đo và thử áo dài cho bạn.
+            </p>
+        </div>
+
+        <form id="publicAppointmentForm">
+
+            <div class="field">
+                <label for="appointmentCustomerName">
+                    Họ và tên *
+                </label>
+                <input
+                    type="text"
+                    id="appointmentCustomerName"
+                    name="ho_ten"
+                    maxlength="100"
+                    required
+                    placeholder="Nhập họ và tên"
+                />
+            </div>
+
+            <div class="field">
+                <label for="appointmentPhone">
+                    Số điện thoại *
+                </label>
+                <input
+                    type="tel"
+                    id="appointmentPhone"
+                    name="so_dien_thoai"
+                    maxlength="15"
+                    pattern="0(3|5|7|8|9)[0-9]{8}"
+                    required
+                    placeholder="Ví dụ: 0912345678"
+                />
+            </div>
+
+            <div class="field">
+                <label for="appointmentEmail">
+                    Email
+                </label>
+                <input
+                    type="email"
+                    id="appointmentEmail"
+                    name="email"
+                    maxlength="100"
+                    placeholder="Nhập email (không bắt buộc)"
+                />
+            </div>
+
+            <div class="field">
+                <label for="appointmentDate">
+                    Ngày đến đo và thử áo dài *
+                </label>
+                <input
+                    type="date"
+                    id="appointmentDate"
+                    name="ngay_thu_do"
+                    required
+                />
+            </div>
+
+            <div class="field">
+                <label for="appointmentNote">
+                    Ghi chú
+                </label>
+                <textarea
+                    id="appointmentNote"
+                    name="ghi_chu"
+                    rows="4"
+                    maxlength="500"
+                    placeholder="Nhập yêu cầu thêm nếu có..."
+                ></textarea>
+            </div>
+
+            <button
+                type="submit"
+                id="submitAppointmentBtn"
+                class="btn btn-primary"
+            >
+                Gửi yêu cầu đặt lịch
+            </button>
+
+        </form>
+
+        <div
+            id="appointmentBookingMessage"
+            role="status"
+            aria-live="polite"
+        ></div>
+    </section>
+    <!-- ==================== END PUBLIC APPOINTMENT BOOKING ==================== -->
+
       <!-- FEATURED / BEST-SELLING SECTION -->
       <div id="featuredSection" class="featured-section" style="display:none;">
         <div class="featured-head">
