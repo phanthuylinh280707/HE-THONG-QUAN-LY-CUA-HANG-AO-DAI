@@ -93,3 +93,15 @@ th {
     display: none;
   }
 }
+.copy-btn {
+  margin-left: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media print {
+  .copy-btn {
+    display: none;
+  }
+}

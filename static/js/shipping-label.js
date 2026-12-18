@@ -96,8 +96,11 @@ async function printShippingLabel(orderId) {
 
             <div class="info">
               <b>Mã đơn hàng:</b>
-              ${escapeShippingLabel(order.ma_don_hang)}
-              <br>
+<span id="shippingOrderCode">${escapeShippingLabel(order.ma_don_hang)}</span>
+<button type="button" class="copy-btn" onclick="copyShippingOrderCode()">
+  📋 Sao chép mã đơn
+</button>
+<br>
 
               <b>Ngày đặt:</b>
               ${escapeShippingLabel(order.ngay_dat)}
@@ -163,4 +166,16 @@ async function printShippingLabel(orderId) {
     printWindow.close();
     alert(error.message || "Không thể in phiếu giao hàng.");
   }
+}
+function copyShippingOrderCode() {
+  const orderCode = document.getElementById("shippingOrderCode")?.textContent?.trim();
+
+  if (!orderCode) {
+    alert("Không tìm thấy mã đơn hàng.");
+    return;
+  }
+
+  navigator.clipboard.writeText(orderCode)
+    .then(() => alert("Đã sao chép mã đơn hàng: " + orderCode))
+    .catch(() => alert("Không thể sao chép mã đơn hàng."));
 }
