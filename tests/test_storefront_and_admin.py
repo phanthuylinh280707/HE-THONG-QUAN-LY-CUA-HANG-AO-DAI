@@ -149,3 +149,199 @@ def test_price_range_filter_and_image_url(client):
     )
     assert created.status_code == 201
     assert created.get_json()["product"]["image_url"] == "https://example.com/aodai.jpg"
+
+
+def test_checkout_same_product_with_different_sizes(client):
+    p1 = client.get("/api/store/products").get_json()["products"][0]
+    stock_before = p1["so_luong_ton"]
+
+    res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Trần Thanh Mai",
+            "so_dien_thoai": "0911223344",
+            "dia_chi_giao": "TP. Huế",
+            "items": [
+                {"product_id": p1["id"], "so_luong": 1, "kich_co": "S"},
+                {"product_id": p1["id"], "so_luong": 2, "kich_co": "XL"},
+            ],
+        },
+    )
+    assert res.status_code == 201
+    order = res.get_json()["order"]
+    assert len(order["items"]) == 2
+    sizes = {it["kich_co"]: it["so_luong"] for it in order["items"]}
+    assert sizes == {"S": 1, "XL": 2}
+    with aodai_app.app.app_context():
+        assert db.session.get(AoDaiProduct, p1["id"]).so_luong_ton == stock_before - 3
+
+
+def test_product_reviews_and_material_color_filters(client):
+    catalog = client.get("/api/store/products").get_json()
+    assert len(catalog["materials"]) >= 1
+    assert len(catalog["colors"]) >= 1
+    p1 = catalog["products"][0]
+
+    # Lọc theo chất liệu & màu sắc
+    mat_res = client.get(f"/api/store/products?chat_lieu={p1['chat_lieu']}").get_json()
+    assert len(mat_res["products"]) >= 1
+    assert all(p["chat_lieu"] == p1["chat_lieu"] for p in mat_res["products"])
+
+    color_res = client.get(f"/api/store/products?mau_sac={p1['mau_sac']}").get_json()
+    assert len(color_res["products"]) >= 1
+    assert all(p["mau_sac"] == p1["mau_sac"] for p in color_res["products"])
+
+    # Chấm sao ngoài 1..5 phải báo 400
+    bad_rv = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Khách A", "so_sao": 6, "binh_luan": "Quá tốt"},
+    )
+    assert bad_rv.status_code == 400
+
+    # Gửi 2 đánh giá hợp lệ (5 sao và 4 sao -> TB 4.5)
+    r1 = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Ngọc Lan", "so_sao": 5, "binh_luan": "Vải lụa rất mát và tôn dáng!"},
+    )
+    assert r1.status_code == 201
+    r2 = client.post(
+        f"/api/store/products/{p1['id']}/reviews",
+        json={"ten_khach": "Minh Anh", "so_sao": 4, "binh_luan": "Giao hàng nhanh, màu đẹp."},
+    )
+    assert r2.status_code == 201
+    assert r2.get_json()["avg_rating"] == 4.5
+    assert r2.get_json()["review_count"] == 2
+
+    rv_list = client.get(f"/api/store/products/{p1['id']}/reviews").get_json()
+    assert rv_list["review_count"] == 2
+    assert len(rv_list["reviews"]) == 2
+
+
+def test_admin_products_filter_stock_and_sort(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    # Tao 1 san pham het hang (ton = 0) de test day du cac nhom ton kho
+    res_out = client.post(
+        "/api/products",
+        json={
+            "ma_sp": "AD098",
+            "ten_sp": "Áo Dài Hết Hàng Test",
+            "gia_ban": 500000,
+            "so_luong_ton": 0,
+            "nguong_toi_thieu": 5,
+        },
+    )
+    assert res_out.status_code == 201
+
+    all_res = client.get("/api/products").get_json()
+    assert all_res["success"] is True
+    summary = all_res["summary"]
+    assert summary["out_of_stock"] >= 1
+    assert summary["low_stock"] >= 1
+    assert summary["in_stock"] >= 1
+    assert summary["low_or_out"] == summary["low_stock"] + summary["out_of_stock"]
+
+    # Loc het hang
+    out_items = client.get("/api/products?stock_status=out_of_stock").get_json()["products"]
+    assert len(out_items) == summary["out_of_stock"]
+    assert all(p["so_luong_ton"] <= 0 for p in out_items)
+
+    # Loc sap het hang
+    low_items = client.get("/api/products?stock_status=low_stock").get_json()["products"]
+    assert len(low_items) == summary["low_stock"]
+    assert all(0 < p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_items)
+
+    # Loc sap het hoac het hang
+    low_or_out_items = client.get("/api/products?stock_status=low_or_out").get_json()["products"]
+    assert len(low_or_out_items) == summary["low_or_out"]
+    assert all(p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_or_out_items)
+
+    # Loc con hang on dinh
+    in_items = client.get("/api/products?stock_status=in_stock").get_json()["products"]
+    assert len(in_items) == summary["in_stock"]
+    assert all(p["so_luong_ton"] > p["nguong_toi_thieu"] for p in in_items)
+
+    # Sap xep theo gia tang / giam
+    price_asc = client.get("/api/products?sort=price_asc").get_json()["products"]
+    prices_asc = [p["gia_ban"] for p in price_asc]
+    assert prices_asc == sorted(prices_asc)
+
+    price_desc = client.get("/api/products?sort=price_desc").get_json()["products"]
+    prices_desc = [p["gia_ban"] for p in price_desc]
+    assert prices_desc == sorted(prices_desc, reverse=True)
+
+    # Sap xep theo ton kho tang / giam
+    stock_asc = client.get("/api/products?sort=stock_asc").get_json()["products"]
+    stocks_asc = [p["so_luong_ton"] for p in stock_asc]
+    assert stocks_asc == sorted(stocks_asc)
+
+    stock_desc = client.get("/api/products?sort=stock_desc").get_json()["products"]
+    stocks_desc = [p["so_luong_ton"] for p in stock_desc]
+    assert stocks_desc == sorted(stocks_desc, reverse=True)
+
+
+def test_product_image_upload_and_permissions(client, tmp_path):
+    import io
+    from pathlib import Path
+
+    # Nhan vien khong co quyen upload anh
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbidden = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"<svg></svg>"), "test.svg")},
+        content_type="multipart/form-data",
+    )
+    assert forbidden.status_code == 403
+
+    # Dang nhap admin
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+
+    # Tu choi dinh dang khong hop le
+    bad_ext = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"hello"), "malware.exe")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+
+    # Upload anh hop le va gan cho san pham
+    uploaded_paths = []
+    try:
+        up_res = client.post(
+            "/api/products/upload-image",
+            data={"ma_sp": "AD097", "image": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "ad097.png")},
+            content_type="multipart/form-data",
+        )
+        assert up_res.status_code == 201
+        image_url = up_res.get_json()["image_url"]
+        assert image_url.startswith("/static/images/aodai/ad097_")
+        assert image_url.endswith(".png")
+        uploaded_paths.append(Path(aodai_app.app.root_path) / image_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Upload truc tiep len san pham da co (mo phong nap anh tu thu muc)
+        p1 = client.get("/api/products").get_json()["products"][0]
+        set_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"), "AD001.svg")},
+            content_type="multipart/form-data",
+        )
+        assert set_res.status_code == 200
+        assigned_url = set_res.get_json()["image_url"]
+        assert assigned_url.startswith("/static/images/aodai/")
+        assert set_res.get_json()["product"]["image_url"] == assigned_url
+        uploaded_paths.append(Path(aodai_app.app.root_path) / assigned_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Kiem tra HTML co cac thanh phan UI moi
+        home = client.get("/")
+        assert home.status_code == 200
+        assert b"adminProdStockFilter" in home.data
+        assert b"adminProdSort" in home.data
+        assert b"folderImageModal" in home.data
+        assert b"pmImageFile" in home.data
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
