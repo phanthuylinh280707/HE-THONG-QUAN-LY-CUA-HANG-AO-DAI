@@ -1177,12 +1177,20 @@ def _ensure_missing_columns():
         is_mssql = db.engine.dialect.name == "mssql"
         add_kw = "ADD" if is_mssql else "ADD COLUMN"
         if inspector.has_table("san_pham_ao_dai"):
-            cols = {col["name"] for col in inspector.get_columns("san_pham_ao_dai")}
-            if "image_url" not in cols:
-                with db.engine.begin() as conn:
+            cols = {col["name"].lower() for col in inspector.get_columns("san_pham_ao_dai")}
+            with db.engine.begin() as conn:
+                if "image_url" not in cols:
                     conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} image_url VARCHAR(500)"))
+                if "gia_nhap" not in cols:
+                    conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} gia_nhap FLOAT NOT NULL DEFAULT 0"))
+        if inspector.has_table("users"):
+            user_cols = {col["name"].lower() for col in inspector.get_columns("users")}
+            with db.engine.begin() as conn:
+                if "last_login" not in user_cols:
+                    dt_type = "DATETIME" if is_mssql else "DATETIME"
+                    conn.execute(text(f"ALTER TABLE users {add_kw} last_login {dt_type} NULL"))
         if inspector.has_table("don_hang"):
-            order_cols = {col["name"] for col in inspector.get_columns("don_hang")}
+            order_cols = {col["name"].lower() for col in inspector.get_columns("don_hang")}
             with db.engine.begin() as conn:
                 if "phi_ship" not in order_cols:
                     conn.execute(text(f"ALTER TABLE don_hang {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
