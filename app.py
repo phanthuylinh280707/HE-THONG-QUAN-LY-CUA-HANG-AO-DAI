@@ -1,3 +1,4 @@
+import base64
 import os
 import uuid
 from datetime import datetime, timedelta, date 
@@ -251,7 +252,15 @@ def api_health():
 
 
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
+IMAGE_MIME_MAP = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+}
 MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_CLOUD_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB cho lưu vĩnh viễn trong DB
 
 
 @app.post("/api/products/upload-image")
@@ -282,10 +291,33 @@ def api_upload_product_image():
             {"success": False, "message": "Kích thước ảnh vượt quá giới hạn 5 MB."}
         ), 400
 
+    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
+
+    # Trên Cloud/Render (Linux hoặc có DATABASE_URL Postgres), lưu dạng Data URL vào DB
+    # để ảnh không bao giờ bị mất khi Render khởi động lại ổ đĩa tạm!
+    use_inline_db = (os.name != "nt" or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))) and not app.config.get("TESTING")
+    if use_inline_db:
+        if len(file_bytes) > MAX_CLOUD_INLINE_IMAGE_BYTES:
+            return jsonify(
+                {
+                    "success": False,
+                    "message": "Ảnh tải lên web online cần dưới 2 MB để lưu vĩnh viễn trong cơ sở dữ liệu.",
+                }
+            ), 400
+        mime = IMAGE_MIME_MAP.get(ext, "image/jpeg")
+        b64 = base64.b64encode(file_bytes).decode("ascii")
+        image_url = f"data:{mime};base64,{b64}"
+        return jsonify(
+            {
+                "success": True,
+                "message": "Tải ảnh áo dài thành công (sẽ lưu vĩnh viễn cùng sản phẩm)!",
+                "image_url": image_url,
+                "filename": unique_name,
+            }
+        ), 201
+
     upload_dir = os.path.join(app.root_path, "static", "uploads", "products")
     os.makedirs(upload_dir, exist_ok=True)
-
-    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
     save_path = os.path.join(upload_dir, unique_name)
     with open(save_path, "wb") as f:
         f.write(file_bytes)
@@ -1252,11 +1284,20 @@ def _ensure_missing_columns():
         text_type = "NVARCHAR(MAX)" if is_mssql else "TEXT"
 
         if inspector.has_table("san_pham_ao_dai"):
-            cols = {col["name"].lower() for col in inspector.get_columns("san_pham_ao_dai")}
+            cols_info = {col["name"].lower(): col for col in inspector.get_columns("san_pham_ao_dai")}
             with db.engine.begin() as conn:
-                if "image_url" not in cols:
-                    conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} image_url VARCHAR(500)"))
-                if "gia_nhap" not in cols:
+                if "image_url" not in cols_info:
+                    conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} image_url {text_type}"))
+                elif is_pg:
+                    # Nâng cấp từ VARCHAR(500) lên TEXT trên PostgreSQL để lưu được ảnh Data URL vĩnh viễn
+                    col_type_str = str(cols_info["image_url"].get("type", "")).lower()
+                    if "varchar" in col_type_str or "character varying" in col_type_str:
+                        conn.execute(text("ALTER TABLE san_pham_ao_dai ALTER COLUMN image_url TYPE TEXT"))
+                elif is_mssql:
+                    col_type_str = str(cols_info["image_url"].get("type", "")).lower()
+                    if "500" in col_type_str:
+                        conn.execute(text("ALTER TABLE san_pham_ao_dai ALTER COLUMN image_url NVARCHAR(MAX) NULL"))
+                if "gia_nhap" not in cols_info:
                     conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} gia_nhap FLOAT NOT NULL DEFAULT 0"))
         if inspector.has_table("users"):
             user_cols = {col["name"].lower() for col in inspector.get_columns("users")}
