@@ -699,72 +699,6 @@ def api_create_receipt():
 @inventory_bp.delete("/api/stock-receipts/<int:receipt_id>")
 @permission_required("manage_inventory")
 def api_delete_receipt(receipt_id):
-    # Tìm phiếu nhập cần xóa
-    receipt = db.session.get(StockReceipt, receipt_id)
-
-    if not receipt:
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy phiếu nhập kho."
-        }), 404
-
-    # Tìm sản phẩm liên quan
-    prod = db.session.get(AoDaiProduct, receipt.product_id)
-
-    if not prod:
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy sản phẩm liên quan."
-        }), 404
-
-    # Kiểm tra tồn kho trước khi hoàn tác phiếu nhập
-    if prod.so_luong_ton < receipt.so_luong_nhap:
-        return jsonify({
-            "success": False,
-            "message": "Không thể xóa phiếu nhập vì số lượng tồn kho hiện tại không đủ để hoàn tác."
-        }), 400
-
-    # Lưu thông tin trước khi xóa
-    ma_phieu = receipt.ma_phieu
-    so_luong = receipt.so_luong_nhap
-
-    # Ghi nhận tồn kho trước khi thay đổi
-    ton_truoc = prod.so_luong_ton
-
-    # Hoàn tác số lượng đã nhập
-    prod.so_luong_ton -= so_luong
-
-    # Ghi nhận lịch sử điều chỉnh kho
-    ghi_nhan_bien_dong_kho(
-        prod=prod,
-        loai_bien_dong="XOA_PHIEU_NHAP",
-        so_luong_thay_doi=-so_luong,
-        ton_truoc=ton_truoc,
-        ma_tham_chieu=ma_phieu,
-        ghi_chu=f"Xóa phiếu nhập {ma_phieu}",
-        user_id=current_user.id
-    )
-
-    # Xóa phiếu nhập
-    db.session.delete(receipt)
-
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        return jsonify({
-            "success": False,
-            "message": "Không thể xóa phiếu nhập. Vui lòng thử lại."
-        }), 500
-
-    return jsonify({
-        "success": True,
-        "message": f"Đã xóa phiếu nhập {ma_phieu} thành công."
-    })
-
-@inventory_bp.delete("/api/stock-receipts/<int:receipt_id>")
-@permission_required("manage_inventory")
-def api_delete_receipt(receipt_id):
     receipt = db.session.get(StockReceipt, receipt_id)
     if not receipt:
         return jsonify({
@@ -791,13 +725,21 @@ def api_delete_receipt(receipt_id):
             so_luong_thay_doi=-receipt.so_luong_nhap,
             ton_truoc=ton_truoc,
             ma_tham_chieu=receipt.ma_phieu,
-            ghi_chu="Xóa phiếu nhập kho và trừ lại tồn kho",
+            ghi_chu=f"Xóa phiếu nhập kho '{receipt.ma_phieu}' và trừ lại tồn kho",
             user_id=current_user.id,
         )
 
     ma_phieu = receipt.ma_phieu
     db.session.delete(receipt)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Không thể xóa phiếu nhập. Vui lòng thử lại."
+        }), 500
+
     return jsonify({
         "success": True,
         "message": f"Đã xóa phiếu nhập kho '{ma_phieu}' và cập nhật lại tồn kho."
