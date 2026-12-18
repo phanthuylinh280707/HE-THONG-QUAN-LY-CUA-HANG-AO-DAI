@@ -95,9 +95,11 @@ def build_odbc_connection_string(database: str | None = None) -> str:
 
 
 def build_database_uri() -> str:
-    # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình
+    # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình (PostgreSQL Cloud: Neon / Supabase / Render)
     direct_url = os.environ.get("DATABASE_URL", "").strip()
     if direct_url:
+        if direct_url.startswith("postgres://"):
+            direct_url = "postgresql://" + direct_url[len("postgres://"):]
         return direct_url
 
     # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
@@ -1237,11 +1239,18 @@ def api_update_user_role(user_id):
 # =========================================================
 
 def _ensure_missing_columns():
-    """Tự động bổ sung cột mới nếu bảng đã tồn tại từ bản trước."""
+    """Tự động bổ sung cột mới nếu bảng đã tồn tại từ bản trước (SQL Server / PostgreSQL / SQLite)."""
     try:
         inspector = inspect(db.engine)
-        is_mssql = db.engine.dialect.name == "mssql"
+        dialect = db.engine.dialect.name
+        is_mssql = dialect == "mssql"
+        is_pg = dialect == "postgresql"
         add_kw = "ADD" if is_mssql else "ADD COLUMN"
+        dt_type = "TIMESTAMP" if is_pg else "DATETIME"
+        bool_type = "BIT" if is_mssql else "BOOLEAN"
+        bool_default = "0" if is_mssql else ("FALSE" if is_pg else "0")
+        text_type = "NVARCHAR(MAX)" if is_mssql else "TEXT"
+
         if inspector.has_table("san_pham_ao_dai"):
             cols = {col["name"].lower() for col in inspector.get_columns("san_pham_ao_dai")}
             with db.engine.begin() as conn:
@@ -1253,19 +1262,17 @@ def _ensure_missing_columns():
             user_cols = {col["name"].lower() for col in inspector.get_columns("users")}
             with db.engine.begin() as conn:
                 if "last_login" not in user_cols:
-                    dt_type = "DATETIME" if is_mssql else "DATETIME"
                     conn.execute(text(f"ALTER TABLE users {add_kw} last_login {dt_type} NULL"))
-        if inspector.has_table("don_hang"):
-            order_cols = {col["name"].lower() for col in inspector.get_columns("don_hang")}
-            with db.engine.begin() as conn:
-                if "phi_ship" not in order_cols:
-                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
-                if "goi_qua" not in order_cols:
-                    bool_type = "BIT" if is_mssql else "BOOLEAN"
-                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} goi_qua {bool_type} NOT NULL DEFAULT 0"))
-                if "loi_chuc_thiep" not in order_cols:
-                    text_type = "NVARCHAR(MAX)" if is_mssql else "TEXT"
-                    conn.execute(text(f"ALTER TABLE don_hang {add_kw} loi_chuc_thiep {text_type}"))
+        for order_tbl in ("app_don_hang", "don_hang"):
+            if inspector.has_table(order_tbl):
+                order_cols = {col["name"].lower() for col in inspector.get_columns(order_tbl)}
+                with db.engine.begin() as conn:
+                    if "phi_ship" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
+                    if "goi_qua" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} goi_qua {bool_type} NOT NULL DEFAULT {bool_default}"))
+                    if "loi_chuc_thiep" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} loi_chuc_thiep {text_type}"))
     except Exception as exc:
         print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
 
