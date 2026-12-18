@@ -123,8 +123,12 @@ async function printShippingLabel(orderId) {
               ${escapeShippingLabel(order.so_dien_thoai_nhan)}
               <br>
 
-              <b>Địa chỉ giao hàng:</b>
-              ${escapeShippingLabel(order.dia_chi_giao)}
+             <b>Địa chỉ giao hàng:</b>
+<span id="shippingAddress">${escapeShippingLabel(order.dia_chi_giao)}</span>
+<button type="button" class="copy-btn" onclick="copyShippingAddress()">
+  📋 Sao chép địa chỉ
+</button>
+<br>
             </div>
           </div>
 
@@ -178,4 +182,16 @@ function copyShippingOrderCode() {
   navigator.clipboard.writeText(orderCode)
     .then(() => alert("Đã sao chép mã đơn hàng: " + orderCode))
     .catch(() => alert("Không thể sao chép mã đơn hàng."));
+}
+function copyShippingAddress() {
+  const address = document.getElementById("shippingAddress")?.textContent?.trim();
+
+  if (!address) {
+    alert("Không tìm thấy địa chỉ giao hàng.");
+    return;
+  }
+
+  navigator.clipboard.writeText(address)
+    .then(() => alert("Đã sao chép địa chỉ giao hàng!"))
+    .catch(() => alert("Không thể sao chép địa chỉ giao hàng."));
 }
