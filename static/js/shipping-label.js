@@ -82,102 +82,8 @@ async function printShippingLabel(orderId) {
       <html lang="vi">
       <head>
         <meta charset="UTF-8">
-        <title>Phiếu giao hàng ${escapeShippingLabel(order.ma_don_hang)}</title>
-
-        <style>
-          * {
-            box-sizing: border-box;
-          }
-
-          body {
-            font-family: Arial, sans-serif;
-            color: #222;
-            margin: 0;
-            padding: 25px;
-          }
-
-          .label {
-            max-width: 750px;
-            margin: auto;
-            border: 2px solid #222;
-            padding: 25px;
-          }
-
-          h1 {
-            text-align: center;
-            font-size: 24px;
-            margin: 0 0 8px;
-          }
-
-          .subtitle {
-            text-align: center;
-            margin-bottom: 25px;
-            font-size: 13px;
-          }
-
-          .section {
-            margin-bottom: 20px;
-          }
-
-          .section h3 {
-            border-bottom: 1px solid #555;
-            padding-bottom: 8px;
-            margin-bottom: 12px;
-          }
-
-          .info {
-            line-height: 1.8;
-          }
-
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 12px;
-          }
-
-          th, td {
-            border: 1px solid #555;
-            padding: 8px;
-            text-align: left;
-          }
-
-          th {
-            background: #eee;
-          }
-
-          .sub {
-            font-size: 12px;
-            color: #555;
-            margin-top: 4px;
-          }
-
-          .footer {
-            text-align: center;
-            margin-top: 30px;
-            font-weight: bold;
-          }
-
-          .print-btn {
-            display: block;
-            margin: 20px auto;
-            padding: 10px 25px;
-            cursor: pointer;
-          }
-
-          @media print {
-            body {
-              padding: 0;
-            }
-
-            .label {
-              max-width: 100%;
-            }
-
-            .print-btn {
-              display: none;
-            }
-          }
-        </style>
+        <title>Phiếu giao hàng ${escapeShippingLabel(order.ma_don_hang)}</title> 
+      <link rel="stylesheet" href="${window.location.origin}/static/css/shipping-label.css">
       </head>
 
       <body>
@@ -190,8 +96,11 @@ async function printShippingLabel(orderId) {
 
             <div class="info">
               <b>Mã đơn hàng:</b>
-              ${escapeShippingLabel(order.ma_don_hang)}
-              <br>
+<span id="shippingOrderCode">${escapeShippingLabel(order.ma_don_hang)}</span>
+<button type="button" class="copy-btn" onclick="copyShippingOrderCode()">
+  📋 Sao chép mã đơn
+</button>
+<br>
 
               <b>Ngày đặt:</b>
               ${escapeShippingLabel(order.ngay_dat)}
@@ -214,30 +123,34 @@ async function printShippingLabel(orderId) {
               ${escapeShippingLabel(order.so_dien_thoai_nhan)}
               <br>
 
-              <b>Địa chỉ giao hàng:</b>
-              ${escapeShippingLabel(order.dia_chi_giao)}
+             <b>Địa chỉ giao hàng:</b>
+<span id="shippingAddress">${escapeShippingLabel(order.dia_chi_giao)}</span>
+<button type="button" class="copy-btn" onclick="copyShippingAddress()">
+  📋 Sao chép địa chỉ
+</button>
+<br>
             </div>
           </div>
 
-          <div class="section">
-            <h3>CHI TIẾT SẢN PHẨM</h3>
+         <div class="section">
+  <h3>CHI TIẾT SẢN PHẨM</h3>
 
-            <table>
-              <thead>
-                <tr>
-                  <th>STT</th>
-                  <th>Sản phẩm</th>
-                  <th>Size</th>
-                  <th>Màu sắc</th>
-                  <th>SL</th>
-                </tr>
-              </thead>
+  <table>
+    <thead>
+      <tr>
+        <th>STT</th>
+        <th>Sản phẩm</th>
+        <th>Size</th>
+        <th>Màu sắc</th>
+        <th>Số lượng</th>
+      </tr>
+    </thead>
 
-              <tbody>
-                ${itemRows}
-              </tbody>
-            </table>
-          </div>
+    <tbody>
+      ${itemRows}
+    </tbody>
+  </table>
+</div>
 
           <div class="footer">
             Cảm ơn quý khách!
@@ -257,4 +170,28 @@ async function printShippingLabel(orderId) {
     printWindow.close();
     alert(error.message || "Không thể in phiếu giao hàng.");
   }
+}
+function copyShippingOrderCode() {
+  const orderCode = document.getElementById("shippingOrderCode")?.textContent?.trim();
+
+  if (!orderCode) {
+    alert("Không tìm thấy mã đơn hàng.");
+    return;
+  }
+
+  navigator.clipboard.writeText(orderCode)
+    .then(() => alert("Đã sao chép mã đơn hàng: " + orderCode))
+    .catch(() => alert("Không thể sao chép mã đơn hàng."));
+}
+function copyShippingAddress() {
+  const address = document.getElementById("shippingAddress")?.textContent?.trim();
+
+  if (!address) {
+    alert("Không tìm thấy địa chỉ giao hàng.");
+    return;
+  }
+
+  navigator.clipboard.writeText(address)
+    .then(() => alert("Đã sao chép địa chỉ giao hàng!"))
+    .catch(() => alert("Không thể sao chép địa chỉ giao hàng."));
 }

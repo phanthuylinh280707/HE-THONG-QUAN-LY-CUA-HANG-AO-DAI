@@ -1,0 +1,107 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  color: #222;
+  margin: 0;
+  padding: 25px;
+  background: #fff;
+}
+
+.label {
+  max-width: 750px;
+  margin: auto;
+  border: 2px solid #222;
+  padding: 25px;
+}
+
+h1 {
+  text-align: center;
+  font-size: 24px;
+  margin: 0 0 8px;
+}
+
+.subtitle {
+  text-align: center;
+  margin-bottom: 25px;
+  font-size: 13px;
+}
+
+.section {
+  margin-bottom: 20px;
+}
+
+.section h3 {
+  border-bottom: 1px solid #555;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.info {
+  line-height: 1.8;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+}
+
+th,
+td {
+  border: 1px solid #555;
+  padding: 8px;
+  text-align: left;
+}
+
+th {
+  background: #eee;
+}
+
+.sub {
+  font-size: 12px;
+  color: #555;
+  margin-top: 4px;
+}
+
+.footer {
+  text-align: center;
+  margin-top: 30px;
+  font-weight: bold;
+}
+
+.print-btn {
+  display: block;
+  margin: 20px auto;
+  padding: 10px 25px;
+  cursor: pointer;
+}
+
+@media print {
+  body {
+    padding: 0;
+  }
+
+  .label {
+    max-width: 100%;
+  }
+
+  .print-btn {
+    display: none;
+  }
+}
+.copy-btn {
+  margin-left: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media print {
+  .copy-btn {
+    display: none;
+  }
+}
