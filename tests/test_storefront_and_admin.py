@@ -280,7 +280,68 @@ def test_admin_products_filter_stock_and_sort(client):
     stocks_desc = [p["so_luong_ton"] for p in stock_desc]
     assert stocks_desc == sorted(stocks_desc, reverse=True)
 
-    home = client.get("/")
-    assert home.status_code == 200
-    assert b"adminProdStockFilter" in home.data
-    assert b"adminProdSort" in home.data
+
+def test_product_image_upload_and_permissions(client, tmp_path):
+    import io
+    from pathlib import Path
+
+    # Nhan vien khong co quyen upload anh
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbidden = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"<svg></svg>"), "test.svg")},
+        content_type="multipart/form-data",
+    )
+    assert forbidden.status_code == 403
+
+    # Dang nhap admin
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+
+    # Tu choi dinh dang khong hop le
+    bad_ext = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"hello"), "malware.exe")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+
+    # Upload anh hop le va gan cho san pham
+    uploaded_paths = []
+    try:
+        up_res = client.post(
+            "/api/products/upload-image",
+            data={"ma_sp": "AD097", "image": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "ad097.png")},
+            content_type="multipart/form-data",
+        )
+        assert up_res.status_code == 201
+        image_url = up_res.get_json()["image_url"]
+        assert image_url.startswith("/static/images/aodai/ad097_")
+        assert image_url.endswith(".png")
+        uploaded_paths.append(Path(aodai_app.app.root_path) / image_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Upload truc tiep len san pham da co (mo phong nap anh tu thu muc)
+        p1 = client.get("/api/products").get_json()["products"][0]
+        set_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"), "AD001.svg")},
+            content_type="multipart/form-data",
+        )
+        assert set_res.status_code == 200
+        assigned_url = set_res.get_json()["image_url"]
+        assert assigned_url.startswith("/static/images/aodai/")
+        assert set_res.get_json()["product"]["image_url"] == assigned_url
+        uploaded_paths.append(Path(aodai_app.app.root_path) / assigned_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Kiem tra HTML co cac thanh phan UI moi
+        home = client.get("/")
+        assert home.status_code == 200
+        assert b"adminProdStockFilter" in home.data
+        assert b"adminProdSort" in home.data
+        assert b"folderImageModal" in home.data
+        assert b"pmImageFile" in home.data
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
