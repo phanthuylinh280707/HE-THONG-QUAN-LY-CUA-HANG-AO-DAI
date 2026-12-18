@@ -3663,7 +3663,18 @@ async function openAdminOrderDetail(orderId) {
     }
   }
   if (!order) return;
-
+  const historyHtml = (order.lich_su_trang_thai || [])
+    .map(
+      (h) => `
+      <tr>
+        <td>${escapeHtml(h.trang_thai_cu || "Khởi tạo")}</td>
+        <td>${escapeHtml(h.trang_thai_moi || "")}</td>
+        <td>${escapeHtml(h.nguoi_thuc_hien || "Khách hàng")}</td>
+        <td>${escapeHtml(h.thoi_gian || "")}</td>
+        <td>${escapeHtml(h.ghi_chu || "")}</td>
+      </tr>`
+    )
+    .join("");
   const itemsHtml = (order.items || [])
     .map(
       (it, idx) => `
@@ -3706,6 +3717,23 @@ async function openAdminOrderDetail(orderId) {
           </tr>
         </thead>
         <tbody>${itemsHtml || '<tr><td colspan="5" class="empty-state">Không có sản phẩm.</td></tr>'}</tbody>
+      </table>
+    </div>
+        <h4 style="margin:16px 0 8px;">Lịch sử trạng thái đơn hàng</h4>
+    <div class="table-wrap" style="border:1px solid var(--border);border-radius:10px;margin-bottom:12px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Trạng thái cũ</th>
+            <th>Trạng thái mới</th>
+            <th>Người thực hiện</th>
+            <th>Thời gian</th>
+            <th>Ghi chú</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${historyHtml || '<tr><td colspan="5" class="empty-state">Chưa có lịch sử thay đổi trạng thái.</td></tr>'}
+        </tbody>
       </table>
     </div>
     <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:14px;">

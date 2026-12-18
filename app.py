@@ -1220,9 +1220,26 @@ def api_update_order_status(order_id):
 
     if new_status == old_status:
         return jsonify({
-            "success": True,
-            "order": order.to_dict()
-        })
+            "success": False,
+            "message": "Đơn hàng đang ở trạng thái này."
+        }), 400
+    allowed_transitions = {
+        "Chờ xác nhận": ["Đã xác nhận", "Đã hủy"],
+        "Đã xác nhận": ["Đang chuẩn bị hàng", "Đã hủy"],
+        "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
+        "Đang giao hàng": ["Hoàn thành"],
+        "Hoàn thành": [],
+        "Đã hủy": [],
+    }
+
+    if new_status not in allowed_transitions.get(old_status, []):
+        return jsonify({
+            "success": False,
+            "message": (
+                f"Không thể chuyển đơn từ '{old_status}' "
+                f"sang '{new_status}'."
+            )
+        }), 400
 
     # Hủy đơn: hoàn tồn kho
     if old_status != "Đã hủy" and new_status == "Đã hủy":
