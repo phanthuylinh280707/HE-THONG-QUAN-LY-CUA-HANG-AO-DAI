@@ -38,6 +38,7 @@ from models import (
     Customer,
     Order,
     OrderItem,
+    OrderStatusHistory,
     ProductReview,
     StockReceipt,
     StockLog,
@@ -204,7 +205,42 @@ def generate_code(prefix: str, model, column_name: str) -> str:
         if not exists:
             return candidate
         base_count += 1
+def ghi_nhan_lich_su_don_hang(
+    order,
+    trang_thai_cu,
+    trang_thai_moi,
+    nguoi_thuc_hien=None,
+    ghi_chu="",
+):
+    user_id = (
+        current_user.id
+        if getattr(current_user, "is_authenticated", False)
+        else None
+    )
 
+    vai_tro = (
+        getattr(current_user, "role", "customer")
+        if getattr(current_user, "is_authenticated", False)
+        else "customer"
+    )
+
+    ten_nguoi_thuc_hien = (
+        nguoi_thuc_hien
+        or getattr(current_user, "full_name", None)
+        or "Khách hàng"
+    )
+
+    history = OrderStatusHistory(
+        order_id=order.id,
+        trang_thai_cu=trang_thai_cu,
+        trang_thai_moi=trang_thai_moi,
+        user_id=user_id,
+        nguoi_thuc_hien=ten_nguoi_thuc_hien,
+        vai_tro=vai_tro,
+        ghi_chu=ghi_chu,
+    )
+
+    db.session.add(history)
 
 # =========================================================
 # AUTH & PERMISSION DECORATORS
@@ -1102,31 +1138,58 @@ def api_create_order():
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()}), 201
 
-
 @app.put("/api/orders/<int:order_id>/status")
 @permission_required("manage_orders")
 def api_update_order_status(order_id):
     order = db.session.get(Order, order_id)
+
     if not order:
-        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy đơn hàng."
+        }), 404
+
     new_status = (json_body().get("trang_thai") or "").strip()
+    old_status = order.trang_thai
+
     if new_status not in ORDER_STATUSES:
-        return jsonify({"success": False, "message": "Trạng thái không hợp lệ."}), 400
+        return jsonify({
+            "success": False,
+            "message": "Trạng thái không hợp lệ."
+        }), 400
 
-    # Nếu chuyển sang Đã hủy -> hoàn tồn kho cho toàn bộ sản phẩm trong đơn
-    
-    if order.trang_thai != "Đã hủy" and new_status == "Đã hủy":
+    if new_status == old_status:
+        return jsonify({
+            "success": False,
+            "message": "Đơn hàng đang ở trạng thái này."
+        }), 400
 
+    allowed_transitions = {
+        "Chờ xác nhận": ["Đã xác nhận", "Đã hủy"],
+        "Đã xác nhận": ["Đang chuẩn bị hàng", "Đã hủy"],
+        "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
+        "Đang giao hàng": ["Hoàn thành"],
+        "Hoàn thành": [],
+        "Đã hủy": [],
+    }
+
+    if new_status not in allowed_transitions.get(old_status, []):
+        return jsonify({
+            "success": False,
+            "message": (
+                f"Không thể chuyển đơn từ '{old_status}' "
+                f"sang '{new_status}'."
+            )
+        }), 400
+
+    # Hủy đơn: hoàn tồn kho
+    if old_status != "Đã hủy" and new_status == "Đã hủy":
         for item in order.items:
-
             if item.san_pham:
-
                 prod = item.san_pham
-                # Lưu tồn kho trước khi hoàn hàng
                 ton_truoc = prod.so_luong_ton
-                # Hoàn số lượng sản phẩm
                 prod.so_luong_ton += item.so_luong
-                # Ghi lịch sử hủy đơn
+
                 ghi_nhan_bien_dong_kho(
                     prod=prod,
                     loai_bien_dong="HUY_DON",
@@ -1138,57 +1201,22 @@ def api_update_order_status(order_id):
                     kich_co=item.kich_co
                 )
 
-
-    # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tổng tồn kho theo từng sản phẩm rồi trừ lại
-    elif order.trang_thai == "Đã hủy" and new_status != "Đã hủy":
-        needed_by_product = {}
-        for item in order.items:
-            if not item.san_pham:
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'.",
-                    }
-                ), 400
-            needed_by_product[item.product_id] = needed_by_product.get(item.product_id, 0) + item.so_luong
-
-        for pid, total_needed in needed_by_product.items():
-            prod = db.session.get(AoDaiProduct, pid)
-            if not prod or prod.so_luong_ton < total_needed:
-                name = prod.ten_sp if prod else f"SP#{pid}"
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"Không đủ tồn kho để khôi phục '{name}'.",
-                    }
-                ), 400
-        
-        for item in order.items:
-            prod = item.san_pham
-            ton_truoc = prod.so_luong_ton
-
-            prod.so_luong_ton -= item.so_luong
-
-            ghi_nhan_bien_dong_kho(
-                prod=prod,
-                loai_bien_dong=(
-                    "BAN_ONLINE"
-                    if order.kenh_ban == "Online"
-                    else "BAN_TAI_QUAY"
-                ),
-                so_luong_thay_doi=-item.so_luong,
-                ton_truoc=ton_truoc,
-                ma_tham_chieu=order.ma_don_hang,
-                ghi_chu="Trừ lại tồn kho khi khôi phục đơn hàng",
-                user_id=current_user.id,
-                kich_co=item.kich_co
-            )
-        
-
     order.trang_thai = new_status
-    db.session.commit()
-    return jsonify({"success": True, "order": order.to_dict()})
 
+    ghi_nhan_lich_su_don_hang(
+        order=order,
+        trang_thai_cu=old_status,
+        trang_thai_moi=new_status,
+        nguoi_thuc_hien=getattr(current_user, "full_name", None),
+        ghi_chu="Cập nhật trạng thái đơn hàng"
+    )
+
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "order": order.to_dict()
+    })
 
 # =========================================================
 # ADMIN ACCOUNT MANAGEMENT
