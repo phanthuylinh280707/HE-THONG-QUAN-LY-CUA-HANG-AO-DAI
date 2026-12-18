@@ -444,7 +444,7 @@ class OrderStatusHistory(db.Model):
 
     order_id = db.Column(
         db.Integer,
-        db.ForeignKey("don_hang.id"),
+        db.ForeignKey("app_don_hang.id"),
         nullable=False,
         index=True
     )

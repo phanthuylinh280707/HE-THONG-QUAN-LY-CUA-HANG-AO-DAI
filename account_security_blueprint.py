@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request, session
 from security.last_login_tracker import LastLoginTracker
 from security.role_switch_service import RoleSwitchService
-from security.self_password_service import SelfPasswordService
+from self_password_service import SelfPasswordService
 
 
 def create_account_security_blueprint(get_db_connection) -> Blueprint:
