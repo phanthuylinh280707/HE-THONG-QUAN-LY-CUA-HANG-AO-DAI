@@ -1553,6 +1553,7 @@ async function syncCartWithServer() {
       body: JSON.stringify({
         items: cart.map((i) => ({
           product_id: i.product_id,
+          kich_co: i.kich_co,
           so_luong: i.so_luong,
           gia_ban: i.gia_ban,
         })),
