@@ -219,25 +219,25 @@ async function printShippingLabel(orderId) {
             </div>
           </div>
 
-          <div class="section">
-            <h3>CHI TIẾT SẢN PHẨM</h3>
+         <div class="section">
+  <h3>CHI TIẾT SẢN PHẨM</h3>
 
-            <table>
-              <thead>
-                <tr>
-                  <th>STT</th>
-                  <th>Sản phẩm</th>
-                  <th>Size</th>
-                  <th>Màu sắc</th>
-                  <th>SL</th>
-                </tr>
-              </thead>
+  <table>
+    <thead>
+      <tr>
+        <th>STT</th>
+        <th>Sản phẩm</th>
+        <th>Size</th>
+        <th>Màu sắc</th>
+        <th>Số lượng</th>
+      </tr>
+    </thead>
 
-              <tbody>
-                ${itemRows}
-              </tbody>
-            </table>
-          </div>
+    <tbody>
+      ${itemRows}
+    </tbody>
+  </table>
+</div>
 
           <div class="footer">
             Cảm ơn quý khách!
