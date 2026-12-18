@@ -191,7 +191,7 @@
         <div class="panel-head">
           <h3>🔍 Tra cứu đơn hàng của bạn</h3>
         </div>
-        <form id="trackForm" class="filter-bar" style="box-shadow:none;margin-bottom:16px;">
+        <form id="trackForm" class="track-form">
           <input id="trackInput" type="text" required placeholder="Nhập mã đơn hàng (VD: DH261211001) hoặc Số điện thoại đặt hàng..." />
           <button type="submit" class="btn btn-primary">Tra cứu ngay</button>
         </form>
@@ -311,13 +311,13 @@
     <small id="charts-status" style="color: #666;">Đang tải dữ liệu biểu đồ...</small>
   </div>
 
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px;">
-    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
+  <div class="dashboard-charts-grid">
+    <div class="dashboard-chart-card">
       <h4 style="margin: 0 0 8px 0;">Doanh thu theo ngày</h4>
       <canvas id="dailyRevenueChart" height="180"></canvas>
     </div>
 
-    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
+    <div class="dashboard-chart-card">
       <h4 style="margin: 0 0 8px 0;">Tỷ trọng kênh bán (Online vs Tại quầy)</h4>
       <canvas id="channelShareChart" height="180"></canvas>
     </div>
@@ -673,7 +673,7 @@
                 <label>Email</label>
                 <input id="custEmail" type="email" placeholder="hoa@example.com" />
               </div>
-              <div class="field" style="grid-column:span 2;">
+              <div class="field grid-span-2">
                 <label>Địa chỉ</label>
                 <input id="custAddress" type="text" placeholder="Số nhà, quận/huyện, tỉnh/thành" />
               </div>
@@ -871,7 +871,7 @@
                 <label>Ngày hết hạn (trống = vô thời hạn)</label>
                 <input id="vaExpires" type="date" />
               </div>
-              <div class="field" style="grid-column:span 2;">
+              <div class="field grid-span-2">
                 <label>Mô tả hiển thị cho khách (để trống tự tạo)</label>
                 <input id="vaLabel" type="text" placeholder="VD: Giảm 10% cho đơn từ 500.000đ" />
               </div>
