@@ -3678,7 +3678,7 @@ async function openAdminOrderDetail(orderId) {
 
   document.getElementById("adminOrderDetailContent").innerHTML = `
     <h3 style="margin-bottom:10px;">Chi tiết đơn hàng <span style="color:var(--crimson);">${escapeHtml(order.ma_don_hang)}</span></h3>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;background:#faf7f2;padding:12px;border-radius:10px;border:1px solid var(--border);margin-bottom:12px;">
+    <div class="admin-order-meta-grid">
       <div>
         <div><strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang || "-")}</div>
         <div><strong>SĐT:</strong> ${escapeHtml(order.so_dien_thoai_nhan || "-")}</div>

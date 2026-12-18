@@ -826,7 +826,7 @@ body {
   color: var(--crimson);
 }
 
-.field { margin-bottom: 12px; }
+.field { margin-bottom: 12px; min-width: 0; }
 .field label {
   display: block;
   font-size: 12px;
@@ -845,8 +845,42 @@ body {
   background: #fffdfb;
 }
 
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.grid-span-2 { grid-column: span 2; }
+
+.dashboard-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.dashboard-chart-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dashboard-chart-card canvas {
+  max-width: 100%;
+}
+
+.admin-order-meta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  background: #faf7f2;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
 
 /* KPI & ADMIN TABS */
 .kpi-grid {
@@ -3293,6 +3327,14 @@ body.drawer-open {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
     padding: 28px 16px 22px;
+  }
+
+  .grid-span-2 {
+    grid-column: auto;
+  }
+
+  .admin-order-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
