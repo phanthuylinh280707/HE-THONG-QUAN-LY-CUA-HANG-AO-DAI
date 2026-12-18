@@ -795,7 +795,7 @@ def api_login():
         LastLoginTracker(_get_security_db_conn).record_login(user.id)
     except Exception:
         pass
-    return jsonify({"success": True, "message": "Đăng nhập thành..."})
+    return jsonify({"success": True, "message": "Đăng nhập thành công!", "user": user.to_dict()})
 
 
 @app.post("/api/auth/logout")
