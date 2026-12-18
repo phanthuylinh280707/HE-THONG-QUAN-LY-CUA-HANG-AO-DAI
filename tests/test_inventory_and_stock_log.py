@@ -259,3 +259,111 @@ def test_restore_cancelled_multi_size_order_blocks_negative_stock(client):
         assert prod.so_luong_ton == 2
         assert prod.so_luong_ton >= 0
     assert_stock_log_chain_consistent(pid, initial_stock=4, expected_final_stock=2)
+
+
+def test_stock_logs_api_filters_pagination_and_permissions(client):
+    """Kiểm tra API /api/stock-logs: phân quyền, lọc loại/từ khóa/ngày, phân trang."""
+    # Chưa đăng nhập -> 401
+    assert client.get("/api/stock-logs").status_code == 401
+
+    # Nhân viên không có quyền manage_inventory -> 403
+    login_as(client, "staff", "Staff@123")
+    assert client.get("/api/stock-logs").status_code == 403
+    assert client.post(
+        "/api/stock-receipts",
+        json={"nha_cung_cap": "NCC", "product_id": 1, "so_luong_nhap": 5, "don_gia_nhap": 500000},
+    ).status_code == 403
+
+    # Manager / Admin có quyền manage_inventory
+    login_as(client, "manager", "Manager@123")
+    p1 = client.get("/api/products").get_json()["products"][0]
+
+    client.post(
+        "/api/stock-receipts",
+        json={
+            "ma_phieu": "PN_LOG_01",
+            "nha_cung_cap": "Xưởng Tơ Tằm",
+            "product_id": p1["id"],
+            "so_luong_nhap": 5,
+            "don_gia_nhap": 600000,
+        },
+    )
+    client.post(
+        "/api/orders",
+        json={
+            "ten_khach_hang": "Khách Log",
+            "so_dien_thoai_nhan": "0909333444",
+            "items": [{"product_id": p1["id"], "so_luong": 2}],
+        },
+    )
+
+    # Lọc theo loại NHAP_KHO
+    res_nhap = client.get("/api/stock-logs?loai=NHAP_KHO")
+    assert res_nhap.status_code == 200
+    logs_nhap = res_nhap.get_json()["logs"]
+    assert len(logs_nhap) == 1
+    assert logs_nhap[0]["ma_tham_chieu"] == "PN_LOG_01"
+    assert logs_nhap[0]["so_luong_thay_doi"] == 5
+
+    # Lọc theo từ khóa mã tham chiếu / mã SP
+    res_q = client.get("/api/stock-logs?q=PN_LOG_01")
+    assert res_q.status_code == 200
+    assert len(res_q.get_json()["logs"]) == 1
+
+    # Lọc theo khoảng ngày hôm nay
+    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    res_date = client.get(f"/api/stock-logs?tu_ngay={today_str}&den_ngay={today_str}")
+    assert res_date.status_code == 200
+    assert res_date.get_json()["pagination"]["total"] == 2
+
+    # Ngày sai định dạng -> 400
+    assert client.get("/api/stock-logs?tu_ngay=18-12-2026").status_code == 400
+    assert client.get("/api/stock-logs?den_ngay=invalid").status_code == 400
+
+    # Phân trang per_page=1
+    res_page = client.get("/api/stock-logs?page=1&per_page=1")
+    assert res_page.status_code == 200
+    page_data = res_page.get_json()
+    assert len(page_data["logs"]) == 1
+    assert page_data["pagination"]["total"] == 2
+    assert page_data["pagination"]["pages"] == 2
+
+
+def test_stock_receipt_validation_and_threshold_alerts(client):
+    """Kiểm tra validate phiếu nhập kho và cập nhật ngưỡng cảnh báo tồn thấp."""
+    login_as(client, "admin", "Admin@123")
+    p1 = client.get("/api/products").get_json()["products"][0]
+    pid = p1["id"]
+    initial_stock = p1["so_luong_ton"]
+
+    # Thiếu thông tin / số lượng <= 0 / đơn giá âm -> 400
+    assert client.post("/api/stock-receipts", json={"nha_cung_cap": "", "product_id": pid, "so_luong_nhap": 5, "don_gia_nhap": 1000}).status_code == 400
+    assert client.post("/api/stock-receipts", json={"nha_cung_cap": "NCC", "product_id": pid, "so_luong_nhap": 0, "don_gia_nhap": 1000}).status_code == 400
+    assert client.post("/api/stock-receipts", json={"nha_cung_cap": "NCC", "product_id": pid, "so_luong_nhap": 5, "don_gia_nhap": -100}).status_code == 400
+
+    # Tạo phiếu hợp lệ rồi tạo trùng mã -> 409
+    ok = client.post(
+        "/api/stock-receipts",
+        json={"ma_phieu": "PN_DUP_01", "nha_cung_cap": "NCC A", "product_id": pid, "so_luong_nhap": 3, "don_gia_nhap": 500000},
+    )
+    assert ok.status_code == 201
+    dup = client.post(
+        "/api/stock-receipts",
+        json={"ma_phieu": "PN_DUP_01", "nha_cung_cap": "NCC B", "product_id": pid, "so_luong_nhap": 2, "don_gia_nhap": 500000},
+    )
+    assert dup.status_code == 409
+
+    with aodai_app.app.app_context():
+        assert StockReceipt.query.filter_by(ma_phieu="PN_DUP_01").count() == 1
+        assert db.session.get(AoDaiProduct, pid).so_luong_ton == initial_stock + 3
+
+    # Cập nhật ngưỡng tối thiểu cao hơn tồn hiện tại -> kích hoạt cảnh báo sắp hết
+    th_res = client.put(
+        f"/api/products/{pid}/threshold",
+        json={"nguong_toi_thieu": initial_stock + 10},
+    )
+    assert th_res.status_code == 200
+    updated = th_res.get_json()["product"]
+    assert updated["can_canh_bao"] is True
+    assert updated["trang_thai_ton"] == "Sắp hết hàng"
+    assert updated["goi_y_nhap"] == (initial_stock + 10) * 2 - (initial_stock + 3)
