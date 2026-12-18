@@ -830,23 +830,56 @@ def api_reports_top_products():
 
 @app.get("/api/orders")
 @login_required
+@app.get("/api/orders")
+@login_required
 def api_get_orders():
+    from datetime import datetime, timedelta
+
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or request.args.get("keyword") or "").strip()
+    channel = (request.args.get("channel") or "").strip()
+    from_date = (request.args.get("from_date") or "").strip()
+    to_date = (request.args.get("to_date") or "").strip()
+
     query = Order.query
+
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
+
+    if channel:
+        query = query.filter(Order.kenh_ban == channel)
+
+    if from_date:
+        start = datetime.strptime(from_date, "%Y-%m-%d")
+        query = query.filter(Order.ngay_dat >= start)
+
+    if to_date:
+        end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
+        query = query.filter(Order.ngay_dat < end)
+
     if q:
         pattern = f"%{q}%"
-        query = query.outerjoin(Customer, Order.khach_hang_id == Customer.id).filter(
+        query = query.outerjoin(
+            Customer, Order.khach_hang_id == Customer.id
+        ).filter(
             or_(
                 Order.ma_don_hang.ilike(pattern),
                 Order.so_dien_thoai_nhan.ilike(pattern),
                 Customer.ho_ten.ilike(pattern),
             )
         )
+
     rows = query.order_by(Order.id.desc()).all()
-    return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+    pending_count = Order.query.filter(
+        Order.trang_thai == "Chờ xác nhận"
+    ).count()
+
+    return jsonify({
+        "success": True,
+        "orders": [o.to_dict() for o in rows],
+        "pending_count": pending_count
+    })
 
 
 @app.get("/api/orders/<int:order_id>")

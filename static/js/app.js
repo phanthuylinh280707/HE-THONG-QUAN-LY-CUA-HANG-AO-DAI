@@ -2567,12 +2567,24 @@ let posCustomersCache = [];
 async function loadAdminOrders() {
   const status = document.getElementById("orderStatusFilter").value;
   const q = (document.getElementById("adminOrderSearch")?.value || "").trim();
+  const channel = document.getElementById("orderChannelFilter")?.value || "";
+  const fromDate = document.getElementById("orderFromDate")?.value || "";
+  const toDate = document.getElementById("orderToDate")?.value || "";
   try {
-    const params = new URLSearchParams();
+        const params = new URLSearchParams();
     params.set("status", status);
     if (q) params.set("q", q);
+    if (channel) params.set("channel", channel);
+    if (fromDate) params.set("from_date", fromDate);
+    if (toDate) params.set("to_date", toDate);
     const data = await apiFetch(`/api/orders?${params.toString()}`);
-    const rows = data.orders || [];
+    const badge = document.getElementById("pendingOrdersBadge");
+
+    if (badge) {
+      badge.textContent = data.pending_count || 0;
+      badge.style.display = Number(data.pending_count) > 0 ? "inline-block" : "none";
+    }
+  const rows = data.orders || [];
     adminOrdersCache = rows;
     const tbody = document.getElementById("adminOrdersBody");
     if (!rows.length) {
