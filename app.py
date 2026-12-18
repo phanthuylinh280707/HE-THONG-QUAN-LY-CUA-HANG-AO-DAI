@@ -1105,14 +1105,27 @@ def api_update_order_status(order_id):
                 )
 
 
-    # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tồn kho rồi trừ lại
+    # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tổng tồn kho theo từng sản phẩm rồi trừ lại
     elif order.trang_thai == "Đã hủy" and new_status != "Đã hủy":
+        needed_by_product = {}
         for item in order.items:
-            if not item.san_pham or item.san_pham.so_luong_ton < item.so_luong:
+            if not item.san_pham:
                 return jsonify(
                     {
                         "success": False,
                         "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'.",
+                    }
+                ), 400
+            needed_by_product[item.product_id] = needed_by_product.get(item.product_id, 0) + item.so_luong
+
+        for pid, total_needed in needed_by_product.items():
+            prod = db.session.get(AoDaiProduct, pid)
+            if not prod or prod.so_luong_ton < total_needed:
+                name = prod.ten_sp if prod else f"SP#{pid}"
+                return jsonify(
+                    {
+                        "success": False,
+                        "message": f"Không đủ tồn kho để khôi phục '{name}'.",
                     }
                 ), 400
         
