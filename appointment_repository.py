@@ -1,5 +1,8 @@
 import os
-import pyodbc
+try:
+    import pyodbc
+except ImportError:
+    pyodbc = None
 
 from contextlib import closing
 from appointment import LichHen
@@ -34,7 +37,8 @@ class KhoLichHen:
 
     # Ket noi voi SQL Server
     def ket_noi(self):
-
+        if pyodbc is None:
+            raise RuntimeError("SQL Server (pyodbc) không khả dụng trên môi trường này.")
         return pyodbc.connect(self.chuoi_ket_noi)
 
     # Chuyen du lieu SQL Server thanh doi tuong lich hen
