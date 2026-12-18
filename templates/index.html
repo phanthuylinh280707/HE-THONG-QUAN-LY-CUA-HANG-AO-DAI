@@ -283,8 +283,8 @@
           <div class="panel">
             <div class="panel-head">
               <h3>👗 Quản lý sản phẩm Áo Dài</h3>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input id="adminProdSearch" type="text" placeholder="Tìm mã, tên, màu..." oninput="loadAdminProducts()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;" />
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button id="btnOpenFolderImages" type="button" class="btn btn-gold btn-sm" onclick="openFolderImageModal()">🖼️ Nạp ảnh từ thư mục</button>
                 <button id="btnOpenAddProduct" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Thêm sản phẩm</button>
                 <button
   type="button"
@@ -296,16 +296,50 @@
 </button>
               </div>
             </div>
+
+            <div class="admin-prod-toolbar">
+              <div class="admin-prod-search-wrap">
+                <input id="adminProdSearch" type="text" placeholder="🔍 Tìm mã SP, tên áo dài, loại, chất liệu, màu..." oninput="onAdminProdFilterChange()" />
+              </div>
+              <select id="adminProdStockFilter" onchange="onAdminProdFilterChange()" aria-label="Lọc trạng thái tồn kho">
+                <option value="all">Tất cả tồn kho</option>
+                <option value="low_or_out">⚠️ Sắp hết &amp; Hết hàng</option>
+                <option value="low_stock">🟡 Sắp hết hàng</option>
+                <option value="out_of_stock">🔴 Hết hàng</option>
+                <option value="in_stock">🟢 Còn hàng ổn định</option>
+              </select>
+              <select id="adminProdSort" onchange="onAdminProdFilterChange()" aria-label="Sắp xếp sản phẩm">
+                <option value="default">Sắp xếp: Mặc định</option>
+                <option value="price_asc">Giá bán: Thấp → Cao</option>
+                <option value="price_desc">Giá bán: Cao → Thấp</option>
+                <option value="stock_asc">Tồn kho: Thấp → Cao</option>
+                <option value="stock_desc">Tồn kho: Cao → Thấp</option>
+              </select>
+              <button id="btnResetAdminProdFilter" type="button" class="btn btn-outline btn-sm" onclick="resetAdminProdFilters()" style="display:none;">
+                ✕ Xóa lọc
+              </button>
+            </div>
+
+            <div id="adminProdSummaryPills" class="admin-prod-pills"></div>
+
             <div class="table-wrap">
-              <table>
+              <table data-export="products">
                 <thead>
                   <tr>
                     <th>Mã SP</th>
-                    <th>Tên áo dài</th>
+                    <th>Sản phẩm</th>
                     <th>Loại / Chất liệu</th>
                     <th>Size / Màu</th>
-                    <th>Giá bán</th>
-                    <th>Tồn / Ngưỡng</th>
+                    <th>
+                      <button type="button" class="th-sort-btn" onclick="toggleAdminProdSort('price')" title="Sắp xếp theo giá bán">
+                        Giá bán <span id="sortPriceIcon" class="sort-icon">↕</span>
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" class="th-sort-btn" onclick="toggleAdminProdSort('stock')" title="Sắp xếp theo số lượng tồn kho">
+                        Tồn / Ngưỡng <span id="sortStockIcon" class="sort-icon">↕</span>
+                      </button>
+                    </th>
                     <th>Trạng thái</th>
                     <th>Thao tác</th>
                   </tr>
@@ -1068,16 +1102,23 @@
           </div>
         </div>
         <div class="field">
-          <label>Ảnh sản phẩm (chọn từ thư mục máy tính hoặc dán link URL)</label>
-          <div class="image-upload-row">
-            <input id="pmImageUrl" type="text" placeholder="/static/uploads/products/... hoặc https://..." oninput="updateProductImagePreview(this.value)" />
-            <label for="pmImageFile" class="btn btn-gold btn-sm upload-file-label">📁 Chọn ảnh từ thư mục</label>
-            <input id="pmImageFile" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,image/*" style="display:none;" onchange="handleProductImageUpload(this)" />
-          </div>
-          <div id="pmImageUploadStatus" class="upload-status-text"></div>
-          <div id="pmImagePreviewWrap" class="image-preview-box" style="display:none;">
-            <img id="pmImagePreview" src="" alt="Xem trước ảnh áo dài" />
-            <button type="button" class="btn btn-outline btn-sm" onclick="clearProductImage()">× Xóa ảnh</button>
+          <label>Hình ảnh sản phẩm (Chọn từ máy tính hoặc nhập URL)</label>
+          <div class="prod-img-picker">
+            <div id="pmImagePreviewBox" class="prod-img-preview-box">
+              <img id="pmImagePreview" alt="Xem trước ảnh áo dài" style="display:none;" />
+              <span id="pmImagePlaceholder">Chưa có ảnh</span>
+            </div>
+            <div class="prod-img-inputs">
+              <input id="pmImageUrl" type="text" placeholder="https://example.com/ao-dai.jpg hoặc /static/images/aodai/..." oninput="updateProductModalImagePreview()" />
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+                <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;">
+                  📁 Chọn ảnh từ máy tính
+                  <input id="pmImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onchange="onProductModalFileChange(event)" style="display:none;" />
+                </label>
+                <button id="pmImageClearBtn" type="button" class="btn btn-outline btn-sm" onclick="clearProductModalImage()" style="display:none;">Xóa ảnh</button>
+                <small id="pmImageFileName" style="color:var(--muted);"></small>
+              </div>
+            </div>
           </div>
         </div>
         <div class="field">
@@ -1086,9 +1127,55 @@
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
           <button type="button" class="btn btn-outline" onclick="closeProductModal()">Hủy</button>
-          <button type="submit" class="btn btn-primary">Lưu sản phẩm</button>
+          <button id="pmSubmitBtn" type="submit" class="btn btn-primary">Lưu sản phẩm</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== FOLDER IMAGE UPLOAD MODAL ==================== -->
+  <div id="folderImageModal" class="modal-backdrop" onclick="if(event.target===this) closeFolderImageModal()">
+    <div class="modal" style="max-width:780px;width:95%;">
+      <h4>🖼️ Nạp hình ảnh sản phẩm từ thư mục máy tính</h4>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">
+        Chọn cả thư mục ảnh (hoặc nhiều file ảnh) từ máy tính. Hệ thống tự động nhận diện mã sản phẩm theo tên file (VD: <code>AD001.jpg</code>, <code>ad002_sen.png</code>) hoặc cho phép bạn chọn sản phẩm muốn gán ảnh.
+      </p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+        <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">
+          📂 Chọn thư mục ảnh trên máy
+          <input id="folderImageInput" type="file" webkitdirectory directory multiple accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onchange="handleFolderImagesSelected(event)" style="display:none;" />
+        </label>
+        <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;">
+          🖼️ Chọn nhiều file ảnh
+          <input id="multiImageInput" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onchange="handleFolderImagesSelected(event)" style="display:none;" />
+        </label>
+        <span id="folderImageSummary" style="font-size:13px;color:var(--muted);align-self:center;"></span>
+      </div>
+
+      <div id="folderImagePreviewWrap" class="table-wrap" style="max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:42px;"><input id="folderSelectAll" type="checkbox" checked onchange="toggleAllFolderImageRows(this.checked)" /></th>
+              <th style="width:68px;">Xem trước</th>
+              <th>Tên file trong thư mục</th>
+              <th>Gán cho sản phẩm</th>
+              <th style="width:110px;">Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody id="folderImageBody"></tbody>
+        </table>
+      </div>
+      <div id="folderImageEmpty" class="empty-state" style="padding:24px;border:1px dashed var(--border);border-radius:10px;">
+        Chưa có ảnh nào được chọn. Hãy nhấn <strong>Chọn thư mục ảnh trên máy</strong> để bắt đầu.
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button type="button" class="btn btn-outline" onclick="closeFolderImageModal()">Đóng</button>
+        <button id="btnUploadFolderImages" type="button" class="btn btn-primary" onclick="uploadSelectedFolderImages()" disabled>
+          ⬆️ Tải lên &amp; Cập nhật ảnh
+        </button>
+      </div>
     </div>
   </div>
 

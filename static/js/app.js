@@ -2102,6 +2102,8 @@ function showAdminApp() {
   document.getElementById("tabVouchersBtn").style.display = hasPerm("manage_products") ? "inline-block" : "none";
   document.getElementById("tabUsersBtn").style.display = hasPerm("manage_accounts") ? "inline-block" : "none";
   document.getElementById("btnOpenAddProduct").style.display = hasPerm("manage_products") ? "inline-block" : "none";
+  const folderImgBtn = document.getElementById("btnOpenFolderImages");
+  if (folderImgBtn) folderImgBtn.style.display = hasPerm("manage_products") ? "inline-block" : "none";
   document.getElementById("receiptFormPanel").style.display = hasPerm("manage_inventory") ? "block" : "none";
 
   refreshAdminData();
@@ -2279,60 +2281,249 @@ async function editAlertThreshold(productId, currentThreshold) {
 }
 
 // ==================== ADMIN PRODUCTS ====================
+let allAdminProducts = [];
+let pendingModalImageFile = null;
+let pendingModalPreviewUrl = null;
+let folderImageRows = [];
+
+function findAdminProductById(prodId) {
+  return (
+    adminProducts.find((x) => x.id === prodId) ||
+    allAdminProducts.find((x) => x.id === prodId)
+  );
+}
+
+function updateAdminSortIndicators(sortVal) {
+  const priceIcon = document.getElementById("sortPriceIcon");
+  const stockIcon = document.getElementById("sortStockIcon");
+  if (priceIcon) {
+    priceIcon.textContent = sortVal === "price_asc" ? "▲" : sortVal === "price_desc" ? "▼" : "↕";
+    priceIcon.closest(".th-sort-btn")?.classList.toggle("active", sortVal.startsWith("price_"));
+  }
+  if (stockIcon) {
+    stockIcon.textContent = sortVal === "stock_asc" ? "▲" : sortVal === "stock_desc" ? "▼" : "↕";
+    stockIcon.closest(".th-sort-btn")?.classList.toggle("active", sortVal.startsWith("stock_"));
+  }
+}
+
+function renderAdminProdSummaryPills(summary, activeStatus) {
+  const container = document.getElementById("adminProdSummaryPills");
+  if (!container || !summary) return;
+  const pills = [
+    { key: "all", label: `Tất cả (${summary.total ?? 0})`, cls: "" },
+    { key: "in_stock", label: `🟢 Còn hàng (${summary.in_stock ?? 0})`, cls: "ok" },
+    { key: "low_stock", label: `🟡 Sắp hết (${summary.low_stock ?? 0})`, cls: "warn" },
+    { key: "out_of_stock", label: `🔴 Hết hàng (${summary.out_of_stock ?? 0})`, cls: "err" },
+    { key: "low_or_out", label: `⚠️ Cần nhập thêm (${summary.low_or_out ?? 0})`, cls: "warn" },
+  ];
+  container.innerHTML = pills
+    .map(
+      (p) =>
+        `<button type="button" class="admin-pill-btn ${p.cls} ${activeStatus === p.key ? "active" : ""}" onclick="setAdminProdStockFilter('${p.key}')">${escapeHtml(p.label)}</button>`
+    )
+    .join("");
+}
+
+function onAdminProdFilterChange() {
+  loadAdminProducts();
+}
+
+function setAdminProdStockFilter(status) {
+  const sel = document.getElementById("adminProdStockFilter");
+  if (sel) sel.value = status;
+  loadAdminProducts();
+}
+
+function toggleAdminProdSort(field) {
+  const sortSel = document.getElementById("adminProdSort");
+  if (!sortSel) return;
+  const cur = sortSel.value;
+  if (field === "price") {
+    sortSel.value = cur === "price_asc" ? "price_desc" : cur === "price_desc" ? "default" : "price_asc";
+  } else if (field === "stock") {
+    sortSel.value = cur === "stock_asc" ? "stock_desc" : cur === "stock_desc" ? "default" : "stock_asc";
+  }
+  loadAdminProducts();
+}
+
+function resetAdminProdFilters() {
+  const qEl = document.getElementById("adminProdSearch");
+  const stockEl = document.getElementById("adminProdStockFilter");
+  const sortEl = document.getElementById("adminProdSort");
+  if (qEl) qEl.value = "";
+  if (stockEl) stockEl.value = "all";
+  if (sortEl) sortEl.value = "default";
+  loadAdminProducts();
+}
+
 async function loadAdminProducts() {
-  const q = document.getElementById("adminProdSearch").value.trim();
+  const q = (document.getElementById("adminProdSearch")?.value || "").trim();
+  const stockStatus = document.getElementById("adminProdStockFilter")?.value || "all";
+  const sortBy = document.getElementById("adminProdSort")?.value || "default";
+
+  const resetBtn = document.getElementById("btnResetAdminProdFilter");
+  if (resetBtn) {
+    resetBtn.style.display = q || stockStatus !== "all" || sortBy !== "default" ? "inline-flex" : "none";
+  }
+  updateAdminSortIndicators(sortBy);
+
   try {
-    const data = await apiFetch(`/api/products?q=${encodeURIComponent(q)}`);
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (stockStatus && stockStatus !== "all") params.set("stock_status", stockStatus);
+    if (sortBy && sortBy !== "default") params.set("sort", sortBy);
+
+    const data = await apiFetch(`/api/products?${params.toString()}`);
     adminProducts = data.products || [];
+    if (!q && stockStatus === "all") {
+      allAdminProducts = adminProducts.slice();
+    }
+    renderAdminProdSummaryPills(data.summary, stockStatus);
     const canManage = hasPerm("manage_products");
 
     const tbody = document.getElementById("adminProductsBody");
-    tbody.innerHTML = adminProducts
-      .map(
-        (p) => `
+    if (!adminProducts.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Không tìm thấy sản phẩm phù hợp với bộ lọc hiện tại.</td></tr>`;
+    } else {
+      tbody.innerHTML = adminProducts
+        .map((p) => {
+          const hex = escapeHtml(p.mau_hex || "#8b1e24");
+          const thumbHtml = p.image_url
+            ? `<div class="admin-prod-thumb" style="background:${hex};"><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" /></div>`
+            : `<div class="admin-prod-thumb" style="background:${hex};">${escapeHtml((p.ma_sp || "").slice(0, 5))}</div>`;
+          return `
         <tr>
           <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
-          <td>${escapeHtml(p.ten_sp)}</td>
+          <td>
+            <div class="admin-prod-cell">
+              ${thumbHtml}
+              <div>
+                <div>${escapeHtml(p.ten_sp)}</div>
+                <small style="color:var(--muted);">${p.image_url ? "Có ảnh" : "Chưa có ảnh"}</small>
+              </div>
+            </div>
+          </td>
           <td>${escapeHtml(p.loai_sp)}<br/><small style="color:var(--muted);">${escapeHtml(p.chat_lieu)}</small></td>
           <td>Size ${escapeHtml(p.kich_co)} • ${escapeHtml(p.mau_sac)}</td>
           <td><strong>${fmtMoney(p.gia_ban)}</strong></td>
-          <td>${p.so_luong_ton} / <small>${p.nguong_toi_thieu}</small></td>
+          <td><strong>${p.so_luong_ton}</strong> / <small>${p.nguong_toi_thieu}</small></td>
           <td><span class="badge ${p.so_luong_ton <= 0 ? "badge-err" : p.can_canh_bao ? "badge-warn" : "badge-ok"}">${escapeHtml(p.trang_thai_ton)}</span></td>
           <td>
             ${
               canManage
-                ? `<div style="display:flex;gap:6px;">
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
-
-                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">
-                      Nhân bản
-                    </button>
-
+                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">Nhân bản</button>
                     <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
                   </div>`
                 : `<small style="color:var(--muted);">Chỉ xem</small>`
             }
           </td>
-        </tr>`
-      )
-      .join("");
+        </tr>`;
+        })
+        .join("");
+    }
 
-    // Cập nhật dropdown nhập kho
+    // Cập nhật dropdown nhập kho (ưu tiên danh sách đầy đủ)
+    const rcSource = allAdminProducts.length ? allAdminProducts : adminProducts;
     const rcSel = document.getElementById("rcProduct");
-    rcSel.innerHTML = adminProducts
-      .map((p) => `<option value="${p.id}">${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)} (tồn: ${p.so_luong_ton})</option>`)
-      .join("");
+    if (rcSel) {
+      rcSel.innerHTML = rcSource
+        .map((p) => `<option value="${p.id}">${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)} (tồn: ${p.so_luong_ton})</option>`)
+        .join("");
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
+function revokeModalPreviewUrl() {
+  if (pendingModalPreviewUrl) {
+    URL.revokeObjectURL(pendingModalPreviewUrl);
+    pendingModalPreviewUrl = null;
+  }
+}
+
+function setProductModalPreviewSrc(src) {
+  const imgEl = document.getElementById("pmImagePreview");
+  const placeholderEl = document.getElementById("pmImagePlaceholder");
+  const clearBtn = document.getElementById("pmImageClearBtn");
+  if (!imgEl || !placeholderEl) return;
+
+  if (src) {
+    imgEl.src = src;
+    imgEl.style.display = "block";
+    placeholderEl.style.display = "none";
+    if (clearBtn) clearBtn.style.display = "inline-flex";
+  } else {
+    imgEl.removeAttribute("src");
+    imgEl.style.display = "none";
+    placeholderEl.style.display = "block";
+    if (clearBtn) clearBtn.style.display = pendingModalImageFile ? "inline-flex" : "none";
+  }
+}
+
+function updateProductModalImagePreview() {
+  if (pendingModalImageFile && pendingModalPreviewUrl) {
+    setProductModalPreviewSrc(pendingModalPreviewUrl);
+    return;
+  }
+  const urlVal = (document.getElementById("pmImageUrl")?.value || "").trim();
+  setProductModalPreviewSrc(urlVal);
+}
+
+function onProductModalFileChange(event) {
+  const file = event.target?.files?.[0];
+  const fileNameEl = document.getElementById("pmImageFileName");
+  revokeModalPreviewUrl();
+  if (!file) {
+    pendingModalImageFile = null;
+    if (fileNameEl) fileNameEl.textContent = "";
+    updateProductModalImagePreview();
+    return;
+  }
+  const allowedExt = /\.(jpg|jpeg|png|webp|gif|svg)$/i;
+  if (!allowedExt.test(file.name)) {
+    showToast("Chỉ hỗ trợ ảnh .jpg, .jpeg, .png, .webp, .gif hoặc .svg.", "error");
+    event.target.value = "";
+    pendingModalImageFile = null;
+    if (fileNameEl) fileNameEl.textContent = "";
+    updateProductModalImagePreview();
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showToast("Dung lượng ảnh vượt quá giới hạn 5MB.", "error");
+    event.target.value = "";
+    pendingModalImageFile = null;
+    if (fileNameEl) fileNameEl.textContent = "";
+    updateProductModalImagePreview();
+    return;
+  }
+  pendingModalImageFile = file;
+  pendingModalPreviewUrl = URL.createObjectURL(file);
+  if (fileNameEl) fileNameEl.textContent = `Đã chọn: ${file.name}`;
+  setProductModalPreviewSrc(pendingModalPreviewUrl);
+}
+
+function clearProductModalImage() {
+  revokeModalPreviewUrl();
+  pendingModalImageFile = null;
+  const fileEl = document.getElementById("pmImageFile");
+  const urlEl = document.getElementById("pmImageUrl");
+  const fileNameEl = document.getElementById("pmImageFileName");
+  if (fileEl) fileEl.value = "";
+  if (urlEl) urlEl.value = "";
+  if (fileNameEl) fileNameEl.textContent = "";
+  setProductModalPreviewSrc("");
+}
+
 function openProductModal(prodId = null) {
   document.getElementById("productForm").reset();
+  clearProductModalImage();
   document.getElementById("pmId").value = prodId || "";
   const codeInput = document.getElementById("pmCode");
   if (prodId) {
-    const p = adminProducts.find((x) => x.id === prodId);
+    const p = findAdminProductById(prodId);
     if (!p) return;
     document.getElementById("prodModalTitle").textContent = "Cập nhật sản phẩm Áo Dài";
     codeInput.value = p.ma_sp;
@@ -2350,6 +2541,7 @@ function openProductModal(prodId = null) {
     document.getElementById("pmImageUrl").value = p.image_url || "";
     document.getElementById("pmStatus").value = p.trang_thai;
     document.getElementById("pmDesc").value = p.mo_ta || "";
+    updateProductModalImagePreview();
     updateProductImagePreview(p.image_url || "");
   } else {
     document.getElementById("prodModalTitle").textContent = "Thêm sản phẩm Áo Dài mới";
@@ -2429,11 +2621,13 @@ async function handleProductImageUpload(input) {
 }
 
 function closeProductModal() {
+  revokeModalPreviewUrl();
+  pendingModalImageFile = null;
   document.getElementById("productModal").classList.remove("open");
 }
 // ==================== DUPLICATE PRODUCT ====================
 function openDuplicateProductModal(prodId) {
-  const p = adminProducts.find((x) => x.id === prodId);
+  const p = findAdminProductById(prodId);
 
   if (!p) {
     showToast("Không tìm thấy sản phẩm.", "error");
@@ -2457,6 +2651,7 @@ function openDuplicateProductModal(prodId) {
   document.getElementById("pmImageUrl").value = p.image_url || "";
   document.getElementById("pmStatus").value = p.trang_thai;
   document.getElementById("pmDesc").value = p.mo_ta || "";
+  updateProductModalImagePreview();
 
   // Để trống mã sản phẩm mới
   document.getElementById("pmCode").value = "";
@@ -2474,27 +2669,52 @@ function openDuplicateProductModal(prodId) {
   showToast("Đã sao chép thông tin. Hãy nhập mã, size và màu mới.");
 }
 
+async function uploadProductImageFile(file, maSp = "") {
+  const formData = new FormData();
+  formData.append("image", file);
+  if (maSp) formData.append("ma_sp", maSp);
+  const res = await fetch("/api/products/upload-image", {
+    method: "POST",
+    credentials: "same-origin",
+    body: formData,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || "Không thể tải ảnh sản phẩm lên.");
+  }
+  return data.image_url;
+}
+
 document.getElementById("productForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = document.getElementById("pmId").value;
-  const payload = {
-    ma_sp: document.getElementById("pmCode").value.trim(),
-    loai_sp: document.getElementById("pmType").value.trim(),
-    ten_sp: document.getElementById("pmName").value.trim(),
-    chat_lieu: document.getElementById("pmMaterial").value.trim(),
-    kich_co: document.getElementById("pmSize").value.trim(),
-    mau_sac: document.getElementById("pmColor").value.trim(),
-    gia_ban: Number(document.getElementById("pmPrice").value),
-    gia_nhap: Number(document.getElementById("pmPurchasePrice").value),
-    so_luong_ton: Number(document.getElementById("pmStock").value),
-    nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
-    mau_hex: document.getElementById("pmHex").value,
-    image_url: document.getElementById("pmImageUrl").value.trim(),
-    trang_thai: document.getElementById("pmStatus").value,
-    mo_ta: document.getElementById("pmDesc").value.trim(),
-  };
+  const submitBtn = document.getElementById("pmSubmitBtn");
+  if (submitBtn) submitBtn.disabled = true;
 
   try {
+    let imageUrl = document.getElementById("pmImageUrl").value.trim();
+    const maSp = document.getElementById("pmCode").value.trim();
+    if (pendingModalImageFile) {
+      imageUrl = await uploadProductImageFile(pendingModalImageFile, maSp);
+    }
+
+    const payload = {
+      ma_sp: maSp,
+      loai_sp: document.getElementById("pmType").value.trim(),
+      ten_sp: document.getElementById("pmName").value.trim(),
+      chat_lieu: document.getElementById("pmMaterial").value.trim(),
+      kich_co: document.getElementById("pmSize").value.trim(),
+      mau_sac: document.getElementById("pmColor").value.trim(),
+      gia_ban: Number(document.getElementById("pmPrice").value),
+      gia_nhap: Number(document.getElementById("pmPurchasePrice").value),
+      so_luong_ton: Number(document.getElementById("pmStock").value),
+      nguong_toi_thieu: Number(document.getElementById("pmThreshold").value),
+      mau_hex: document.getElementById("pmHex").value,
+      image_url: imageUrl,
+      trang_thai: document.getElementById("pmStatus").value,
+      mo_ta: document.getElementById("pmDesc").value.trim(),
+    };
+
     if (id) {
       await apiFetch(`/api/products/${id}`, { method: "PUT", body: JSON.stringify(payload) });
       showToast("Đã cập nhật sản phẩm!");
@@ -2507,8 +2727,227 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
     loadStoreProducts();
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
+
+// ==================== FOLDER BATCH IMAGE IMPORT ====================
+function clearFolderImageRows() {
+  folderImageRows.forEach((row) => {
+    if (row.previewUrl) URL.revokeObjectURL(row.previewUrl);
+  });
+  folderImageRows = [];
+}
+
+async function openFolderImageModal() {
+  clearFolderImageRows();
+  const folderIn = document.getElementById("folderImageInput");
+  const multiIn = document.getElementById("multiImageInput");
+  if (folderIn) folderIn.value = "";
+  if (multiIn) multiIn.value = "";
+  if (!allAdminProducts.length) {
+    try {
+      const data = await apiFetch("/api/products");
+      allAdminProducts = data.products || [];
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+  renderFolderImageTable();
+  document.getElementById("folderImageModal").classList.add("open");
+}
+
+function closeFolderImageModal() {
+  clearFolderImageRows();
+  document.getElementById("folderImageModal").classList.remove("open");
+}
+
+function matchProductForImageFilename(filename, products) {
+  const baseName = String(filename || "").replace(/\.[^.]+$/, "").toUpperCase();
+  const sorted = [...products].sort((a, b) => (b.ma_sp || "").length - (a.ma_sp || "").length);
+  for (const p of sorted) {
+    const code = (p.ma_sp || "").toUpperCase();
+    if (!code) continue;
+    if (baseName === code || baseName.startsWith(code + "_") || baseName.startsWith(code + "-") || baseName.includes(code)) {
+      return p.id;
+    }
+  }
+  return "";
+}
+
+function handleFolderImagesSelected(event) {
+  const files = Array.from(event.target?.files || []);
+  clearFolderImageRows();
+  const allowedExt = /\.(jpg|jpeg|png|webp|gif|svg)$/i;
+  const products = allAdminProducts.length ? allAdminProducts : adminProducts;
+
+  let skippedCount = 0;
+  files.forEach((file, idx) => {
+    if (!allowedExt.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+      skippedCount += 1;
+      return;
+    }
+    const matchedId = matchProductForImageFilename(file.name, products);
+    folderImageRows.push({
+      id: idx,
+      file,
+      relativePath: file.webkitRelativePath || file.name,
+      previewUrl: URL.createObjectURL(file),
+      matchedProductId: matchedId ? String(matchedId) : "",
+      selected: Boolean(matchedId),
+      status: matchedId ? "ready" : "unmatched",
+      statusText: matchedId ? "Khớp mã SP" : "Chưa chọn SP",
+    });
+  });
+
+  const summaryEl = document.getElementById("folderImageSummary");
+  if (summaryEl) {
+    const matchedCount = folderImageRows.filter((r) => r.matchedProductId).length;
+    summaryEl.textContent = folderImageRows.length
+      ? `Tìm thấy ${folderImageRows.length} ảnh hợp lệ (${matchedCount} khớp mã SP${skippedCount ? `, bỏ qua ${skippedCount} file khác/quá 5MB` : ""})`
+      : "Không tìm thấy file ảnh hợp lệ nào trong lựa chọn.";
+  }
+
+  renderFolderImageTable();
+}
+
+function renderFolderImageTable() {
+  const wrap = document.getElementById("folderImagePreviewWrap");
+  const emptyEl = document.getElementById("folderImageEmpty");
+  const tbody = document.getElementById("folderImageBody");
+  const uploadBtn = document.getElementById("btnUploadFolderImages");
+  const products = allAdminProducts.length ? allAdminProducts : adminProducts;
+
+  if (!folderImageRows.length) {
+    if (wrap) wrap.style.display = "none";
+    if (emptyEl) emptyEl.style.display = "block";
+    if (uploadBtn) uploadBtn.disabled = true;
+    return;
+  }
+
+  if (wrap) wrap.style.display = "block";
+  if (emptyEl) emptyEl.style.display = "none";
+
+  tbody.innerHTML = folderImageRows
+    .map((row, idx) => {
+      const opts = `<option value="">-- Chọn sản phẩm --</option>` +
+        products
+          .map(
+            (p) =>
+              `<option value="${p.id}" ${String(p.id) === String(row.matchedProductId) ? "selected" : ""}>${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)}</option>`
+          )
+          .join("");
+      const badgeCls =
+        row.status === "done"
+          ? "badge-ok"
+          : row.status === "error"
+          ? "badge-err"
+          : row.matchedProductId
+          ? "badge-info"
+          : "badge-warn";
+      return `
+        <tr>
+          <td><input type="checkbox" ${row.selected ? "checked" : ""} onchange="onFolderRowCheck(${idx}, this.checked)" /></td>
+          <td><img class="folder-img-thumb" src="${row.previewUrl}" alt="${escapeHtml(row.file.name)}" /></td>
+          <td>
+            <div style="font-weight:600;font-size:13px;">${escapeHtml(row.file.name)}</div>
+            <small style="color:var(--muted);">${escapeHtml(row.relativePath)} (${Math.max(1, Math.round(row.file.size / 1024))} KB)</small>
+          </td>
+          <td>
+            <select onchange="onFolderRowProductChange(${idx}, this.value)" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
+              ${opts}
+            </select>
+          </td>
+          <td><span class="badge ${badgeCls}">${escapeHtml(row.statusText)}</span></td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  updateFolderUploadButtonState();
+}
+
+function updateFolderUploadButtonState() {
+  const uploadBtn = document.getElementById("btnUploadFolderImages");
+  if (!uploadBtn) return;
+  const readyCount = folderImageRows.filter((r) => r.selected && r.matchedProductId).length;
+  uploadBtn.disabled = readyCount === 0;
+  uploadBtn.textContent = readyCount > 0 ? `⬆️ Tải lên & Cập nhật (${readyCount} ảnh)` : "⬆️ Tải lên & Cập nhật ảnh";
+}
+
+function onFolderRowCheck(idx, checked) {
+  if (!folderImageRows[idx]) return;
+  folderImageRows[idx].selected = checked;
+  updateFolderUploadButtonState();
+}
+
+function onFolderRowProductChange(idx, prodId) {
+  const row = folderImageRows[idx];
+  if (!row) return;
+  row.matchedProductId = prodId;
+  row.selected = Boolean(prodId);
+  row.status = prodId ? "ready" : "unmatched";
+  row.statusText = prodId ? "Sẵn sàng" : "Chưa chọn SP";
+  renderFolderImageTable();
+}
+
+function toggleAllFolderImageRows(checked) {
+  folderImageRows.forEach((row) => {
+    row.selected = checked && Boolean(row.matchedProductId);
+  });
+  renderFolderImageTable();
+}
+
+async function uploadSelectedFolderImages() {
+  const targets = folderImageRows.filter((r) => r.selected && r.matchedProductId);
+  if (!targets.length) {
+    showToast("Vui lòng chọn ít nhất 1 ảnh đã gán sản phẩm.", "error");
+    return;
+  }
+
+  const uploadBtn = document.getElementById("btnUploadFolderImages");
+  if (uploadBtn) {
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = "⏳ Đang tải ảnh lên...";
+  }
+
+  let okCount = 0;
+  let failCount = 0;
+
+  for (const row of targets) {
+    const formData = new FormData();
+    formData.append("image", row.file);
+    try {
+      const res = await fetch(`/api/products/${row.matchedProductId}/image`, {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "Lỗi tải ảnh");
+      }
+      row.status = "done";
+      row.statusText = "Đã cập nhật";
+      row.selected = false;
+      okCount += 1;
+    } catch (err) {
+      row.status = "error";
+      row.statusText = "Lỗi tải lên";
+      failCount += 1;
+    }
+    renderFolderImageTable();
+  }
+
+  if (okCount > 0) {
+    showToast(`Đã cập nhật thành công ${okCount} ảnh sản phẩm!${failCount ? ` (${failCount} lỗi)` : ""}`);
+    await refreshAdminData();
+    await loadStoreProducts();
+  } else if (failCount > 0) {
+    showToast(`Không thể tải ${failCount} ảnh lên.`, "error");
+  }
+}
 
 async function deleteProduct(id) {
   if (!confirm("Bạn có chắc muốn xóa sản phẩm này?")) return;
