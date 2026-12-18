@@ -2984,6 +2984,8 @@ async function loadReceipts() {
       return;
     }
 
+    const canManageInv = hasPerm("manage_inventory");
+
     // Hiển thị danh sách phiếu nhập
     tbody.innerHTML = rows
       .map(
@@ -3004,21 +3006,12 @@ async function loadReceipts() {
           <td>+${r.so_luong_nhap}</td>
 
           <td>${fmtMoney(r.don_gia_nhap)}</td>
-
-          <td>
-            <strong>${fmtMoney(r.tong_tien)}</strong>
-          </td>
-
+          <td><strong>${fmtMoney(r.tong_tien)}</strong></td>
           <td>
             ${
               hasPerm("manage_inventory")
-                ? `<button
-                    type="button"
-                    class="btn btn-outline btn-sm"
-                    onclick="deleteReceipt(${Number(r.id)})">
-                    🗑 Xóa
-                  </button>`
-                : ""
+                ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteStockReceipt(${Number(r.id)}, '${escapeHtml(r.ma_phieu)}')">🗑 Xóa</button>`
+                : `<small style="color:var(--muted);">Chỉ xem</small>`
             }
           </td>
         </tr>`
@@ -3030,9 +3023,24 @@ async function loadReceipts() {
   }
 }
 
+async function deleteStockReceipt(receiptId, maPhieu = "") {
+  const label = maPhieu ? `"${maPhieu}"` : `#${receiptId}`;
+  if (!confirm(`Bạn có chắc muốn xóa phiếu nhập kho ${label}? Số lượng nhập của phiếu này sẽ được trừ lại khỏi tồn kho.`)) {
+    return;
+  }
+  try {
+    const data = await apiFetch(`/api/stock-receipts/${receiptId}`, { method: "DELETE" });
+    showToast(data.message || "Đã xóa phiếu nhập kho!");
+    refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+window.deleteReceipt = deleteStockReceipt;
 
 // ==================== SỰ KIỆN TÌM KIẾM PHIẾU NHẬP ====================
-
 document.getElementById("btnFilterReceipts")
   .addEventListener("click", loadReceipts);
 
