@@ -1887,68 +1887,6 @@ function printTrackedInvoice(orderCode) {
   invoiceWindow.document.close();
 }
 
-
-        @media print {
-          body {
-            margin: 0;
-            padding: 10px;
-          }
-
-          .print-btn {
-            display: none;
-          }
-        }
-      </style>
-    </head>
-
-    <body>
-      <h1>HÓA ĐƠN BÁN HÀNG</h1>
-      <h2>CỬA HÀNG ÁO DÀI</h2>
-
-      <div class="info">
-        <strong>Mã đơn hàng:</strong> ${escapeHtml(order.ma_don_hang)}<br>
-        <strong>Ngày đặt:</strong> ${escapeHtml(order.ngay_dat)}<br>
-        <strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang)}<br>
-        <strong>Số điện thoại:</strong> ${escapeHtml(order.so_dien_thoai_nhan)}<br>
-        <strong>Địa chỉ giao hàng:</strong> ${escapeHtml(order.dia_chi_giao)}<br>
-        <strong>Phương thức thanh toán:</strong> ${escapeHtml(order.phuong_thuc_tt)}
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Sản phẩm</th>
-            <th>Số lượng</th>
-            <th>Đơn giá</th>
-            <th>Thành tiền</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          ${productRows}
-        </tbody>
-      </table>
-
-      <div class="total">
-        ${order.phi_ship > 0 ? `Phí vận chuyển: ${fmtMoney(order.phi_ship)}<br>` : ""}
-        ${order.giam_gia > 0 ? `Giảm giá: -${fmtMoney(order.giam_gia)}<br>` : ""}
-        Tổng thanh toán: ${fmtMoney(order.thanh_toan)}
-      </div>
-
-      <div class="footer">
-        Cảm ơn quý khách đã mua hàng!
-      </div>
-
-      <button class="print-btn" onclick="window.print()">
-        🖨️ In hóa đơn / Lưu PDF
-      </button>
-    </body>
-    </html>
-  `);
-
-  invoiceWindow.document.close();
-}
-
 async function cancelTrackedOrder(orderCode, phone) {
   if (!confirm(`Bạn chắc chắn muốn hủy đơn hàng ${orderCode}? Tồn kho sản phẩm sẽ được hoàn lại.`)) {
     return;
@@ -2963,6 +2901,41 @@ async function deleteProduct(id) {
 
 
 // ==================== STOCK RECEIPTS ====================
+
+// XÓA PHIẾU NHẬP KHO
+async function deleteReceipt(receiptId) {
+  const confirmed = confirm(
+    "Bạn có chắc chắn muốn xóa phiếu nhập kho này?\n" +
+    "Số lượng tồn kho sẽ được hoàn tác."
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const data = await apiFetch(
+      `/api/stock-receipts/${receiptId}`,
+      {
+        method: "DELETE"
+      }
+    );
+
+    showToast(data.message || "Đã xóa phiếu nhập thành công!");
+
+    // Tải lại danh sách phiếu nhập
+    await loadReceipts();
+
+    // Cập nhật dữ liệu kho và cửa hàng
+    await refreshAdminData();
+    await loadStoreProducts();
+
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+
+// ==================== HIỂN THỊ LỊCH SỬ PHIẾU NHẬP ====================
+
 async function loadReceipts() {
   try {
     // Lấy giá trị bộ lọc
@@ -2993,17 +2966,18 @@ async function loadReceipts() {
       params.append("to_date", toDate);
     }
 
-    // Gọi API kèm điều kiện lọc
+    // Gọi API lấy danh sách phiếu nhập
     const url = "/api/stock-receipts?" + params.toString();
     const data = await apiFetch(url);
 
     const tbody = document.getElementById("receiptsBody");
     const rows = data.receipts || [];
 
+    // Không có dữ liệu
     if (!rows.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" class="empty-state">
+          <td colspan="8" class="empty-state">
             Không tìm thấy phiếu nhập kho phù hợp.
           </td>
         </tr>`;
@@ -3015,13 +2989,38 @@ async function loadReceipts() {
       .map(
         (r) => `
         <tr>
-          <td><strong>${escapeHtml(r.ma_phieu)}</strong></td>
+          <td>
+            <strong>${escapeHtml(r.ma_phieu)}</strong>
+          </td>
+
           <td>${escapeHtml(r.ngay_nhap)}</td>
+
           <td>${escapeHtml(r.nha_cung_cap)}</td>
-          <td>${escapeHtml(r.ma_sp)} — ${escapeHtml(r.ten_sp)}</td>
+
+          <td>
+            ${escapeHtml(r.ma_sp)} — ${escapeHtml(r.ten_sp)}
+          </td>
+
           <td>+${r.so_luong_nhap}</td>
+
           <td>${fmtMoney(r.don_gia_nhap)}</td>
-          <td><strong>${fmtMoney(r.tong_tien)}</strong></td>
+
+          <td>
+            <strong>${fmtMoney(r.tong_tien)}</strong>
+          </td>
+
+          <td>
+            ${
+              hasPerm("manage_inventory")
+                ? `<button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    onclick="deleteReceipt(${Number(r.id)})">
+                    🗑 Xóa
+                  </button>`
+                : ""
+            }
+          </td>
         </tr>`
       )
       .join("");
@@ -3031,11 +3030,15 @@ async function loadReceipts() {
   }
 }
 
-// Sự kiện tìm kiếm phiếu nhập
+
+// ==================== SỰ KIỆN TÌM KIẾM PHIẾU NHẬP ====================
+
 document.getElementById("btnFilterReceipts")
   .addEventListener("click", loadReceipts);
 
-// Sự kiện xóa bộ lọc
+
+// ==================== SỰ KIỆN XÓA BỘ LỌC ====================
+
 document.getElementById("btnResetReceiptFilter")
   .addEventListener("click", () => {
 
@@ -3047,28 +3050,37 @@ document.getElementById("btnResetReceiptFilter")
   });
 
 
-document.getElementById("receiptForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  try {
-    await apiFetch("/api/stock-receipts", {
-      method: "POST",
-      body: JSON.stringify({
-        ma_phieu: document.getElementById("rcMaPhieu").value.trim(),
-        nha_cung_cap: document.getElementById("rcNcc").value.trim(),
-        product_id: Number(document.getElementById("rcProduct").value),
-        so_luong_nhap: Number(document.getElementById("rcQty").value),
-        don_gia_nhap: Number(document.getElementById("rcPrice").value),
-        ghi_chu: document.getElementById("rcNote").value.trim(),
-      }),
-    });
-    document.getElementById("receiptForm").reset();
-    showToast("Tạo phiếu nhập thành công và đã cộng tồn kho!");
-    refreshAdminData();
-    loadStoreProducts();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-});
+// ==================== THÊM PHIẾU NHẬP KHO ====================
+
+document.getElementById("receiptForm")
+  .addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    try {
+      await apiFetch("/api/stock-receipts", {
+        method: "POST",
+        body: JSON.stringify({
+          ma_phieu: document.getElementById("rcMaPhieu").value.trim(),
+          nha_cung_cap: document.getElementById("rcNcc").value.trim(),
+          product_id: Number(document.getElementById("rcProduct").value),
+          so_luong_nhap: Number(document.getElementById("rcQty").value),
+          don_gia_nhap: Number(document.getElementById("rcPrice").value),
+          ghi_chu: document.getElementById("rcNote").value.trim(),
+        }),
+      });
+
+      document.getElementById("receiptForm").reset();
+
+      showToast("Tạo phiếu nhập thành công và đã cộng tồn kho!");
+
+      await loadReceipts();
+      await refreshAdminData();
+      await loadStoreProducts();
+
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
 
 // ==================== ADMIN ORDERS ====================
 let adminOrdersCache = [];
@@ -4113,7 +4125,8 @@ async function loadStockLogs(page = 1) {
             "NHAP_KHO": "Nhập kho",
             "BAN_ONLINE": "Bán online",
             "BAN_TAI_QUAY": "Bán tại quầy",
-            "HUY_DON": "Hủy đơn"
+            "HUY_DON": "Hủy đơn",
+            "HUY_NHAP_KHO": "Hủy phiếu nhập",
         };
 
         tbody.innerHTML = data.logs.map(log => {
