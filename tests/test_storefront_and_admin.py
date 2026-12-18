@@ -370,3 +370,20 @@ def test_day4_storefront_ui_elements(client):
     assert b"renderStoreSkeleton" in js_res.data
     assert b"recordRecentlyViewed" in js_res.data
     assert b"initScrollToTop" in js_res.data
+
+
+def test_day5_responsive_contrast_and_empty_state_assets(client):
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b"--primary" in css_res.data
+    assert b"--gold-text" in css_res.data
+    assert b".empty-state-card" in css_res.data
+    assert b":focus-visible" in css_res.data
+    assert b"@media (max-width: 768px)" in css_res.data
+    assert b"@media (max-width: 480px)" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"renderEmptyState" in js_res.data
+    assert b"resetStoreFilters" in js_res.data
+    assert b"empty-state-card" in js_res.data

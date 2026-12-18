@@ -619,6 +619,67 @@ function initScrollToTop() {
   toggleVisibility();
 }
 
+// ==================== EMPTY STATE & FILTER RESET ====================
+function renderEmptyState({
+  icon = "🌸",
+  title = "Chưa có dữ liệu",
+  description = "",
+  descriptionHtml = "",
+  actionLabel = "",
+  actionOnClick = "",
+  compact = false,
+  fullGrid = false,
+}) {
+  const descContent = descriptionHtml || escapeHtml(description);
+  const actionHtml =
+    actionLabel && actionOnClick
+      ? `<div class="empty-state-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="${actionOnClick}">
+            ${escapeHtml(actionLabel)}
+          </button>
+        </div>`
+      : "";
+  const gridStyle = fullGrid ? ' style="grid-column: 1 / -1;"' : "";
+  return `
+    <div class="empty-state-card${compact ? " compact" : ""}"${gridStyle}>
+      <div class="empty-state-icon" aria-hidden="true">${icon}</div>
+      <h4 class="empty-state-title">${escapeHtml(title)}</h4>
+      ${descContent ? `<p class="empty-state-desc">${descContent}</p>` : ""}
+      ${actionHtml}
+    </div>
+  `;
+}
+
+function resetStoreFilters() {
+  const searchEl = document.getElementById("storeSearch");
+  const clearBtn = document.getElementById("clearSearchBtn");
+  if (searchEl) searchEl.value = "";
+  if (clearBtn) clearBtn.classList.remove("visible");
+
+  const resetDefaults = {
+    storeCategory: "Tất cả",
+    storeMaterial: "Tất cả",
+    storeColor: "Tất cả",
+    storeSize: "Tất cả",
+    storeStock: "",
+    storePriceRange: "",
+    storeSort: "default",
+  };
+  Object.entries(resetDefaults).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  });
+
+  document.querySelectorAll("#quickCategoryTabs .cat-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cat === "Tất cả");
+  });
+
+  showWishlistOnly = false;
+  currentPage = 1;
+  updateWishlistUI();
+  loadStoreProducts();
+}
+
 // ==================== STOREFRONT ====================
 async function loadStoreProducts() {
   const reqSeq = ++storeLoadSeq;
@@ -700,7 +761,14 @@ async function loadStoreProducts() {
     if (reqSeq !== storeLoadSeq) return;
     const grid = document.getElementById("storeGrid");
     if (grid) {
-      grid.innerHTML = `<div class="empty-state">Không thể tải danh sách sản phẩm. Vui lòng thử lại.</div>`;
+      grid.innerHTML = renderEmptyState({
+        icon: "⚠️",
+        title: "Không thể tải danh sách sản phẩm",
+        description: "Kết nối đang gián đoạn. Vui lòng thử tải lại sau giây lát.",
+        actionLabel: "Thử tải lại",
+        actionOnClick: "loadStoreProducts()",
+        fullGrid: true,
+      });
     }
     if (!featuredProducts.length) {
       const featSection = document.getElementById("featuredSection");
@@ -755,10 +823,25 @@ function renderStoreGrid() {
     : storeProducts;
 
   if (!displayList.length) {
-    const emptyMsg = showWishlistOnly
-      ? "Bạn chưa lưu mẫu áo dài yêu thích nào (hoặc không khớp bộ lọc hiện tại)."
-      : "Không tìm thấy mẫu áo dài phù hợp.";
-    grid.innerHTML = `<div class="panel empty-state" style="grid-column:1/-1;">${emptyMsg}</div>`;
+    grid.innerHTML = showWishlistOnly
+      ? renderEmptyState({
+          icon: "🤍",
+          title: "Chưa có mẫu áo dài yêu thích",
+          description:
+            "Hãy nhấn biểu tượng trái tim trên các mẫu áo dài bạn ưng ý để lưu lại xem sau.",
+          actionLabel: "Khám phá tất cả áo dài",
+          actionOnClick: "resetStoreFilters()",
+          fullGrid: true,
+        })
+      : renderEmptyState({
+          icon: "🌸",
+          title: "Không tìm thấy mẫu áo dài phù hợp",
+          description:
+            "Thử thay đổi từ khóa tìm kiếm, khoảng giá hoặc đặt lại bộ lọc để xem toàn bộ bộ sưu tập.",
+          actionLabel: "Xóa bộ lọc & xem tất cả",
+          actionOnClick: "resetStoreFilters()",
+          fullGrid: true,
+        });
     if (pagBar) pagBar.style.display = "none";
     return;
   }
@@ -1049,7 +1132,7 @@ async function loadProductReviews(productId) {
         : "Chưa có đánh giá nào — hãy là người đầu tiên!";
 
     if (!reviews.length) {
-      listEl.innerHTML = `<div style="font-size:12px;color:var(--muted);text-align:center;padding:10px;">Chưa có nhận xét nào cho mẫu áo dài này.</div>`;
+      listEl.innerHTML = `<div class="empty-state-inline"><span>✨</span><span>Chưa có nhận xét nào cho mẫu áo dài này — hãy là người đầu tiên!</span></div>`;
       return;
     }
 
@@ -1655,7 +1738,14 @@ function renderCart() {
   }
 
   if (!cart.length) {
-    listEl.innerHTML = `<div class="empty-state">Giỏ hàng đang trống.<br/>Hãy chọn mẫu áo dài bạn yêu thích nhé!</div>`;
+    listEl.innerHTML = renderEmptyState({
+      icon: "🛍️",
+      title: "Giỏ hàng của bạn đang trống",
+      description: "Hãy chọn cho mình một mẫu áo dài ưng ý để bắt đầu đặt hàng nhé!",
+      actionLabel: "Tiếp tục xem áo dài",
+      actionOnClick: "closeCart()",
+      compact: true,
+    });
     checkoutArea.style.display = "none";
     return;
   }
@@ -2221,7 +2311,13 @@ document.getElementById("trackForm").addEventListener("submit", async (e) => {
     const orders = data.orders || [];
     trackedOrdersCache = orders;
     if (!orders.length) {
-      box.innerHTML = `<div class="empty-state">Không tìm thấy đơn hàng nào với mã/SĐT "<strong>${escapeHtml(q)}</strong>".</div>`;
+      box.innerHTML = renderEmptyState({
+        icon: "📦",
+        title: "Không tìm thấy đơn hàng",
+        descriptionHtml: `Không có đơn hàng nào khớp với mã/SĐT "<strong>${escapeHtml(q)}</strong>". Vui lòng kiểm tra lại số điện thoại hoặc mã đơn hàng.`,
+        actionLabel: "Quay lại Cửa hàng",
+        actionOnClick: "switchView('store')",
+      });
       return;
     }
 
