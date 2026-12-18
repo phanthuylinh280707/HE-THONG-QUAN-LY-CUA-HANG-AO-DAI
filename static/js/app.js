@@ -2350,11 +2350,82 @@ function openProductModal(prodId = null) {
     document.getElementById("pmImageUrl").value = p.image_url || "";
     document.getElementById("pmStatus").value = p.trang_thai;
     document.getElementById("pmDesc").value = p.mo_ta || "";
+    updateProductImagePreview(p.image_url || "");
   } else {
     document.getElementById("prodModalTitle").textContent = "Thêm sản phẩm Áo Dài mới";
     codeInput.disabled = false;
+    updateProductImagePreview("");
   }
+  const uploadStatus = document.getElementById("pmImageUploadStatus");
+  if (uploadStatus) uploadStatus.textContent = "";
+  const fileInput = document.getElementById("pmImageFile");
+  if (fileInput) fileInput.value = "";
   document.getElementById("productModal").classList.add("open");
+}
+
+function updateProductImagePreview(url) {
+  const wrap = document.getElementById("pmImagePreviewWrap");
+  const img = document.getElementById("pmImagePreview");
+  if (!wrap || !img) return;
+  const cleanUrl = (url || "").trim();
+  if (cleanUrl) {
+    img.src = cleanUrl;
+    wrap.style.display = "flex";
+  } else {
+    img.src = "";
+    wrap.style.display = "none";
+  }
+}
+
+function clearProductImage() {
+  document.getElementById("pmImageUrl").value = "";
+  const fileInput = document.getElementById("pmImageFile");
+  if (fileInput) fileInput.value = "";
+  const uploadStatus = document.getElementById("pmImageUploadStatus");
+  if (uploadStatus) uploadStatus.textContent = "";
+  updateProductImagePreview("");
+}
+
+async function handleProductImageUpload(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+
+  const statusEl = document.getElementById("pmImageUploadStatus");
+  if (statusEl) {
+    statusEl.style.color = "var(--muted)";
+    statusEl.textContent = `⏳ Đang tải ảnh "${file.name}" lên máy chủ...`;
+  }
+
+  const formData = new FormData();
+  formData.append("image", file);
+
+  try {
+    const res = await fetch("/api/products/upload-image", {
+      method: "POST",
+      credentials: "same-origin",
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || "Không thể tải ảnh lên.");
+    }
+
+    document.getElementById("pmImageUrl").value = data.image_url;
+    updateProductImagePreview(data.image_url);
+    if (statusEl) {
+      statusEl.style.color = "var(--success)";
+      statusEl.textContent = `✅ Đã tải lên thành công: ${data.filename}`;
+    }
+    showToast("Tải ảnh áo dài từ thư mục thành công!");
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = "var(--danger)";
+      statusEl.textContent = `❌ ${err.message}`;
+    }
+    showToast(err.message, "error");
+  } finally {
+    input.value = "";
+  }
 }
 
 function closeProductModal() {
