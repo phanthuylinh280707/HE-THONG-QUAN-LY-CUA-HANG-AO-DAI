@@ -317,3 +317,30 @@ def test_mid_checkout_out_of_stock_and_malformed_inputs_never_500(client):
     for path, raw_body, content_type in bad_requests:
         resp = client.post(path, data=raw_body, content_type=content_type)
         assert resp.status_code == 400, f"Expected 400 for {path} with {raw_body}, got {resp.status_code}"
+
+
+def test_cart_sync_preserves_custom_sizes_and_shares_stock(client):
+    with aodai_app.app.app_context():
+        p1 = AoDaiProduct.query.filter_by(ma_sp="AD001").first()
+        p1_id = p1.id
+        p1.so_luong_ton = 4
+        db.session.commit()
+
+    res = client.post(
+        "/api/store/cart/sync",
+        json={
+            "items": [
+                {"product_id": p1_id, "kich_co": "S", "so_luong": 2, "gia_ban": 1450000},
+                {"product_id": p1_id, "kich_co": "L", "so_luong": 3, "gia_ban": 1450000},
+            ]
+        },
+    )
+    assert res.status_code == 200
+    data = res.get_json()
+    items = data["items"]
+    assert len(items) == 2
+    assert items[0]["kich_co"] == "S"
+    assert items[0]["so_luong"] == 2
+    assert items[1]["kich_co"] == "L"
+    assert items[1]["so_luong"] == 2  # Tổng tồn chỉ còn 4 -> dòng 2 tự điều chỉnh xuống 2
+    assert items[1]["stock_adjusted"] is True
