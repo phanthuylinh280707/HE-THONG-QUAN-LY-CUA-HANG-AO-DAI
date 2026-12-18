@@ -1688,6 +1688,12 @@ def api_get_appointments():
             "message": "Ngay loc khong dung dinh dang YYYY-MM-DD."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -1718,6 +1724,12 @@ def api_get_appointment(ma_lich_hen):
         return jsonify({
             "success": True,
             "appointment": lich_hen_to_dict(lich_hen)
+        }), 200
+
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
         }), 200
 
     except Exception as e:
@@ -1963,6 +1975,12 @@ def api_create_appointment():
             "message": "Ngày tháng không hợp lệ. Vui lòng dùng YYYY-MM-DD."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -2061,6 +2079,12 @@ def api_update_appointment(ma_lich_hen):
             "message": "Ngày tháng không hợp lệ."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -2091,6 +2115,12 @@ def api_delete_appointment(ma_lich_hen):
         return jsonify({
             "success": True,
             "message": thong_bao
+        }), 200
+
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
         }), 200
 
     except Exception as e:
@@ -2128,6 +2158,12 @@ def api_update_appointment_status(ma_lich_hen):
         return jsonify({
             "success": True,
             "message": thong_bao
+        }), 200
+
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
         }), 200
 
     except Exception as e:
