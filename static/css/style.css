@@ -980,8 +980,10 @@ th {
 /* PRODUCT DETAIL MODAL */
 .detail-modal {
   max-width: 760px;
+  max-height: 90vh;
   padding: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   position: relative;
 }
 
