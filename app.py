@@ -248,9 +248,20 @@ def ghi_nhan_lich_su_don_hang(
         else "customer"
     )
 
+    if nguoi_thuc_hien is not None and not isinstance(nguoi_thuc_hien, str):
+        nguoi_thuc_hien = (
+            getattr(nguoi_thuc_hien, "full_name", None)
+            or getattr(nguoi_thuc_hien, "username", None)
+        )
+
     ten_nguoi_thuc_hien = (
         nguoi_thuc_hien
-        or getattr(current_user, "full_name", None)
+        or (
+            getattr(current_user, "full_name", None)
+            or getattr(current_user, "username", None)
+            if getattr(current_user, "is_authenticated", False)
+            else None
+        )
         or "Khách hàng"
     )
 
@@ -696,7 +707,11 @@ def api_store_cancel_order(ma_don_hang):
     if old_status != new_status:
         order.trang_thai = new_status
 
-        actor = current_user if getattr(current_user, "is_authenticated", False) else None
+        actor = (
+            getattr(current_user, "full_name", None) or getattr(current_user, "username", None)
+            if getattr(current_user, "is_authenticated", False)
+            else "Khách hàng"
+        )
 
         note_parts = ["Khách tự hủy đơn tại trang Tra cứu"]
         if reason:
@@ -1184,27 +1199,9 @@ def api_update_order_status(order_id):
 
     if new_status == old_status:
         return jsonify({
-            "success": False,
-            "message": "Đơn hàng đang ở trạng thái này."
-        }), 400
-
-    allowed_transitions = {
-        "Chờ xác nhận": ["Đã xác nhận", "Đã hủy"],
-        "Đã xác nhận": ["Đang chuẩn bị hàng", "Đã hủy"],
-        "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
-        "Đang giao hàng": ["Hoàn thành"],
-        "Hoàn thành": [],
-        "Đã hủy": [],
-    }
-
-    if new_status not in allowed_transitions.get(old_status, []):
-        return jsonify({
-            "success": False,
-            "message": (
-                f"Không thể chuyển đơn từ '{old_status}' "
-                f"sang '{new_status}'."
-            )
-        }), 400
+            "success": True,
+            "order": order.to_dict()
+        })
 
     # Hủy đơn: hoàn tồn kho
     if old_status != "Đã hủy" and new_status == "Đã hủy":
@@ -1224,6 +1221,46 @@ def api_update_order_status(order_id):
                     user_id=current_user.id,
                     kich_co=item.kich_co
                 )
+
+    # Khôi phục đơn từ Đã hủy: kiểm tra đủ tổng tồn kho theo từng sản phẩm rồi trừ lại
+    elif old_status == "Đã hủy" and new_status != "Đã hủy":
+        needed_by_product = {}
+        for item in order.items:
+            if not item.san_pham:
+                return jsonify({
+                    "success": False,
+                    "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'."
+                }), 400
+            needed_by_product[item.product_id] = needed_by_product.get(item.product_id, 0) + item.so_luong
+
+        for pid, total_needed in needed_by_product.items():
+            prod = db.session.get(AoDaiProduct, pid)
+            if not prod or prod.so_luong_ton < total_needed:
+                name = prod.ten_sp if prod else f"SP#{pid}"
+                return jsonify({
+                    "success": False,
+                    "message": f"Không đủ tồn kho để khôi phục '{name}'."
+                }), 400
+
+        for item in order.items:
+            prod = item.san_pham
+            ton_truoc = prod.so_luong_ton
+            prod.so_luong_ton -= item.so_luong
+
+            ghi_nhan_bien_dong_kho(
+                prod=prod,
+                loai_bien_dong=(
+                    "BAN_ONLINE"
+                    if order.kenh_ban == "Online"
+                    else "BAN_TAI_QUAY"
+                ),
+                so_luong_thay_doi=-item.so_luong,
+                ton_truoc=ton_truoc,
+                ma_tham_chieu=order.ma_don_hang,
+                ghi_chu="Trừ lại tồn kho khi khôi phục đơn hàng",
+                user_id=current_user.id,
+                kich_co=item.kich_co
+            )
 
     order.trang_thai = new_status
 
