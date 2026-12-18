@@ -1,4 +1,5 @@
 import base64
+import importlib.util
 import os
 import uuid
 from datetime import datetime, timedelta, date 
@@ -109,7 +110,7 @@ def _sanitize_database_url(raw_url: str) -> str:
         url = "postgresql://" + url[len("postgres://"):]
 
     # Loại bỏ tham số channel_binding mà một số bản psycopg2/libpq trên Render không hỗ trợ
-    if url.startswith("postgresql://"):
+    if url.startswith("postgresql"):
         parts = urlsplit(url)
         query_items = [
             (k, v)
@@ -119,7 +120,27 @@ def _sanitize_database_url(raw_url: str) -> str:
         url = urlunsplit(
             (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
         )
+
+        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại
+        has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
+        has_psycopg = importlib.util.find_spec("psycopg") is not None
+        if url.startswith("postgresql://") and not has_psycopg2 and has_psycopg:
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        elif url.startswith("postgresql+psycopg://") and not has_psycopg and has_psycopg2:
+            url = "postgresql://" + url[len("postgresql+psycopg://"):]
     return url
+
+
+def _describe_database_target(uri: str) -> str:
+    """Trả về tên nguồn DB đã che thông tin nhạy cảm để hiển thị khi khởi động."""
+    if uri.startswith("postgresql"):
+        host = urlsplit(uri).hostname or "cloud-postgres"
+        return f"PostgreSQL Cloud ({host})"
+    if uri.startswith("mssql+pyodbc"):
+        server = os.environ.get("SQL_SERVER", r".\SQLEXPRESS").strip()
+        db_name = os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai").strip()
+        return f"SQL Server ({server} / {db_name})"
+    return f"SQLite ({uri})"
 
 
 def build_database_uri() -> str:
@@ -2211,6 +2232,7 @@ def api_update_appointment_status(ma_lich_hen):
         }), 500
 
 if __name__ == "__main__":
+    print(f"[Database] Đang kết nối tới: {_describe_database_target(app.config.get('SQLALCHEMY_DATABASE_URI', ''))}")
     init_database()
     port = int(os.environ.get("PORT", 5000))
     app.run(
