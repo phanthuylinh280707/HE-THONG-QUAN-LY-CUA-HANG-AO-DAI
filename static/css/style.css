@@ -926,9 +926,27 @@ th {
   background: rgba(20, 12, 11, 0.55);
   z-index: 140;
   display: none;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-backdrop.open {
+  display: flex;
+}
+
+.detail-modal {
+  max-width: 760px;
+  width: 100%;
+  max-height: none;
+  height: auto;
+  padding: 0;
+  overflow: visible;
+  position: relative;
+  flex-shrink: 0;
+  margin: auto 0;
 }
 
 .modal-backdrop.open { display: flex; }
