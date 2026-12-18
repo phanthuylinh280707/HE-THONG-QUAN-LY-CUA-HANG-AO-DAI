@@ -33,13 +33,67 @@
   <main class="container">
     <!-- ==================== 1. STOREFRONT VIEW ==================== -->
     <section id="view-store" class="section-view active">
-      <div class="hero">
-        <div>
-          <h2>Bộ Sưu Tập Áo Dài Thủ Công 2026</h2>
-          <p>
-            Chọn mẫu áo dài ưng ý, thêm vào giỏ hàng và đặt mua trực tuyến nhanh chóng.
-            Hỗ trợ giao hàng toàn quốc, kiểm tra hàng trước khi thanh toán.
-          </p>
+      <div id="heroSlider" class="hero-slider" role="region" aria-label="Bộ sưu tập áo dài nổi bật">
+        <div id="heroSlidesTrack" class="hero-slides">
+          <div class="hero-slide theme-tet active" data-slide-index="0">
+            <div class="hero-slide-content">
+              <span class="hero-badge">🌸 Bộ Sưu Tập Xuân 2026</span>
+              <h2>Áo Dài Tết Rực Rỡ &amp; Cách Tân</h2>
+              <p>
+                Sắc mai đào, gấm hoa và tơ lụa thêu tay tôn vinh nét đẹp rạng rỡ ngày đầu năm mới.
+                Hỗ trợ giao hàng toàn quốc, kiểm tra hàng trước khi thanh toán.
+              </p>
+              <div class="hero-actions">
+                <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài cách tân')">
+                  Khám phá BST Tết →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-slide theme-wedding" data-slide-index="1">
+            <div class="hero-slide-content">
+              <span class="hero-badge">💍 Bộ Sưu Tập Cưới Hỏi</span>
+              <h2>Áo Dài Cưới Son Sắc &amp; Sang Trọng</h2>
+              <p>
+                Gấm thượng hải, lụa tơ tằm đính kết tinh xảo cho ngày trọng đại thêm trọn vẹn và lộng lẫy.
+                Tư vấn số đo tận tâm, hỗ trợ chỉnh sửa theo vóc dáng.
+              </p>
+              <div class="hero-actions">
+                <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài cưới hỏi')">
+                  Xem BST Cưới Hỏi →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-slide theme-heritage" data-slide-index="2">
+            <div class="hero-slide-content">
+              <span class="hero-badge">🏛️ Di Sản Thủ Công Việt</span>
+              <h2>Áo Dài Truyền Thống &amp; Tơ Lụa Cổ Điển</h2>
+              <p>
+                Phom dáng chít eo cổ điển chuẩn mực trên nền lụa Hà Đông mềm mại, giữ trọn hồn Việt
+                qua từng đường kim mũi chỉ thủ công.
+              </p>
+              <div class="hero-actions">
+                <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài truyền thống')">
+                  Xem BST Truyền Thống →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button id="heroPrevBtn" type="button" class="hero-nav-btn hero-prev" aria-label="Slide trước">‹</button>
+        <button id="heroNextBtn" type="button" class="hero-nav-btn hero-next" aria-label="Slide sau">›</button>
+
+        <div id="heroSliderDots" class="hero-dots" aria-label="Chọn bộ sưu tập">
+          <button type="button" class="hero-dot active" data-slide="0" aria-label="Bộ sưu tập Tết"></button>
+          <button type="button" class="hero-dot" data-slide="1" aria-label="Bộ sưu tập Cưới"></button>
+          <button type="button" class="hero-dot" data-slide="2" aria-label="Bộ sưu tập Truyền thống"></button>
+        </div>
+
+        <div class="hero-voucher-bar">
           <div id="voucherStrip" class="voucher-strip"></div>
         </div>
       </div>
@@ -116,6 +170,19 @@
         </div>
         <div id="paginationControls" class="pagination-controls"></div>
       </div>
+
+      <section id="recentlyViewedSection" class="recently-viewed-section hidden" aria-label="Sản phẩm vừa xem">
+        <div class="recent-header">
+          <div>
+            <h3>👀 Sản phẩm vừa xem</h3>
+            <p class="recent-subtitle">Các mẫu áo dài bạn vừa mở xem chi tiết gần đây</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="clearRecentlyViewed()">
+            Xóa lịch sử xem
+          </button>
+        </div>
+        <div id="recentlyViewedGrid" class="recent-viewed-grid"></div>
+      </section>
     </section>
 
     <!-- ==================== 2. ORDER LOOKUP VIEW ==================== -->
@@ -1308,6 +1375,10 @@
       © 2026 Tiệm Áo Dài Di Sản — Hệ Thống Quản Lý & Bán Hàng Áo Dài Trực Tuyến.
     </div>
   </footer>
+
+  <button id="scrollToTopBtn" type="button" class="scroll-top-btn" onclick="scrollToPageTop()" title="Cuộn lên đầu trang" aria-label="Cuộn lên đầu trang">
+    ↑
+  </button>
 
   <div id="toast" class="toast"></div>
   <div id="printInvoiceArea" class="print-invoice-area" aria-hidden="true"></div>

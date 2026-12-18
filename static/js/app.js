@@ -2,6 +2,7 @@ const CART_STORAGE_KEY = "aodai_store_cart_v2";
 const WISHLIST_STORAGE_KEY = "aodai_store_wishlist_v1";
 const CUSTOMER_INFO_STORAGE_KEY = "aodai_customer_info_v1";
 const RECENT_ORDERS_STORAGE_KEY = "aodai_recent_orders_v1";
+const RECENTLY_VIEWED_STORAGE_KEY = "aodai_recently_viewed_v1";
 const VN_PHONE_REGEX = /^0(?:3|5|7|8|9)\d{8}$/;
 const EMAIL_REGEX = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const ORDER_STATUSES = [
@@ -42,6 +43,10 @@ let sharedProductHandled = false;
 let appliedVoucher = { code: "", discount: 0 };
 let lastOrderCode = "";
 let filtersInitialized = false;
+let recentlyViewed = [];
+let heroSlideIndex = 0;
+let heroSlideTimer = null;
+let storeLoadSeq = 0;
 
 const AVAILABLE_SIZES = ["S", "M", "L", "XL", "May đo"];
 
@@ -335,8 +340,293 @@ function goToStorePage(page) {
   if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+// ==================== HERO SLIDER ====================
+function goToHeroSlide(index) {
+  const track = document.getElementById("heroSlidesTrack");
+  const slides = document.querySelectorAll("#heroSlidesTrack .hero-slide");
+  const dots = document.querySelectorAll("#heroSliderDots .hero-dot");
+  if (!track || !slides.length) return;
+
+  heroSlideIndex = ((index % slides.length) + slides.length) % slides.length;
+  track.style.transform = `translateX(-${heroSlideIndex * 100}%)`;
+
+  slides.forEach((slide, idx) => slide.classList.toggle("active", idx === heroSlideIndex));
+  dots.forEach((dot, idx) => dot.classList.toggle("active", idx === heroSlideIndex));
+}
+
+function nextHeroSlide() {
+  goToHeroSlide(heroSlideIndex + 1);
+}
+
+function prevHeroSlide() {
+  goToHeroSlide(heroSlideIndex - 1);
+}
+
+function stopHeroAutoSlide() {
+  if (heroSlideTimer) {
+    clearInterval(heroSlideTimer);
+    heroSlideTimer = null;
+  }
+}
+
+function startHeroAutoSlide() {
+  stopHeroAutoSlide();
+  const slides = document.querySelectorAll("#heroSlidesTrack .hero-slide");
+  if (slides.length <= 1) return;
+  heroSlideTimer = setInterval(() => {
+    nextHeroSlide();
+  }, 5000);
+}
+
+function exploreCollection(category) {
+  selectQuickCategory(category);
+  const anchor = document.getElementById("catalogAnchor");
+  if (anchor) {
+    anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function initHeroSlider() {
+  const slider = document.getElementById("heroSlider");
+  const prevBtn = document.getElementById("heroPrevBtn");
+  const nextBtn = document.getElementById("heroNextBtn");
+  const dots = document.querySelectorAll("#heroSliderDots .hero-dot");
+  if (!slider) return;
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      prevHeroSlide();
+      startHeroAutoSlide();
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      nextHeroSlide();
+      startHeroAutoSlide();
+    });
+  }
+  dots.forEach((dot) => {
+    dot.addEventListener("click", () => {
+      const idx = parseInt(dot.dataset.slide || "0", 10);
+      goToHeroSlide(idx);
+      startHeroAutoSlide();
+    });
+  });
+
+  slider.addEventListener("mouseenter", stopHeroAutoSlide);
+  slider.addEventListener("mouseleave", startHeroAutoSlide);
+
+  let touchStartX = 0;
+  slider.addEventListener(
+    "touchstart",
+    (e) => {
+      touchStartX = e.changedTouches?.[0]?.clientX || 0;
+    },
+    { passive: true }
+  );
+  slider.addEventListener(
+    "touchend",
+    (e) => {
+      const touchEndX = e.changedTouches?.[0]?.clientX || 0;
+      const diff = touchStartX - touchEndX;
+      if (Math.abs(diff) > 40) {
+        if (diff > 0) nextHeroSlide();
+        else prevHeroSlide();
+        startHeroAutoSlide();
+      }
+    },
+    { passive: true }
+  );
+
+  goToHeroSlide(0);
+  startHeroAutoSlide();
+}
+
+// ==================== SKELETON LOADING ====================
+function renderStoreSkeleton(count = 6) {
+  const grid = document.getElementById("storeGrid");
+  const pagBar = document.getElementById("storePaginationBar");
+  if (!grid) return;
+  if (pagBar) pagBar.style.display = "none";
+
+  grid.innerHTML = Array.from({ length: count })
+    .map(
+      () => `
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-media"></div>
+          <div class="skeleton-body">
+            <div class="skeleton-line w-40"></div>
+            <div class="skeleton-line w-80"></div>
+            <div class="skeleton-line w-60"></div>
+            <div class="skeleton-pill-row">
+              <div class="skeleton-pill"></div>
+              <div class="skeleton-pill"></div>
+              <div class="skeleton-pill"></div>
+            </div>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+}
+
+function renderFeaturedSkeleton(count = 3) {
+  const section = document.getElementById("featuredSection");
+  const grid = document.getElementById("featuredGrid");
+  if (!section || !grid) return;
+  section.style.display = "block";
+
+  grid.innerHTML = Array.from({ length: count })
+    .map(
+      () => `
+        <div class="featured-skeleton-card" aria-hidden="true">
+          <div class="skeleton-media"></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:8px;">
+            <div class="skeleton-line w-40"></div>
+            <div class="skeleton-line w-80"></div>
+            <div class="skeleton-line w-60"></div>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+}
+
+// ==================== RECENTLY VIEWED ====================
+function loadRecentlyViewed() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RECENTLY_VIEWED_STORAGE_KEY) || "[]");
+    recentlyViewed = Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+  } catch {
+    recentlyViewed = [];
+  }
+  renderRecentlyViewed();
+}
+
+function saveRecentlyViewed() {
+  try {
+    localStorage.setItem(RECENTLY_VIEWED_STORAGE_KEY, JSON.stringify(recentlyViewed.slice(0, 6)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function recordRecentlyViewed(product) {
+  if (!product || !product.id) return;
+  const snapshot = {
+    id: product.id,
+    ma_sp: product.ma_sp,
+    ten_sp: product.ten_sp,
+    loai_sp: product.loai_sp,
+    chat_lieu: product.chat_lieu,
+    kich_co: product.kich_co,
+    mau_sac: product.mau_sac,
+    gia_ban: product.gia_ban,
+    so_luong_ton: product.so_luong_ton,
+    mau_hex: product.mau_hex || "#8b1e24",
+    image_url: product.image_url || "",
+    mo_ta: product.mo_ta || "",
+  };
+  recentlyViewed = [snapshot, ...recentlyViewed.filter((item) => item.id !== product.id)].slice(0, 6);
+  saveRecentlyViewed();
+  renderRecentlyViewed();
+}
+
+function syncRecentlyViewedWithStore() {
+  if (!recentlyViewed.length || !storeProducts.length) return;
+  let updated = false;
+  recentlyViewed = recentlyViewed.map((item) => {
+    const live =
+      storeProducts.find((p) => p.id === item.id) ||
+      featuredProducts.find((p) => p.id === item.id);
+    if (live) {
+      updated = true;
+      return {
+        ...item,
+        ma_sp: live.ma_sp,
+        ten_sp: live.ten_sp,
+        loai_sp: live.loai_sp,
+        chat_lieu: live.chat_lieu,
+        kich_co: live.kich_co,
+        mau_sac: live.mau_sac,
+        gia_ban: live.gia_ban,
+        so_luong_ton: live.so_luong_ton,
+        mau_hex: live.mau_hex || "#8b1e24",
+        image_url: live.image_url || "",
+        mo_ta: live.mo_ta || "",
+      };
+    }
+    return item;
+  });
+  if (updated) saveRecentlyViewed();
+}
+
+function renderRecentlyViewed() {
+  const section = document.getElementById("recentlyViewedSection");
+  const grid = document.getElementById("recentlyViewedGrid");
+  if (!section || !grid) return;
+
+  if (!recentlyViewed.length) {
+    section.classList.add("hidden");
+    grid.innerHTML = "";
+    return;
+  }
+
+  section.classList.remove("hidden");
+  grid.innerHTML = recentlyViewed
+    .map((p) => {
+      const hex = escapeHtml(p.mau_hex || "#8b1e24");
+      const imgHtml = p.image_url
+        ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
+        : "";
+      const stockText = p.so_luong_ton > 0 ? `Còn ${p.so_luong_ton}` : "Hết hàng";
+      return `
+        <div class="recent-card" onclick="openProductDetail(${p.id})">
+          <div class="recent-thumb" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+            ${imgHtml}
+            <span class="recent-code">${escapeHtml(p.ma_sp)}</span>
+          </div>
+          <div class="recent-body">
+            <div class="recent-title" title="${escapeHtml(p.ten_sp)}">${escapeHtml(p.ten_sp)}</div>
+            <div class="recent-price">${fmtMoney(p.gia_ban)}</div>
+            <div class="recent-meta">Size ${escapeHtml(p.kich_co)} • ${stockText}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function clearRecentlyViewed() {
+  recentlyViewed = [];
+  saveRecentlyViewed();
+  renderRecentlyViewed();
+  showToast("Đã xóa lịch sử sản phẩm vừa xem.");
+}
+
+// ==================== SCROLL TO TOP ====================
+function scrollToPageTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function initScrollToTop() {
+  const btn = document.getElementById("scrollToTopBtn");
+  if (!btn) return;
+  const toggleVisibility = () => {
+    btn.classList.toggle("show", window.scrollY > 320);
+  };
+  window.addEventListener("scroll", toggleVisibility, { passive: true });
+  toggleVisibility();
+}
+
 // ==================== STOREFRONT ====================
 async function loadStoreProducts() {
+  const reqSeq = ++storeLoadSeq;
+  renderStoreSkeleton(pageSize);
+  if (!featuredProducts.length) {
+    renderFeaturedSkeleton(3);
+  }
+
   const params = new URLSearchParams({
     q: document.getElementById("storeSearch").value.trim(),
     loai_sp: document.getElementById("storeCategory").value,
@@ -350,6 +640,8 @@ async function loadStoreProducts() {
 
   try {
     const data = await apiFetch(`/api/store/products?${params.toString()}`);
+    if (reqSeq !== storeLoadSeq) return;
+
     storeProducts = data.products || [];
     featuredProducts = data.featured_products || [];
     activeStoreVouchers = data.vouchers || [];
@@ -391,6 +683,8 @@ async function loadStoreProducts() {
     renderHeroVoucherStrip();
     renderFeaturedProducts();
     renderStoreGrid();
+    syncRecentlyViewedWithStore();
+    renderRecentlyViewed();
 
     if (!sharedProductHandled) {
       sharedProductHandled = true;
@@ -403,6 +697,15 @@ async function loadStoreProducts() {
       }
     }
   } catch (err) {
+    if (reqSeq !== storeLoadSeq) return;
+    const grid = document.getElementById("storeGrid");
+    if (grid) {
+      grid.innerHTML = `<div class="empty-state">Không thể tải danh sách sản phẩm. Vui lòng thử lại.</div>`;
+    }
+    if (!featuredProducts.length) {
+      const featSection = document.getElementById("featuredSection");
+      if (featSection) featSection.style.display = "none";
+    }
     showToast(err.message, "error");
   }
 }
@@ -567,9 +870,11 @@ function renderPagination(totalItems, totalPages, fromIdx, toIdx) {
 function openProductDetail(productId) {
   const p =
     storeProducts.find((item) => item.id === productId) ||
-    featuredProducts.find((item) => item.id === productId);
+    featuredProducts.find((item) => item.id === productId) ||
+    recentlyViewed.find((item) => item.id === productId);
   if (!p) return;
   activeDetailProductId = productId;
+  recordRecentlyViewed(p);
 
   const outOfStock = p.so_luong_ton <= 0;
   const liked = isWishlisted(p.id);
@@ -1091,7 +1396,8 @@ function getCartProductTotalQty(productId) {
 function addToCart(productId, openImmediately = false) {
   const prod =
     storeProducts.find((p) => p.id === productId) ||
-    featuredProducts.find((p) => p.id === productId);
+    featuredProducts.find((p) => p.id === productId) ||
+    recentlyViewed.find((p) => p.id === productId);
   if (!prod || prod.so_luong_ton <= 0) {
     showToast("Sản phẩm đã hết hàng.", "error");
     return;
@@ -4074,6 +4380,9 @@ if (publicAppointmentForm) {
 loadCart();
 loadWishlist();
 loadSavedCustomerInfo();
+loadRecentlyViewed();
+initHeroSlider();
+initScrollToTop();
 loadStoreProducts();
 
 

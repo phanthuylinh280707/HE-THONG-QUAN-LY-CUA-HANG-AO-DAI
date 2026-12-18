@@ -345,3 +345,28 @@ def test_product_image_upload_and_permissions(client, tmp_path):
         for p in uploaded_paths:
             if p.is_file():
                 p.unlink()
+
+
+def test_day4_storefront_ui_elements(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"heroSlider" in home.data
+    assert b"heroSlidesTrack" in home.data
+    assert b"heroSliderDots" in home.data
+    assert b"recentlyViewedSection" in home.data
+    assert b"recentlyViewedGrid" in home.data
+    assert b"scrollToTopBtn" in home.data
+    assert b"voucherStrip" in home.data
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b".hero-slider" in css_res.data
+    assert b".scroll-top-btn" in css_res.data
+    assert b"skeletonShimmer" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"initHeroSlider" in js_res.data
+    assert b"renderStoreSkeleton" in js_res.data
+    assert b"recordRecentlyViewed" in js_res.data
+    assert b"initScrollToTop" in js_res.data
