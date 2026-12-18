@@ -215,3 +215,72 @@ def test_product_reviews_and_material_color_filters(client):
     rv_list = client.get(f"/api/store/products/{p1['id']}/reviews").get_json()
     assert rv_list["review_count"] == 2
     assert len(rv_list["reviews"]) == 2
+
+
+def test_admin_products_filter_stock_and_sort(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    # Tao 1 san pham het hang (ton = 0) de test day du cac nhom ton kho
+    res_out = client.post(
+        "/api/products",
+        json={
+            "ma_sp": "AD098",
+            "ten_sp": "Áo Dài Hết Hàng Test",
+            "gia_ban": 500000,
+            "so_luong_ton": 0,
+            "nguong_toi_thieu": 5,
+        },
+    )
+    assert res_out.status_code == 201
+
+    all_res = client.get("/api/products").get_json()
+    assert all_res["success"] is True
+    summary = all_res["summary"]
+    assert summary["out_of_stock"] >= 1
+    assert summary["low_stock"] >= 1
+    assert summary["in_stock"] >= 1
+    assert summary["low_or_out"] == summary["low_stock"] + summary["out_of_stock"]
+
+    # Loc het hang
+    out_items = client.get("/api/products?stock_status=out_of_stock").get_json()["products"]
+    assert len(out_items) == summary["out_of_stock"]
+    assert all(p["so_luong_ton"] <= 0 for p in out_items)
+
+    # Loc sap het hang
+    low_items = client.get("/api/products?stock_status=low_stock").get_json()["products"]
+    assert len(low_items) == summary["low_stock"]
+    assert all(0 < p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_items)
+
+    # Loc sap het hoac het hang
+    low_or_out_items = client.get("/api/products?stock_status=low_or_out").get_json()["products"]
+    assert len(low_or_out_items) == summary["low_or_out"]
+    assert all(p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_or_out_items)
+
+    # Loc con hang on dinh
+    in_items = client.get("/api/products?stock_status=in_stock").get_json()["products"]
+    assert len(in_items) == summary["in_stock"]
+    assert all(p["so_luong_ton"] > p["nguong_toi_thieu"] for p in in_items)
+
+    # Sap xep theo gia tang / giam
+    price_asc = client.get("/api/products?sort=price_asc").get_json()["products"]
+    prices_asc = [p["gia_ban"] for p in price_asc]
+    assert prices_asc == sorted(prices_asc)
+
+    price_desc = client.get("/api/products?sort=price_desc").get_json()["products"]
+    prices_desc = [p["gia_ban"] for p in price_desc]
+    assert prices_desc == sorted(prices_desc, reverse=True)
+
+    # Sap xep theo ton kho tang / giam
+    stock_asc = client.get("/api/products?sort=stock_asc").get_json()["products"]
+    stocks_asc = [p["so_luong_ton"] for p in stock_asc]
+    assert stocks_asc == sorted(stocks_asc)
+
+    stock_desc = client.get("/api/products?sort=stock_desc").get_json()["products"]
+    stocks_desc = [p["so_luong_ton"] for p in stock_desc]
+    assert stocks_desc == sorted(stocks_desc, reverse=True)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"adminProdStockFilter" in home.data
+    assert b"adminProdSort" in home.data

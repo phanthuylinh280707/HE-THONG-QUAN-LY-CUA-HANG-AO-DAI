@@ -2008,49 +2008,154 @@ async function editAlertThreshold(productId, currentThreshold) {
 }
 
 // ==================== ADMIN PRODUCTS ====================
+let allAdminProducts = [];
+
+function findAdminProductById(prodId) {
+  return (
+    adminProducts.find((x) => x.id === prodId) ||
+    allAdminProducts.find((x) => x.id === prodId)
+  );
+}
+
+function updateAdminSortIndicators(sortVal) {
+  const priceIcon = document.getElementById("sortPriceIcon");
+  const stockIcon = document.getElementById("sortStockIcon");
+  if (priceIcon) {
+    priceIcon.textContent = sortVal === "price_asc" ? "▲" : sortVal === "price_desc" ? "▼" : "↕";
+    priceIcon.closest(".th-sort-btn")?.classList.toggle("active", sortVal.startsWith("price_"));
+  }
+  if (stockIcon) {
+    stockIcon.textContent = sortVal === "stock_asc" ? "▲" : sortVal === "stock_desc" ? "▼" : "↕";
+    stockIcon.closest(".th-sort-btn")?.classList.toggle("active", sortVal.startsWith("stock_"));
+  }
+}
+
+function renderAdminProdSummaryPills(summary, activeStatus) {
+  const container = document.getElementById("adminProdSummaryPills");
+  if (!container || !summary) return;
+  const pills = [
+    { key: "all", label: `Tất cả (${summary.total ?? 0})`, cls: "" },
+    { key: "in_stock", label: `🟢 Còn hàng (${summary.in_stock ?? 0})`, cls: "ok" },
+    { key: "low_stock", label: `🟡 Sắp hết (${summary.low_stock ?? 0})`, cls: "warn" },
+    { key: "out_of_stock", label: `🔴 Hết hàng (${summary.out_of_stock ?? 0})`, cls: "err" },
+    { key: "low_or_out", label: `⚠️ Cần nhập thêm (${summary.low_or_out ?? 0})`, cls: "warn" },
+  ];
+  container.innerHTML = pills
+    .map(
+      (p) =>
+        `<button type="button" class="admin-pill-btn ${p.cls} ${activeStatus === p.key ? "active" : ""}" onclick="setAdminProdStockFilter('${p.key}')">${escapeHtml(p.label)}</button>`
+    )
+    .join("");
+}
+
+function onAdminProdFilterChange() {
+  loadAdminProducts();
+}
+
+function setAdminProdStockFilter(status) {
+  const sel = document.getElementById("adminProdStockFilter");
+  if (sel) sel.value = status;
+  loadAdminProducts();
+}
+
+function toggleAdminProdSort(field) {
+  const sortSel = document.getElementById("adminProdSort");
+  if (!sortSel) return;
+  const cur = sortSel.value;
+  if (field === "price") {
+    sortSel.value = cur === "price_asc" ? "price_desc" : cur === "price_desc" ? "default" : "price_asc";
+  } else if (field === "stock") {
+    sortSel.value = cur === "stock_asc" ? "stock_desc" : cur === "stock_desc" ? "default" : "stock_asc";
+  }
+  loadAdminProducts();
+}
+
+function resetAdminProdFilters() {
+  const qEl = document.getElementById("adminProdSearch");
+  const stockEl = document.getElementById("adminProdStockFilter");
+  const sortEl = document.getElementById("adminProdSort");
+  if (qEl) qEl.value = "";
+  if (stockEl) stockEl.value = "all";
+  if (sortEl) sortEl.value = "default";
+  loadAdminProducts();
+}
+
 async function loadAdminProducts() {
-  const q = document.getElementById("adminProdSearch").value.trim();
+  const q = (document.getElementById("adminProdSearch")?.value || "").trim();
+  const stockStatus = document.getElementById("adminProdStockFilter")?.value || "all";
+  const sortBy = document.getElementById("adminProdSort")?.value || "default";
+
+  const resetBtn = document.getElementById("btnResetAdminProdFilter");
+  if (resetBtn) {
+    resetBtn.style.display = q || stockStatus !== "all" || sortBy !== "default" ? "inline-flex" : "none";
+  }
+  updateAdminSortIndicators(sortBy);
+
   try {
-    const data = await apiFetch(`/api/products?q=${encodeURIComponent(q)}`);
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (stockStatus && stockStatus !== "all") params.set("stock_status", stockStatus);
+    if (sortBy && sortBy !== "default") params.set("sort", sortBy);
+
+    const data = await apiFetch(`/api/products?${params.toString()}`);
     adminProducts = data.products || [];
+    if (!q && stockStatus === "all") {
+      allAdminProducts = adminProducts.slice();
+    }
+    renderAdminProdSummaryPills(data.summary, stockStatus);
     const canManage = hasPerm("manage_products");
 
     const tbody = document.getElementById("adminProductsBody");
-    tbody.innerHTML = adminProducts
-      .map(
-        (p) => `
+    if (!adminProducts.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Không tìm thấy sản phẩm phù hợp với bộ lọc hiện tại.</td></tr>`;
+    } else {
+      tbody.innerHTML = adminProducts
+        .map((p) => {
+          const hex = escapeHtml(p.mau_hex || "#8b1e24");
+          const thumbHtml = p.image_url
+            ? `<div class="admin-prod-thumb" style="background:${hex};"><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" /></div>`
+            : `<div class="admin-prod-thumb" style="background:${hex};">${escapeHtml((p.ma_sp || "").slice(0, 5))}</div>`;
+          return `
         <tr>
           <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
-          <td>${escapeHtml(p.ten_sp)}</td>
+          <td>
+            <div class="admin-prod-cell">
+              ${thumbHtml}
+              <div>
+                <div>${escapeHtml(p.ten_sp)}</div>
+                <small style="color:var(--muted);">${p.image_url ? "Có ảnh" : "Chưa có ảnh"}</small>
+              </div>
+            </div>
+          </td>
           <td>${escapeHtml(p.loai_sp)}<br/><small style="color:var(--muted);">${escapeHtml(p.chat_lieu)}</small></td>
           <td>Size ${escapeHtml(p.kich_co)} • ${escapeHtml(p.mau_sac)}</td>
           <td><strong>${fmtMoney(p.gia_ban)}</strong></td>
-          <td>${p.so_luong_ton} / <small>${p.nguong_toi_thieu}</small></td>
+          <td><strong>${p.so_luong_ton}</strong> / <small>${p.nguong_toi_thieu}</small></td>
           <td><span class="badge ${p.so_luong_ton <= 0 ? "badge-err" : p.can_canh_bao ? "badge-warn" : "badge-ok"}">${escapeHtml(p.trang_thai_ton)}</span></td>
           <td>
             ${
               canManage
-                ? `<div style="display:flex;gap:6px;">
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
-
-                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">
-                      Nhân bản
-                    </button>
-
+                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">Nhân bản</button>
                     <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
                   </div>`
                 : `<small style="color:var(--muted);">Chỉ xem</small>`
             }
           </td>
-        </tr>`
-      )
-      .join("");
+        </tr>`;
+        })
+        .join("");
+    }
 
-    // Cập nhật dropdown nhập kho
+    // Cập nhật dropdown nhập kho (ưu tiên danh sách đầy đủ)
+    const rcSource = allAdminProducts.length ? allAdminProducts : adminProducts;
     const rcSel = document.getElementById("rcProduct");
-    rcSel.innerHTML = adminProducts
-      .map((p) => `<option value="${p.id}">${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)} (tồn: ${p.so_luong_ton})</option>`)
-      .join("");
+    if (rcSel) {
+      rcSel.innerHTML = rcSource
+        .map((p) => `<option value="${p.id}">${escapeHtml(p.ma_sp)} — ${escapeHtml(p.ten_sp)} (tồn: ${p.so_luong_ton})</option>`)
+        .join("");
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -2061,7 +2166,7 @@ function openProductModal(prodId = null) {
   document.getElementById("pmId").value = prodId || "";
   const codeInput = document.getElementById("pmCode");
   if (prodId) {
-    const p = adminProducts.find((x) => x.id === prodId);
+    const p = findAdminProductById(prodId);
     if (!p) return;
     document.getElementById("prodModalTitle").textContent = "Cập nhật sản phẩm Áo Dài";
     codeInput.value = p.ma_sp;
@@ -2091,7 +2196,7 @@ function closeProductModal() {
 }
 // ==================== DUPLICATE PRODUCT ====================
 function openDuplicateProductModal(prodId) {
-  const p = adminProducts.find((x) => x.id === prodId);
+  const p = findAdminProductById(prodId);
 
   if (!p) {
     showToast("Không tìm thấy sản phẩm.", "error");

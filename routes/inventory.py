@@ -99,6 +99,9 @@ def permission_required(permission: str):
 @login_required
 def api_get_products():
     q = (request.args.get("q") or "").strip()
+    stock_status = (request.args.get("stock_status") or "").strip().lower()
+    sort_by = (request.args.get("sort") or "default").strip().lower()
+
     query = AoDaiProduct.query
 
     if q:
@@ -109,14 +112,47 @@ def api_get_products():
                 AoDaiProduct.ten_sp.ilike(pattern),
                 AoDaiProduct.loai_sp.ilike(pattern),
                 AoDaiProduct.mau_sac.ilike(pattern),
+                AoDaiProduct.chat_lieu.ilike(pattern),
             )
         )
 
-    items = query.order_by(AoDaiProduct.id.asc()).all()
+    if stock_status == "out_of_stock":
+        query = query.filter(AoDaiProduct.so_luong_ton <= 0)
+    elif stock_status == "low_stock":
+        query = query.filter(
+            AoDaiProduct.so_luong_ton > 0,
+            AoDaiProduct.so_luong_ton <= AoDaiProduct.nguong_toi_thieu,
+        )
+    elif stock_status == "low_or_out":
+        query = query.filter(AoDaiProduct.so_luong_ton <= AoDaiProduct.nguong_toi_thieu)
+    elif stock_status == "in_stock":
+        query = query.filter(AoDaiProduct.so_luong_ton > AoDaiProduct.nguong_toi_thieu)
+
+    sort_map = {
+        "price_asc": (AoDaiProduct.gia_ban.asc(), AoDaiProduct.id.asc()),
+        "price_desc": (AoDaiProduct.gia_ban.desc(), AoDaiProduct.id.asc()),
+        "stock_asc": (AoDaiProduct.so_luong_ton.asc(), AoDaiProduct.id.asc()),
+        "stock_desc": (AoDaiProduct.so_luong_ton.desc(), AoDaiProduct.id.asc()),
+        "newest": (AoDaiProduct.id.desc(),),
+    }
+    order_clauses = sort_map.get(sort_by, (AoDaiProduct.id.asc(),))
+    items = query.order_by(*order_clauses).all()
+
+    all_products = AoDaiProduct.query.all()
+    out_count = sum(1 for p in all_products if p.so_luong_ton <= 0)
+    low_count = sum(1 for p in all_products if 0 < p.so_luong_ton <= p.nguong_toi_thieu)
+    in_count = sum(1 for p in all_products if p.so_luong_ton > p.nguong_toi_thieu)
 
     return jsonify({
         "success": True,
-        "products": [p.to_dict() for p in items]
+        "products": [p.to_dict() for p in items],
+        "summary": {
+            "total": len(all_products),
+            "in_stock": in_count,
+            "low_stock": low_count,
+            "out_of_stock": out_count,
+            "low_or_out": low_count + out_count,
+        },
     })
 
 

@@ -280,8 +280,7 @@
           <div class="panel">
             <div class="panel-head">
               <h3>👗 Quản lý sản phẩm Áo Dài</h3>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input id="adminProdSearch" type="text" placeholder="Tìm mã, tên, màu..." oninput="loadAdminProducts()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;" />
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <button id="btnOpenAddProduct" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Thêm sản phẩm</button>
                 <button
   type="button"
@@ -293,16 +292,50 @@
 </button>
               </div>
             </div>
+
+            <div class="admin-prod-toolbar">
+              <div class="admin-prod-search-wrap">
+                <input id="adminProdSearch" type="text" placeholder="🔍 Tìm mã SP, tên áo dài, loại, chất liệu, màu..." oninput="onAdminProdFilterChange()" />
+              </div>
+              <select id="adminProdStockFilter" onchange="onAdminProdFilterChange()" aria-label="Lọc trạng thái tồn kho">
+                <option value="all">Tất cả tồn kho</option>
+                <option value="low_or_out">⚠️ Sắp hết &amp; Hết hàng</option>
+                <option value="low_stock">🟡 Sắp hết hàng</option>
+                <option value="out_of_stock">🔴 Hết hàng</option>
+                <option value="in_stock">🟢 Còn hàng ổn định</option>
+              </select>
+              <select id="adminProdSort" onchange="onAdminProdFilterChange()" aria-label="Sắp xếp sản phẩm">
+                <option value="default">Sắp xếp: Mặc định</option>
+                <option value="price_asc">Giá bán: Thấp → Cao</option>
+                <option value="price_desc">Giá bán: Cao → Thấp</option>
+                <option value="stock_asc">Tồn kho: Thấp → Cao</option>
+                <option value="stock_desc">Tồn kho: Cao → Thấp</option>
+              </select>
+              <button id="btnResetAdminProdFilter" type="button" class="btn btn-outline btn-sm" onclick="resetAdminProdFilters()" style="display:none;">
+                ✕ Xóa lọc
+              </button>
+            </div>
+
+            <div id="adminProdSummaryPills" class="admin-prod-pills"></div>
+
             <div class="table-wrap">
-              <table>
+              <table data-export="products">
                 <thead>
                   <tr>
                     <th>Mã SP</th>
-                    <th>Tên áo dài</th>
+                    <th>Sản phẩm</th>
                     <th>Loại / Chất liệu</th>
                     <th>Size / Màu</th>
-                    <th>Giá bán</th>
-                    <th>Tồn / Ngưỡng</th>
+                    <th>
+                      <button type="button" class="th-sort-btn" onclick="toggleAdminProdSort('price')" title="Sắp xếp theo giá bán">
+                        Giá bán <span id="sortPriceIcon" class="sort-icon">↕</span>
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" class="th-sort-btn" onclick="toggleAdminProdSort('stock')" title="Sắp xếp theo số lượng tồn kho">
+                        Tồn / Ngưỡng <span id="sortStockIcon" class="sort-icon">↕</span>
+                      </button>
+                    </th>
                     <th>Trạng thái</th>
                     <th>Thao tác</th>
                   </tr>
