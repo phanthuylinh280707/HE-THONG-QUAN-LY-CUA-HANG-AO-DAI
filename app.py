@@ -3,7 +3,7 @@ import os
 import uuid
 from datetime import datetime, timedelta, date 
 from functools import wraps
-from urllib.parse import quote_plus
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
@@ -95,12 +95,36 @@ def build_odbc_connection_string(database: str | None = None) -> str:
     return ";".join(parts) + ";"
 
 
+def _sanitize_database_url(raw_url: str) -> str:
+    """Làm sạch DATABASE_URL copy từ Neon / Supabase / Render."""
+    url = (raw_url or "").strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    if (url.startswith("'") and url.endswith("'")) or (
+        url.startswith('"') and url.endswith('"')
+    ):
+        url = url[1:-1].strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+
+    # Loại bỏ tham số channel_binding mà một số bản psycopg2/libpq trên Render không hỗ trợ
+    if url.startswith("postgresql://"):
+        parts = urlsplit(url)
+        query_items = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() != "channel_binding"
+        ]
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
+        )
+    return url
+
+
 def build_database_uri() -> str:
     # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình (PostgreSQL Cloud: Neon / Supabase / Render)
-    direct_url = os.environ.get("DATABASE_URL", "").strip()
+    direct_url = _sanitize_database_url(os.environ.get("DATABASE_URL", ""))
     if direct_url:
-        if direct_url.startswith("postgres://"):
-            direct_url = "postgresql://" + direct_url[len("postgres://"):]
         return direct_url
 
     # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
@@ -142,7 +166,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "aodai-secret-key-2026")
 app.config["SQLALCHEMY_DATABASE_URI"] = build_database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
