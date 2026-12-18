@@ -1887,68 +1887,6 @@ function printTrackedInvoice(orderCode) {
   invoiceWindow.document.close();
 }
 
-
-        @media print {
-          body {
-            margin: 0;
-            padding: 10px;
-          }
-
-          .print-btn {
-            display: none;
-          }
-        }
-      </style>
-    </head>
-
-    <body>
-      <h1>HÓA ĐƠN BÁN HÀNG</h1>
-      <h2>CỬA HÀNG ÁO DÀI</h2>
-
-      <div class="info">
-        <strong>Mã đơn hàng:</strong> ${escapeHtml(order.ma_don_hang)}<br>
-        <strong>Ngày đặt:</strong> ${escapeHtml(order.ngay_dat)}<br>
-        <strong>Khách hàng:</strong> ${escapeHtml(order.ten_khach_hang)}<br>
-        <strong>Số điện thoại:</strong> ${escapeHtml(order.so_dien_thoai_nhan)}<br>
-        <strong>Địa chỉ giao hàng:</strong> ${escapeHtml(order.dia_chi_giao)}<br>
-        <strong>Phương thức thanh toán:</strong> ${escapeHtml(order.phuong_thuc_tt)}
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Sản phẩm</th>
-            <th>Số lượng</th>
-            <th>Đơn giá</th>
-            <th>Thành tiền</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          ${productRows}
-        </tbody>
-      </table>
-
-      <div class="total">
-        ${order.phi_ship > 0 ? `Phí vận chuyển: ${fmtMoney(order.phi_ship)}<br>` : ""}
-        ${order.giam_gia > 0 ? `Giảm giá: -${fmtMoney(order.giam_gia)}<br>` : ""}
-        Tổng thanh toán: ${fmtMoney(order.thanh_toan)}
-      </div>
-
-      <div class="footer">
-        Cảm ơn quý khách đã mua hàng!
-      </div>
-
-      <button class="print-btn" onclick="window.print()">
-        🖨️ In hóa đơn / Lưu PDF
-      </button>
-    </body>
-    </html>
-  `);
-
-  invoiceWindow.document.close();
-}
-
 async function cancelTrackedOrder(orderCode, phone) {
   if (!confirm(`Bạn chắc chắn muốn hủy đơn hàng ${orderCode}? Tồn kho sản phẩm sẽ được hoàn lại.`)) {
     return;
