@@ -1215,6 +1215,51 @@ def api_update_order_status(order_id):
 
 
 # =========================================================
+# CUSTOMERS (KHÁCH HÀNG)
+# =========================================================
+
+@app.get("/api/customers")
+@login_required
+def api_get_customers():
+    q = (request.args.get("q") or "").strip()
+    query = Customer.query
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                Customer.ma_kh.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+                Customer.so_dien_thoai.ilike(pattern),
+            )
+        )
+    rows = query.order_by(Customer.id.desc()).all()
+    return jsonify({"success": True, "customers": [c.to_dict() for c in rows]})
+
+
+@app.post("/api/customers")
+@permission_required("manage_customers")
+def api_create_customer():
+    data = json_body()
+    ma_kh = (data.get("ma_kh") or "").strip().upper() or generate_code("KH", Customer, "ma_kh")
+    ho_ten = (data.get("ho_ten") or "").strip()
+    if not ho_ten:
+        return jsonify({"success": False, "message": "Họ tên khách hàng không được để trống."}), 400
+    if Customer.query.filter_by(ma_kh=ma_kh).first():
+        return jsonify({"success": False, "message": f"Mã khách hàng '{ma_kh}' đã tồn tại."}), 409
+
+    cust = Customer(
+        ma_kh=ma_kh,
+        ho_ten=ho_ten,
+        so_dien_thoai=(data.get("so_dien_thoai") or "").strip(),
+        email=(data.get("email") or "").strip(),
+        dia_chi=(data.get("dia_chi") or "").strip(),
+    )
+    db.session.add(cust)
+    db.session.commit()
+    return jsonify({"success": True, "customer": cust.to_dict()}), 201
+
+
+# =========================================================
 # ADMIN ACCOUNT MANAGEMENT
 # =========================================================
 
