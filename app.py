@@ -1,12 +1,16 @@
 import os
+import uuid
 from datetime import datetime, timedelta, date 
 from functools import wraps
 from urllib.parse import quote_plus
+from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
+from account_security_blueprint import create_account_security_blueprint
+from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
 
 try:
@@ -140,7 +144,11 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 db.init_app(app)
+def _get_security_db_conn():
+    return db.engine.raw_connection()
 
+
+app.register_blueprint(create_account_security_blueprint(_get_security_db_conn))
 login_manager = LoginManager()
 login_manager.init_app(app)
 
@@ -238,6 +246,57 @@ def index():
 @app.get("/api/health")
 def api_health():
     return jsonify({"success": True, "status": "ok"})
+
+
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+@app.post("/api/products/upload-image")
+@permission_required("manage_products")
+def api_upload_product_image():
+    if "image" not in request.files:
+        return jsonify({"success": False, "message": "Vui lòng chọn một file ảnh."}), 400
+
+    file = request.files["image"]
+    if not file or not file.filename:
+        return jsonify({"success": False, "message": "Chưa có file ảnh nào được chọn."}), 400
+
+    original_name = secure_filename(file.filename)
+    ext = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return jsonify(
+            {
+                "success": False,
+                "message": "Định dạng ảnh không hợp lệ (chỉ hỗ trợ PNG, JPG, JPEG, WEBP, GIF).",
+            }
+        ), 400
+
+    file_bytes = file.read()
+    if not file_bytes:
+        return jsonify({"success": False, "message": "File ảnh bị trống."}), 400
+    if len(file_bytes) > MAX_IMAGE_SIZE_BYTES:
+        return jsonify(
+            {"success": False, "message": "Kích thước ảnh vượt quá giới hạn 5 MB."}
+        ), 400
+
+    upload_dir = os.path.join(app.root_path, "static", "uploads", "products")
+    os.makedirs(upload_dir, exist_ok=True)
+
+    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
+    save_path = os.path.join(upload_dir, unique_name)
+    with open(save_path, "wb") as f:
+        f.write(file_bytes)
+
+    image_url = f"/static/uploads/products/{unique_name}"
+    return jsonify(
+        {
+            "success": True,
+            "message": "Tải ảnh áo dài lên thành công!",
+            "image_url": image_url,
+            "filename": unique_name,
+        }
+    ), 201
 
 
 # =========================================================
@@ -535,9 +594,42 @@ def api_store_cancel_order(ma_don_hang):
             )
 
     reason = (data.get("ly_do") or "").strip()
-    order.trang_thai = "Đã hủy"
-    if reason:
-        order.ghi_chu = f"{order.ghi_chu + ' | ' if order.ghi_chu else ''}Khách tự hủy: {reason}"
+
+
+    old_status = order.trang_thai
+    new_status = "Đã hủy"
+
+    if old_status != new_status:
+        order.trang_thai = new_status
+
+        actor = current_user if getattr(current_user, "is_authenticated", False) else None
+
+        note_parts = ["Khách tự hủy đơn tại trang Tra cứu"]
+        if reason:
+            note_parts.append(f"Lý do: {reason}")
+
+        order.ghi_chu = (
+            f"{order.ghi_chu} | " if order.ghi_chu else ""
+        ) + " - ".join(note_parts)
+
+        ghi_nhan_lich_su_don_hang(
+            order=order,
+            trang_thai_cu=old_status,
+            trang_thai_moi=new_status,
+            nguoi_thuc_hien=actor,
+            ghi_chu=" - ".join(note_parts),
+        )
+
+    db.session.commit()
+
+    return jsonify(
+        {
+            "success": True,
+            "message": f"Hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
+            "order": order.to_dict(),
+        }
+    )
+
 
     db.session.commit()
     return jsonify(
@@ -547,6 +639,7 @@ def api_store_cancel_order(ma_don_hang):
             "order": order.to_dict(),
         }
     )
+           
 
 
 # =========================================================
@@ -568,7 +661,11 @@ def api_login():
         return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
     login_user(user)
-    return jsonify({"success": True, "message": "Đăng nhập thành công.", "user": user.to_dict()})
+    try:
+        LastLoginTracker(_get_security_db_conn).record_login(user.id)
+    except Exception:
+        pass
+    return jsonify({"success": True, "message": "Đăng nhập thành..."})
 
 
 @app.post("/api/auth/logout")
@@ -787,22 +884,53 @@ def api_reports_top_products():
 @app.get("/api/orders")
 @login_required
 def api_get_orders():
+    from datetime import datetime, timedelta
+
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or request.args.get("keyword") or "").strip()
+    channel = (request.args.get("channel") or "").strip()
+    from_date = (request.args.get("from_date") or "").strip()
+    to_date = (request.args.get("to_date") or "").strip()
+
     query = Order.query
+
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
+
+    if channel:
+        query = query.filter(Order.kenh_ban == channel)
+
+    if from_date:
+        start = datetime.strptime(from_date, "%Y-%m-%d")
+        query = query.filter(Order.ngay_dat >= start)
+
+    if to_date:
+        end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
+        query = query.filter(Order.ngay_dat < end)
+
     if q:
         pattern = f"%{q}%"
-        query = query.outerjoin(Customer, Order.khach_hang_id == Customer.id).filter(
+        query = query.outerjoin(
+            Customer, Order.khach_hang_id == Customer.id
+        ).filter(
             or_(
                 Order.ma_don_hang.ilike(pattern),
                 Order.so_dien_thoai_nhan.ilike(pattern),
                 Customer.ho_ten.ilike(pattern),
             )
         )
+
     rows = query.order_by(Order.id.desc()).all()
-    return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+    pending_count = Order.query.filter(
+        Order.trang_thai == "Chờ xác nhận"
+    ).count()
+
+    return jsonify({
+        "success": True,
+        "orders": [o.to_dict() for o in rows],
+        "pending_count": pending_count
+    })
 
 
 @app.get("/api/orders/<int:order_id>")
@@ -1115,12 +1243,20 @@ def _ensure_missing_columns():
         is_mssql = db.engine.dialect.name == "mssql"
         add_kw = "ADD" if is_mssql else "ADD COLUMN"
         if inspector.has_table("san_pham_ao_dai"):
-            cols = {col["name"] for col in inspector.get_columns("san_pham_ao_dai")}
-            if "image_url" not in cols:
-                with db.engine.begin() as conn:
+            cols = {col["name"].lower() for col in inspector.get_columns("san_pham_ao_dai")}
+            with db.engine.begin() as conn:
+                if "image_url" not in cols:
                     conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} image_url VARCHAR(500)"))
+                if "gia_nhap" not in cols:
+                    conn.execute(text(f"ALTER TABLE san_pham_ao_dai {add_kw} gia_nhap FLOAT NOT NULL DEFAULT 0"))
+        if inspector.has_table("users"):
+            user_cols = {col["name"].lower() for col in inspector.get_columns("users")}
+            with db.engine.begin() as conn:
+                if "last_login" not in user_cols:
+                    dt_type = "DATETIME" if is_mssql else "DATETIME"
+                    conn.execute(text(f"ALTER TABLE users {add_kw} last_login {dt_type} NULL"))
         if inspector.has_table("don_hang"):
-            order_cols = {col["name"] for col in inspector.get_columns("don_hang")}
+            order_cols = {col["name"].lower() for col in inspector.get_columns("don_hang")}
             with db.engine.begin() as conn:
                 if "phi_ship" not in order_cols:
                     conn.execute(text(f"ALTER TABLE don_hang {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
@@ -1132,6 +1268,16 @@ def _ensure_missing_columns():
                     conn.execute(text(f"ALTER TABLE don_hang {add_kw} loi_chuc_thiep {text_type}"))
     except Exception as exc:
         print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
+
+
+DEFAULT_PRODUCT_IMAGES = {
+    "AD001": "https://i.pinimg.com/736x/0f/2f/04/0f2f04132f6e7a376fdb005601218780.jpg",
+    "AD002": "https://i.pinimg.com/736x/10/59/3a/10593a733e269fb89205013f28683e8a.jpg",
+    "AD003": "https://i.pinimg.com/736x/b4/ab/fe/b4abfe2e505ad53fa81fe48044822d6d.jpg",
+    "AD004": "https://i.pinimg.com/736x/1f/1d/dd/1f1dddde0115cecb1750a8c61d9297da.jpg",
+    "AD005": "https://i.pinimg.com/736x/15/1d/c5/151dc5fc839fe1f320e771bd26f3783e.jpg",
+    "AD006": "https://i.pinimg.com/1200x/2c/c4/57/2cc4575a68a2aad6699f39ebd75bf94b.jpg",
+}
 
 
 def seed_data():
@@ -1159,6 +1305,7 @@ def seed_data():
                     kich_co="M",
                     mau_sac="Tím Huế",
                     mau_hex="#6d3b7d",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD001"],
                     gia_ban=1450000,
                     so_luong_ton=12,
                     nguong_toi_thieu=5,
@@ -1166,16 +1313,17 @@ def seed_data():
                 ),
                 AoDaiProduct(
                     ma_sp="AD002",
-                    ten_sp="Áo Dài Cách Tân Thêu Sen Vàng",
+                    ten_sp="Áo Dài Cách Tân Thêu Cành Mai Vàng",
                     loai_sp="Áo dài cách tân",
                     chat_lieu="Đũi tơ cao cấp",
                     kich_co="S",
                     mau_sac="Vàng nhạt",
                     mau_hex="#d4a03e",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD002"],
                     gia_ban=1150000,
                     so_luong_ton=4,
                     nguong_toi_thieu=5,
-                    mo_ta="Thiết kế tay lỡ trẻ trung, họa tiết sen thêu tay tinh xảo.",
+                    mo_ta="Thiết kế tay lỡ trẻ trung, họa tiết cành mai thêu tay tinh xảo.",
                 ),
                 AoDaiProduct(
                     ma_sp="AD003",
@@ -1185,6 +1333,7 @@ def seed_data():
                     kich_co="L",
                     mau_sac="Đỏ son",
                     mau_hex="#9c1c22",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD003"],
                     gia_ban=2950000,
                     so_luong_ton=6,
                     nguong_toi_thieu=3,
@@ -1198,6 +1347,7 @@ def seed_data():
                     kich_co="M",
                     mau_sac="Trắng ngọc",
                     mau_hex="#cfc6b8",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD004"],
                     gia_ban=1350000,
                     so_luong_ton=15,
                     nguong_toi_thieu=5,
@@ -1205,16 +1355,17 @@ def seed_data():
                 ),
                 AoDaiProduct(
                     ma_sp="AD005",
-                    ten_sp="Áo Dài Nhung The Xanh Cổ Vịt",
+                    ten_sp="Áo Dài Lụa Hoa Sen",
                     loai_sp="Áo dài dạ hội",
-                    chat_lieu="Nhung mềm co giãn",
+                    chat_lieu="Lụa tơ tằm cao cấp",
                     kich_co="L",
                     mau_sac="Xanh cổ vịt",
                     mau_hex="#145c63",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD005"],
                     gia_ban=2350000,
                     so_luong_ton=2,
                     nguong_toi_thieu=4,
-                    mo_ta="Chất nhung mịn sang trọng, tôn dáng, thích hợp cho sự kiện và trung niên.",
+                    mo_ta="Chất lụa mịn sang trọng, họa tiết hoa sen tôn dáng cho sự kiện và lễ hội.",
                 ),
                 AoDaiProduct(
                     ma_sp="AD006",
@@ -1224,6 +1375,7 @@ def seed_data():
                     kich_co="S",
                     mau_sac="Trắng tinh khôi",
                     mau_hex="#e6dfd3",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD006"],
                     gia_ban=790000,
                     so_luong_ton=20,
                     nguong_toi_thieu=6,
@@ -1270,6 +1422,12 @@ def seed_data():
                 ),
             ]
         )
+    else:
+        # Tự động bổ sung ảnh mặc định cho các sản phẩm đang trống image_url (đồng bộ giữa các máy)
+        for ma_sp, img_url in DEFAULT_PRODUCT_IMAGES.items():
+            prod = AoDaiProduct.query.filter_by(ma_sp=ma_sp).first()
+            if prod and not prod.image_url:
+                prod.image_url = img_url
 
     if not Customer.query.first():
         db.session.add_all(
