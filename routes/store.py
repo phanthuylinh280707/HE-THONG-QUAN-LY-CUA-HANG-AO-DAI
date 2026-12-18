@@ -17,6 +17,7 @@ from models import (
 )
 
 from stock_log_service import ghi_nhan_bien_dong_kho
+from revenue_service import sync_revenue_summaries
 
 store_bp = Blueprint("store_cart", __name__)
 
@@ -626,6 +627,8 @@ def api_store_checkout():
         if voucher_obj is not None:
             voucher_obj.used_count = int(voucher_obj.used_count or 0) + 1
 
+        db.session.flush()
+        sync_revenue_summaries(commit=False)
         db.session.commit()
 
         bank_transfer = build_bank_transfer_payload(order.thanh_toan, order.ma_don_hang)

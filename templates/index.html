@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261218" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/shipping-label.css') }}" />
 </head>
 <body>
@@ -282,20 +282,48 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <div id="dashboard-charts-section" class="panel" style="margin-top: 16px;">
-  <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center;">
-    <h3>Biểu đồ doanh thu theo ngày &amp; tỷ trọng kênh bán</h3>
-    <small id="charts-status" style="color: #666;">Đang tải dữ liệu biểu đồ...</small>
+  <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <h3>📊 Biểu đồ &amp; Bảng tổng hợp doanh thu đã lưu (Ngày / Tháng)</h3>
+      <small id="charts-status" style="color: #666;">Đang tải dữ liệu doanh thu...</small>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <button id="btnChartGroupDay" type="button" class="btn btn-primary btn-sm" onclick="switchRevenueChartGroup('day')">📅 Theo ngày</button>
+      <button id="btnChartGroupMonth" type="button" class="btn btn-outline btn-sm" onclick="switchRevenueChartGroup('month')">🗓️ Theo tháng</button>
+    </div>
   </div>
 
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px;">
-    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
-      <h4 style="margin: 0 0 8px 0;">Doanh thu theo ngày</h4>
-      <canvas id="dailyRevenueChart" height="180"></canvas>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px 0;">
+    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px;">
+      <h4 id="revenueChartHeading" style="margin: 0 0 10px 0; color: var(--crimson);">Doanh thu theo ngày</h4>
+      <canvas id="dailyRevenueChart" height="190"></canvas>
     </div>
 
-    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
-      <h4 style="margin: 0 0 8px 0;">Tỷ trọng kênh bán (Online vs Tại quầy)</h4>
-      <canvas id="channelShareChart" height="180"></canvas>
+    <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px;">
+      <h4 style="margin: 0 0 10px 0; color: var(--crimson);">Tỷ trọng kênh bán (Online vs Tại quầy)</h4>
+      <canvas id="channelShareChart" height="190"></canvas>
+    </div>
+  </div>
+
+  <div style="margin-top: 14px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+      <strong id="revenueLedgerTitle" style="color: var(--crimson); font-size: 14px;">📋 Sổ tổng hợp doanh thu theo ngày (lưu vĩnh viễn)</strong>
+      <small id="revenueLedgerTotal" style="font-weight: 700; color: var(--success);"></small>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kỳ thống kê</th>
+            <th>Số đơn</th>
+            <th>Doanh thu Online</th>
+            <th>Doanh thu Tại quầy</th>
+            <th>Đã hoàn thành</th>
+            <th>Tổng doanh thu</th>
+          </tr>
+        </thead>
+        <tbody id="revenueHistoryTableBody"></tbody>
+      </table>
     </div>
   </div>
 </div>
@@ -1526,7 +1554,7 @@
   <div id="toast" class="toast"></div>
   <div id="printInvoiceArea" class="print-invoice-area" aria-hidden="true"></div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261218"></script>
   <script src="{{ url_for('static', filename='js/shipping-label.js') }}"></script>
   <script>
   function formatVND(val) {
@@ -1545,17 +1573,17 @@
     tbodyEl.innerHTML = "";
 
     try {
-      const resp = await fetch("/api/reports/top-products");
-      const data = await resp.json();
+      const resp = await fetch("/api/reports/top-products", { credentials: "same-origin" });
+      const data = await resp.json().catch(() => ({}));
 
       if (!resp.ok || !data.success) {
-        statusEl.textContent = data.message || "Không thể tải Top 5 sản phẩm.";
+        statusEl.textContent = resp.status === 401 ? "Vui lòng đăng nhập Quản trị để xem." : (data.message || "Không thể tải Top 5 sản phẩm.");
         return;
       }
 
       const list = data.data || [];
       if (list.length === 0) {
-        statusEl.textContent = "Chưa có dữ liệu đơn hoàn thành.";
+        statusEl.textContent = "Chưa có dữ liệu đơn hàng.";
         return;
       }
 
@@ -1578,26 +1606,83 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", renderTop5ProductsTable);
+  window.renderTop5ProductsTable = renderTop5ProductsTable;
 </script>
 <script>
   let dailyRevenueChartInstance = null;
   let channelShareChartInstance = null;
+  let activeRevenueGroupBy = "day";
 
   function formatCurrencyVND(amount) {
     return new Intl.NumberFormat("vi-VN").format(Number(amount || 0)) + " ₫";
   }
 
-  async function renderDailyRevenueChart() {
+  function renderRevenueLedgerTable(rows, groupBy, totalRevenue, totalOrders) {
+    const tbody = document.getElementById("revenueHistoryTableBody");
+    const titleEl = document.getElementById("revenueLedgerTitle");
+    const totalEl = document.getElementById("revenueLedgerTotal");
+    if (!tbody) return;
+
+    if (titleEl) {
+      titleEl.textContent =
+        groupBy === "month"
+          ? "📋 Sổ tổng hợp doanh thu theo tháng (lưu vĩnh viễn)"
+          : "📋 Sổ tổng hợp doanh thu theo ngày (lưu vĩnh viễn)";
+    }
+    if (totalEl) {
+      totalEl.textContent = `Tổng cộng: ${formatCurrencyVND(totalRevenue)} (${totalOrders} đơn)`;
+    }
+
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Chưa có dữ liệu doanh thu đã lưu.</td></tr>`;
+      return;
+    }
+
+    // Hiển thị kỳ mới nhất lên trên cùng trong bảng lịch sử
+    const sortedDesc = [...rows].reverse();
+    tbody.innerHTML = sortedDesc
+      .map(
+        (r) => `
+        <tr>
+          <td><strong>${r.label || r.period}</strong></td>
+          <td><strong>${r.order_count || 0}</strong> đơn</td>
+          <td>${formatCurrencyVND(r.online_revenue || 0)}</td>
+          <td>${formatCurrencyVND(r.pos_revenue || 0)}</td>
+          <td style="color: var(--success);">${formatCurrencyVND(r.completed_revenue || 0)}</td>
+          <td style="color: var(--crimson); font-weight: 700;">${formatCurrencyVND(r.revenue || 0)}</td>
+        </tr>
+      `
+      )
+      .join("");
+  }
+
+  async function renderDailyRevenueChart(groupBy = activeRevenueGroupBy) {
     const canvas = document.getElementById("dailyRevenueChart");
-    if (!canvas || typeof Chart === "undefined") return;
+    if (!canvas || typeof Chart === "undefined") return false;
 
-    const resp = await fetch("/api/reports/revenue?group_by=day");
-    const result = await resp.json();
-    const rows = Array.isArray(result) ? result : (result.data || []);
+    const resp = await fetch(`/api/reports/revenue?group_by=${encodeURIComponent(groupBy)}`, {
+      credentials: "same-origin"
+    });
+    const result = await resp.json().catch(() => ({}));
+    if (!resp.ok || !result.success) {
+      return false;
+    }
 
-    const labels = rows.map((item) => item.label || item.date || item.ngay || item.period || "");
-    const values = rows.map((item) => Number(item.revenue ?? item.doanh_thu ?? item.total ?? 0));
+    const rows = Array.isArray(result.data) ? result.data : [];
+    const labels = rows.map((item) => item.label || item.period || "");
+    const values = rows.map((item) => Number(item.revenue ?? item.total_revenue ?? 0));
+
+    const heading = document.getElementById("revenueChartHeading");
+    if (heading) {
+      heading.textContent = groupBy === "month" ? "Doanh thu theo tháng" : "Doanh thu theo ngày";
+    }
+
+    renderRevenueLedgerTable(
+      rows,
+      groupBy,
+      Number(result.total_revenue || 0),
+      Number(result.total_orders || 0)
+    );
 
     if (dailyRevenueChartInstance) {
       dailyRevenueChartInstance.destroy();
@@ -1611,6 +1696,9 @@
           {
             label: "Doanh thu (₫)",
             data: values,
+            backgroundColor: "rgba(139, 30, 36, 0.82)",
+            borderColor: "#631217",
+            borderRadius: 6,
             borderWidth: 1
           }
         ]
@@ -1635,18 +1723,22 @@
         }
       }
     });
+    return true;
   }
 
   async function renderChannelShareChart() {
     const canvas = document.getElementById("channelShareChart");
-    if (!canvas || typeof Chart === "undefined") return;
+    if (!canvas || typeof Chart === "undefined") return false;
 
-    const resp = await fetch("/api/reports/channels");
-    const result = await resp.json();
-    const rows = Array.isArray(result) ? result : (result.data || []);
+    const resp = await fetch("/api/reports/channels", { credentials: "same-origin" });
+    const result = await resp.json().catch(() => ({}));
+    if (!resp.ok || !result.success) {
+      return false;
+    }
 
-    const labels = rows.map((item) => item.channel || item.kenh || item.channel_name || "Khác");
-    const values = rows.map((item) => Number(item.revenue ?? item.doanh_thu ?? item.total ?? 0));
+    const rows = Array.isArray(result.data) ? result.data : [];
+    const labels = rows.map((item) => `${item.channel || item.label || "Khác"} (${item.order_count || 0} đơn)`);
+    const values = rows.map((item) => Number(item.revenue ?? 0));
 
     if (channelShareChartInstance) {
       channelShareChartInstance.destroy();
@@ -1660,13 +1752,16 @@
           {
             label: "Doanh thu kênh",
             data: values,
-            borderWidth: 1
+            backgroundColor: ["#8b1e24", "#c59b5f"],
+            borderColor: "#ffffff",
+            borderWidth: 2
           }
         ]
       },
       options: {
         responsive: true,
         plugins: {
+          legend: { position: "bottom" },
           tooltip: {
             callbacks: {
               label: (ctx) => {
@@ -1681,20 +1776,41 @@
         }
       }
     });
+    return true;
   }
 
-  async function initDashboardCharts() {
+  function switchRevenueChartGroup(groupBy) {
+    activeRevenueGroupBy = groupBy === "month" ? "month" : "day";
+    const dayBtn = document.getElementById("btnChartGroupDay");
+    const monthBtn = document.getElementById("btnChartGroupMonth");
+    if (dayBtn && monthBtn) {
+      dayBtn.className = activeRevenueGroupBy === "day" ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
+      monthBtn.className = activeRevenueGroupBy === "month" ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
+    }
+    initDashboardCharts(activeRevenueGroupBy);
+  }
+
+  async function initDashboardCharts(groupBy = activeRevenueGroupBy) {
     const statusEl = document.getElementById("charts-status");
     try {
-      await Promise.all([renderDailyRevenueChart(), renderChannelShareChart()]);
-      if (statusEl) statusEl.textContent = "Đã cập nhật";
+      const [okRev, okCh] = await Promise.all([
+        renderDailyRevenueChart(groupBy),
+        renderChannelShareChart()
+      ]);
+      if (statusEl) {
+        statusEl.textContent =
+          okRev && okCh
+            ? `Đã đồng bộ dữ liệu lưu trữ (${groupBy === "month" ? "Theo tháng" : "Theo ngày"})`
+            : "Vui lòng đăng nhập Quản trị viên / Quản lý để xem biểu đồ";
+      }
     } catch (err) {
       if (statusEl) statusEl.textContent = "Không tải được dữ liệu biểu đồ";
       console.error("Chart error:", err);
     }
   }
 
-  document.addEventListener("DOMContentLoaded", initDashboardCharts);
+  window.switchRevenueChartGroup = switchRevenueChartGroup;
+  window.initDashboardCharts = initDashboardCharts;
 </script>
 <script>
   function escapeCsvCell(value) {

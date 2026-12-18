@@ -10,6 +10,12 @@ from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
+from revenue_service import (
+    get_channel_breakdown,
+    get_persisted_revenue_rows,
+    get_top_selling_products,
+    sync_revenue_summaries,
+)
 from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
@@ -95,12 +101,30 @@ def build_odbc_connection_string(database: str | None = None) -> str:
     return ";".join(parts) + ";"
 
 
+def _resolve_sqlite_uri(raw_uri: str) -> str:
+    """Chuẩn hóa đường dẫn SQLite tương đối về thư mục instance/ cố định để không bao giờ thất lạc đơn hàng."""
+    if raw_uri in ("sqlite://", "sqlite:///:memory:"):
+        return raw_uri
+    prefix = "sqlite:///"
+    if raw_uri.startswith(prefix):
+        rel_path = raw_uri[len(prefix):]
+        if rel_path and not os.path.isabs(rel_path) and not (len(rel_path) >= 2 and rel_path[1] == ":"):
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            instance_dir = os.path.join(base_dir, "instance")
+            os.makedirs(instance_dir, exist_ok=True)
+            abs_path = os.path.join(instance_dir, os.path.basename(rel_path)).replace("\\", "/")
+            return f"sqlite:///{abs_path}"
+    return raw_uri
+
+
 def build_database_uri() -> str:
     # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình (PostgreSQL Cloud: Neon / Supabase / Render)
     direct_url = os.environ.get("DATABASE_URL", "").strip()
     if direct_url:
         if direct_url.startswith("postgres://"):
             direct_url = "postgresql://" + direct_url[len("postgres://"):]
+        if direct_url.startswith("sqlite:///"):
+            return _resolve_sqlite_uri(direct_url)
         return direct_url
 
     # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
@@ -114,7 +138,7 @@ def build_database_uri() -> str:
             pass
 
     # 3. Fallback an toàn cho môi trường Linux cloud (như Render Free) khi chưa cấu hình DATABASE_URL
-    return "sqlite:///quan_ly_cua_hang_ao_dai_v2.db"
+    return _resolve_sqlite_uri("sqlite:///quan_ly_cua_hang_ao_dai_v2.db")
 
 
 def ensure_sqlserver_database():
@@ -661,18 +685,10 @@ def api_store_cancel_order(ma_don_hang):
             ghi_chu=" - ".join(note_parts),
         )
 
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
 
-    return jsonify(
-        {
-            "success": True,
-            "message": f"Hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
-            "order": order.to_dict(),
-        }
-    )
-
-
-    db.session.commit()
     return jsonify(
         {
             "success": True,
@@ -766,9 +782,15 @@ def api_dashboard():
     }
 
     revenue_by_day = []
+    revenue_by_month = []
+    daily_history = []
     top_products = []
 
     if can_view_reports:
+        sync_revenue_summaries(commit=True)
+        daily_history = get_persisted_revenue_rows(group_by="day")
+        revenue_by_month = get_persisted_revenue_rows(group_by="month")
+
         revenue = sum(float(o.thanh_toan or 0) for o in valid_orders)
         completed_revenue = sum(float(o.thanh_toan or 0) for o in completed_orders)
         processing_revenue = sum(float(o.thanh_toan or 0) for o in processing_orders)
@@ -788,22 +810,23 @@ def api_dashboard():
                 "total_discount": total_discount,
                 "avg_order_value": avg_order_value,
                 "inventory_value": inventory_value,
+                "saved_days_count": len(daily_history),
+                "saved_months_count": len(revenue_by_month),
             }
         )
 
-        # Doanh thu theo 7 ngày gần nhất
+        # Doanh thu 7 ngày gần nhất cho biểu đồ nhanh
         today = datetime.now(timezone.utc).date()
         day_buckets = {}
         for i in range(6, -1, -1):
             d = today - timedelta(days=i)
             key = d.strftime("%Y-%m-%d")
             day_buckets[key] = {"key": key, "label": d.strftime("%d/%m"), "revenue": 0.0, "orders": 0}
-        for o in valid_orders:
-            if o.ngay_dat:
-                k = o.ngay_dat.strftime("%Y-%m-%d")
-                if k in day_buckets:
-                    day_buckets[k]["revenue"] += float(o.thanh_toan or 0)
-                    day_buckets[k]["orders"] += 1
+        for row in daily_history:
+            k = row["period"]
+            if k in day_buckets:
+                day_buckets[k]["revenue"] = float(row["revenue"])
+                day_buckets[k]["orders"] = int(row["order_count"])
         revenue_by_day = list(day_buckets.values())
 
         # Top 5 sản phẩm bán chạy nhất (không gồm đơn hủy)
@@ -838,6 +861,8 @@ def api_dashboard():
             "can_view_reports": can_view_reports,
             "kpi": kpi,
             "revenue_by_day": revenue_by_day,
+            "daily_history": daily_history,
+            "revenue_by_month": revenue_by_month,
             "top_products": top_products,
             "alerts": alerts,
         }
@@ -863,7 +888,7 @@ def _parse_query_date(raw_val: str | None):
 @app.get("/api/reports/revenue")
 @permission_required("view_reports")
 def api_reports_revenue():
-    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') từ đơn hoàn thành."""
+    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') đã lưu trữ vĩnh viễn trong DB."""
     group_by = (request.args.get("group_by") or "day").strip().lower()
     if group_by not in ("day", "month"):
         return jsonify(
@@ -872,38 +897,21 @@ def api_reports_revenue():
 
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
-
-    grouped: dict[str, dict] = {}
-    for o in orders:
-        if not o.ngay_dat:
-            continue
-        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
-        if from_date and order_date < from_date:
-            continue
-        if to_date and order_date > to_date:
-            continue
-
-        key = (
-            order_date.strftime("%Y-%m-%d")
-            if group_by == "day"
-            else order_date.strftime("%Y-%m")
-        )
-        if key not in grouped:
-            grouped[key] = {"period": key, "order_count": 0, "revenue": 0.0}
-        grouped[key]["order_count"] += 1
-        grouped[key]["revenue"] += float(o.thanh_toan or 0.0)
-
-    items = [grouped[k] for k in sorted(grouped.keys())]
-    for item in items:
-        item["revenue"] = round(item["revenue"], 2)
-
-    total_revenue = round(sum(item["revenue"] for item in items), 2)
+    items = get_persisted_revenue_rows(
+        group_by=group_by,
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
+    total_revenue = round(sum(float(item["revenue"]) for item in items), 2)
+    total_orders = sum(int(item["order_count"]) for item in items)
     return jsonify(
         {
             "success": True,
             "group_by": group_by,
+            "total_orders": total_orders,
             "total_revenue": total_revenue,
             "data": items,
         }
@@ -913,83 +921,33 @@ def api_reports_revenue():
 @app.get("/api/reports/channels")
 @permission_required("view_reports")
 def api_reports_channels():
-    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy."""
+    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy (tất cả đơn không bị hủy)."""
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
-
-    stats = {
-        "Online": {"channel": "Online", "label": "Online", "order_count": 0, "revenue": 0.0},
-        "Tại quầy": {"channel": "Tại quầy", "label": "Tại quầy", "order_count": 0, "revenue": 0.0},
-    }
-
-    for o in orders:
-        if not o.ngay_dat:
-            continue
-        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
-        if from_date and order_date < from_date:
-            continue
-        if to_date and order_date > to_date:
-            continue
-
-        raw_channel = (o.kenh_ban or "").strip()
-        channel_key = "Tại quầy" if raw_channel.lower() in ("tại quầy", "tai_quay", "pos") else "Online"
-        stats[channel_key]["order_count"] += 1
-        stats[channel_key]["revenue"] += float(o.thanh_toan or 0.0)
-
-    result = []
-    for k in ("Online", "Tại quầy"):
-        item = stats[k]
-        item["revenue"] = round(item["revenue"], 2)
-        result.append(item)
-
+    result = get_channel_breakdown(
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
     return jsonify({"success": True, "data": result})
 
 
 @app.get("/api/reports/top-products")
 @permission_required("view_reports")
 def api_reports_top_products():
-    """Top 5 sản phẩm áo dài bán chạy nhất (từ đơn hoàn thành, không tính đơn hủy)."""
+    """Top 5 sản phẩm áo dài bán chạy nhất (từ tất cả đơn không bị hủy)."""
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    query = (
-        db.session.query(
-            OrderItem.product_id,
-            OrderItem.ma_sp,
-            OrderItem.ten_sp,
-            db.func.sum(OrderItem.so_luong).label("total_qty"),
-            db.func.sum(OrderItem.thanh_tien).label("total_rev"),
-        )
-        .join(Order, Order.id == OrderItem.order_id)
-        .filter(Order.trang_thai == "Hoàn thành")
+    products = get_top_selling_products(
+        limit=5,
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
     )
-
-    if from_date:
-        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) >= from_date)
-    if to_date:
-        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) <= to_date)
-
-    rows = (
-        query.group_by(OrderItem.product_id, OrderItem.ma_sp, OrderItem.ten_sp)
-        .order_by(db.desc("total_qty"), db.desc("total_rev"))
-        .limit(5)
-        .all()
-    )
-
-    products = [
-        {
-            "rank": idx + 1,
-            "product_id": r.product_id,
-            "ma_sp": r.ma_sp,
-            "ten_sp": r.ten_sp,
-            "so_luong_ban": int(r.total_qty or 0),
-            "doanh_thu": round(float(r.total_rev or 0.0), 2),
-        }
-        for idx, r in enumerate(rows)
-    ]
-
     return jsonify({"success": True, "data": products})
 
 
@@ -1192,7 +1150,8 @@ def api_create_order():
             )
         )
 
-
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()}), 201
 
@@ -1280,6 +1239,8 @@ def api_update_order_status(order_id):
         
 
     order.trang_thai = new_status
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()})
 
@@ -1685,6 +1646,8 @@ def seed_data():
                         )
                     )
 
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
 
 

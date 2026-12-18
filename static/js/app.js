@@ -973,7 +973,7 @@ function saveRecentOrder(order) {
     ngay_dat: order.ngay_dat,
     phuong_thuc_tt: order.phuong_thuc_tt,
   });
-  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
+  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
   renderRecentOrders();
 }
 
@@ -1635,6 +1635,9 @@ async function confirmAndSubmitOrder() {
     renderRecentOrders();
     showToast("Đặt hàng thành công!");
     loadStoreProducts();
+    if (currentUser) {
+      refreshAdminData();
+    }
   } catch (err) {
     showToast(err.message, "error");
     // Đồng bộ lại tồn kho nếu lỗi do hết hàng giữa chừng
@@ -2181,6 +2184,12 @@ async function loadDashboard() {
 
       renderRevenueChart(data.revenue_by_day || [], k);
       renderTopProductsTable(data.top_products || []);
+      if (typeof window.initDashboardCharts === "function") {
+        window.initDashboardCharts();
+      }
+      if (typeof window.renderTop5ProductsTable === "function") {
+        window.renderTop5ProductsTable();
+      }
     } else {
       const sp = document.getElementById("staffKpiPending");
       const so = document.getElementById("staffKpiOrders");
