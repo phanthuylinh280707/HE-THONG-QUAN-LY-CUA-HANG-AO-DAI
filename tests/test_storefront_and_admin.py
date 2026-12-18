@@ -215,3 +215,50 @@ def test_product_reviews_and_material_color_filters(client):
     rv_list = client.get(f"/api/store/products/{p1['id']}/reviews").get_json()
     assert rv_list["review_count"] == 2
     assert len(rv_list["reviews"]) == 2
+
+
+def test_upload_product_image_from_folder(client):
+    import io
+
+    # Chưa đăng nhập -> 401
+    unauth = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"fake-png-bytes"), "ao_dai.png")},
+        content_type="multipart/form-data",
+    )
+    assert unauth.status_code == 401
+
+    # Staff không có quyền -> 403
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbid = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"fake-png-bytes"), "ao_dai.png")},
+        content_type="multipart/form-data",
+    )
+    assert forbid.status_code == 403
+
+    # Admin upload sai định dạng (.txt) -> 400
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    bad_ext = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"hello"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+
+    # Admin upload ảnh hợp lệ (.png) -> 201
+    ok = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "ao_dai_dep.png")},
+        content_type="multipart/form-data",
+    )
+    assert ok.status_code == 201
+    payload = ok.get_json()
+    assert payload["image_url"].startswith("/static/uploads/products/")
+
+    # Dọn file tạm vừa tạo trong test
+    saved_file = os.path.join(
+        aodai_app.app.root_path, "static", "uploads", "products", payload["filename"]
+    )
+    assert os.path.exists(saved_file)
+    os.remove(saved_file)

@@ -1,7 +1,9 @@
 import os
+import uuid
 from datetime import datetime, timedelta, date 
 from functools import wraps
 from urllib.parse import quote_plus
+from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
@@ -244,6 +246,57 @@ def index():
 @app.get("/api/health")
 def api_health():
     return jsonify({"success": True, "status": "ok"})
+
+
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+@app.post("/api/products/upload-image")
+@permission_required("manage_products")
+def api_upload_product_image():
+    if "image" not in request.files:
+        return jsonify({"success": False, "message": "Vui lòng chọn một file ảnh."}), 400
+
+    file = request.files["image"]
+    if not file or not file.filename:
+        return jsonify({"success": False, "message": "Chưa có file ảnh nào được chọn."}), 400
+
+    original_name = secure_filename(file.filename)
+    ext = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return jsonify(
+            {
+                "success": False,
+                "message": "Định dạng ảnh không hợp lệ (chỉ hỗ trợ PNG, JPG, JPEG, WEBP, GIF).",
+            }
+        ), 400
+
+    file_bytes = file.read()
+    if not file_bytes:
+        return jsonify({"success": False, "message": "File ảnh bị trống."}), 400
+    if len(file_bytes) > MAX_IMAGE_SIZE_BYTES:
+        return jsonify(
+            {"success": False, "message": "Kích thước ảnh vượt quá giới hạn 5 MB."}
+        ), 400
+
+    upload_dir = os.path.join(app.root_path, "static", "uploads", "products")
+    os.makedirs(upload_dir, exist_ok=True)
+
+    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
+    save_path = os.path.join(upload_dir, unique_name)
+    with open(save_path, "wb") as f:
+        f.write(file_bytes)
+
+    image_url = f"/static/uploads/products/{unique_name}"
+    return jsonify(
+        {
+            "success": True,
+            "message": "Tải ảnh áo dài lên thành công!",
+            "image_url": image_url,
+            "filename": unique_name,
+        }
+    ), 201
 
 
 # =========================================================
