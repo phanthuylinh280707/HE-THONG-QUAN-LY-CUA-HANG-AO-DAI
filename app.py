@@ -1204,6 +1204,16 @@ def _ensure_missing_columns():
         print(f"[DB Migration] Bỏ qua kiểm tra cột: {exc}")
 
 
+DEFAULT_PRODUCT_IMAGES = {
+    "AD001": "https://i.pinimg.com/736x/0f/2f/04/0f2f04132f6e7a376fdb005601218780.jpg",
+    "AD002": "https://i.pinimg.com/736x/10/59/3a/10593a733e269fb89205013f28683e8a.jpg",
+    "AD003": "https://i.pinimg.com/736x/b4/ab/fe/b4abfe2e505ad53fa81fe48044822d6d.jpg",
+    "AD004": "https://i.pinimg.com/736x/1f/1d/dd/1f1dddde0115cecb1750a8c61d9297da.jpg",
+    "AD005": "https://i.pinimg.com/736x/15/1d/c5/151dc5fc839fe1f320e771bd26f3783e.jpg",
+    "AD006": "https://i.pinimg.com/1200x/2c/c4/57/2cc4575a68a2aad6699f39ebd75bf94b.jpg",
+}
+
+
 def seed_data():
     db.create_all()
     _ensure_missing_columns()
@@ -1229,6 +1239,7 @@ def seed_data():
                     kich_co="M",
                     mau_sac="Tím Huế",
                     mau_hex="#6d3b7d",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD001"],
                     gia_ban=1450000,
                     so_luong_ton=12,
                     nguong_toi_thieu=5,
@@ -1236,16 +1247,17 @@ def seed_data():
                 ),
                 AoDaiProduct(
                     ma_sp="AD002",
-                    ten_sp="Áo Dài Cách Tân Thêu Sen Vàng",
+                    ten_sp="Áo Dài Cách Tân Thêu Cành Mai Vàng",
                     loai_sp="Áo dài cách tân",
                     chat_lieu="Đũi tơ cao cấp",
                     kich_co="S",
                     mau_sac="Vàng nhạt",
                     mau_hex="#d4a03e",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD002"],
                     gia_ban=1150000,
                     so_luong_ton=4,
                     nguong_toi_thieu=5,
-                    mo_ta="Thiết kế tay lỡ trẻ trung, họa tiết sen thêu tay tinh xảo.",
+                    mo_ta="Thiết kế tay lỡ trẻ trung, họa tiết cành mai thêu tay tinh xảo.",
                 ),
                 AoDaiProduct(
                     ma_sp="AD003",
@@ -1255,6 +1267,7 @@ def seed_data():
                     kich_co="L",
                     mau_sac="Đỏ son",
                     mau_hex="#9c1c22",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD003"],
                     gia_ban=2950000,
                     so_luong_ton=6,
                     nguong_toi_thieu=3,
@@ -1268,6 +1281,7 @@ def seed_data():
                     kich_co="M",
                     mau_sac="Trắng ngọc",
                     mau_hex="#cfc6b8",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD004"],
                     gia_ban=1350000,
                     so_luong_ton=15,
                     nguong_toi_thieu=5,
@@ -1275,16 +1289,17 @@ def seed_data():
                 ),
                 AoDaiProduct(
                     ma_sp="AD005",
-                    ten_sp="Áo Dài Nhung The Xanh Cổ Vịt",
+                    ten_sp="Áo Dài Lụa Hoa Sen",
                     loai_sp="Áo dài dạ hội",
-                    chat_lieu="Nhung mềm co giãn",
+                    chat_lieu="Lụa tơ tằm cao cấp",
                     kich_co="L",
                     mau_sac="Xanh cổ vịt",
                     mau_hex="#145c63",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD005"],
                     gia_ban=2350000,
                     so_luong_ton=2,
                     nguong_toi_thieu=4,
-                    mo_ta="Chất nhung mịn sang trọng, tôn dáng, thích hợp cho sự kiện và trung niên.",
+                    mo_ta="Chất lụa mịn sang trọng, họa tiết hoa sen tôn dáng cho sự kiện và lễ hội.",
                 ),
                 AoDaiProduct(
                     ma_sp="AD006",
@@ -1294,6 +1309,7 @@ def seed_data():
                     kich_co="S",
                     mau_sac="Trắng tinh khôi",
                     mau_hex="#e6dfd3",
+                    image_url=DEFAULT_PRODUCT_IMAGES["AD006"],
                     gia_ban=790000,
                     so_luong_ton=20,
                     nguong_toi_thieu=6,
@@ -1340,6 +1356,12 @@ def seed_data():
                 ),
             ]
         )
+    else:
+        # Tự động bổ sung ảnh mặc định cho các sản phẩm đang trống image_url (đồng bộ giữa các máy)
+        for ma_sp, img_url in DEFAULT_PRODUCT_IMAGES.items():
+            prod = AoDaiProduct.query.filter_by(ma_sp=ma_sp).first()
+            if prod and not prod.image_url:
+                prod.image_url = img_url
 
     if not Customer.query.first():
         db.session.add_all(
