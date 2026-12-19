@@ -914,11 +914,10 @@ function renderStoreGrid() {
             </div>
             <div class="product-price-row">
               <span class="product-price">${fmtMoney(p.gia_ban)}</span>
-              <span class="product-stock">Kho: ${p.so_luong_ton}</span>
             </div>
             <div class="product-actions">
               <button class="btn btn-outline" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
-                + Thêm giỏ
+                + Thêm vào giỏ hàng
               </button>
               <button class="btn btn-primary" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, true)">
                 Mua ngay
