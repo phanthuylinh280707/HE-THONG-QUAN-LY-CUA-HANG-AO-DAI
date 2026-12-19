@@ -792,7 +792,7 @@ def api_store_cancel_order(ma_don_hang):
             "order": order.to_dict(),
         }
     )
-           
+
 
 
 # =========================================================
@@ -1212,14 +1212,14 @@ def api_create_order():
     db.session.add(order)
     db.session.flush()
 
-    
+
     for prod, sl, line_total in parsed_items:
         # Lưu số lượng tồn trước khi bán
         ton_truoc = prod.so_luong_ton
 
         # Trừ số lượng sản phẩm trong kho
         prod.so_luong_ton -= sl
-        
+
         # Ghi lịch sử biến động kho
         ghi_nhan_bien_dong_kho(
             prod=prod,
@@ -1272,6 +1272,13 @@ def api_update_order_status(order_id):
         }), 400
 
     if new_status == old_status:
+        if old_status == "Đã hủy":
+            return jsonify({
+                "success": True,
+                "message": "Đơn hàng đã được hủy trước đó.",
+                "order": order.to_dict()
+            }), 200
+
         return jsonify({
             "success": False,
             "message": "Đơn hàng đang ở trạng thái này."
@@ -1282,7 +1289,7 @@ def api_update_order_status(order_id):
         "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
         "Đang giao hàng": ["Hoàn thành"],
         "Hoàn thành": [],
-        "Đã hủy": [],
+        "Đã hủy": ["Đã xác nhận", "Đang chuẩn bị hàng"],
     }
 
     if new_status not in allowed_transitions.get(old_status, []):
@@ -1376,48 +1383,6 @@ def api_update_order_status(order_id):
 # CUSTOMERS (KHÁCH HÀNG)
 # =========================================================
 
-@app.get("/api/customers")
-@login_required
-def api_get_customers():
-    q = (request.args.get("q") or "").strip()
-    query = Customer.query
-    if q:
-        pattern = f"%{q}%"
-        query = query.filter(
-            or_(
-                Customer.ma_kh.ilike(pattern),
-                Customer.ho_ten.ilike(pattern),
-                Customer.so_dien_thoai.ilike(pattern),
-            )
-        )
-    rows = query.order_by(Customer.id.desc()).all()
-    return jsonify({"success": True, "customers": [c.to_dict() for c in rows]})
-
-
-@app.post("/api/customers")
-@permission_required("manage_customers")
-def api_create_customer():
-    data = json_body()
-    ma_kh = (data.get("ma_kh") or "").strip().upper() or generate_code("KH", Customer, "ma_kh")
-    ho_ten = (data.get("ho_ten") or "").strip()
-    if not ho_ten:
-        return jsonify({"success": False, "message": "Họ tên khách hàng không được để trống."}), 400
-    if Customer.query.filter_by(ma_kh=ma_kh).first():
-        return jsonify({"success": False, "message": f"Mã khách hàng '{ma_kh}' đã tồn tại."}), 409
-
-    cust = Customer(
-        ma_kh=ma_kh,
-        ho_ten=ho_ten,
-        so_dien_thoai=(data.get("so_dien_thoai") or "").strip(),
-        email=(data.get("email") or "").strip(),
-        dia_chi=(data.get("dia_chi") or "").strip(),
-    )
-    db.session.add(cust)
-    db.session.commit()
-    return jsonify({"success": True, "customer": cust.to_dict()}), 201
-
-
-# =========================================================
 # ADMIN ACCOUNT MANAGEMENT
 # =========================================================
 
@@ -1974,6 +1939,96 @@ def api_create_customer():
         return jsonify({
             "success": False,
             "message": "Đã xảy ra lỗi khi thêm khách hàng."
+        }), 500
+# Cap nhat thong tin khach hang
+@app.put("/api/customers/<int:customer_id>")
+@permission_required("manage_customers")
+def api_update_customer(customer_id):
+    khach_hang = Customer.query.get(customer_id)
+
+    if khach_hang is None:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy khách hàng cần cập nhật."
+        }), 404
+
+    data = json_body()
+
+    ho_ten = (data.get("ho_ten") or "").strip()
+    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
+    email = (data.get("email") or "").strip()
+    dia_chi = (data.get("dia_chi") or "").strip()
+
+    if not ho_ten:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên khách hàng không được để trống."
+        }), 400
+
+    if len(ho_ten) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(so_dien_thoai) > 20:
+        return jsonify({
+            "success": False,
+            "message": "Số điện thoại không được vượt quá 20 ký tự."
+        }), 400
+
+    if len(email) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Email không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(dia_chi) > 255:
+        return jsonify({
+            "success": False,
+            "message": "Địa chỉ không được vượt quá 255 ký tự."
+        }), 400
+
+    if so_dien_thoai:
+        khach_hang_trung = Customer.query.filter(
+            Customer.so_dien_thoai == so_dien_thoai,
+            Customer.id != customer_id
+        ).first()
+
+        if khach_hang_trung:
+            return jsonify({
+                "success": False,
+                "message": "Số điện thoại này đã được đăng ký bởi khách hàng khác."
+            }), 409
+
+    try:
+        khach_hang.ho_ten = ho_ten
+        khach_hang.so_dien_thoai = so_dien_thoai or None
+        khach_hang.email = email or None
+        khach_hang.dia_chi = dia_chi or None
+
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Cập nhật thông tin khách hàng thành công.",
+            "customer": khach_hang.to_dict()
+        }), 200
+
+    except IntegrityError:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Không thể cập nhật khách hàng do dữ liệu bị trùng."
+        }), 409
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Đã xảy ra lỗi khi cập nhật khách hàng."
         }), 500
 # Chuyen doi doi tuong lich hen thanh JSON
 def lich_hen_to_dict(lich_hen):

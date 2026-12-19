@@ -498,7 +498,7 @@ def api_duplicate_product(prod_id):
         "message": "Nhân bản sản phẩm thành công.",
         "product": new_product.to_dict()
     }), 201
-    
+
 @inventory_bp.put("/api/products/<int:prod_id>/threshold")
 @permission_required("manage_inventory")
 def api_update_threshold(prod_id):
@@ -691,7 +691,7 @@ def api_create_receipt():
         "success": True,
         "receipt": receipt.to_dict()
     }), 201
-    
+
 # =========================================================
 # DELETE STOCK RECEIPT
 # =========================================================

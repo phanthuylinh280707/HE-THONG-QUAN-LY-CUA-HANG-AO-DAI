@@ -363,7 +363,7 @@ class Voucher(db.Model):
             "is_available": self.is_available,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }
-    
+
 class StockLog(db.Model):
     __tablename__ = "stock_log"
 
@@ -564,5 +564,3 @@ class RevenueSummary(db.Model):
             "total_discount": round(float(self.total_discount or 0.0), 2),
             "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
         }
-
-

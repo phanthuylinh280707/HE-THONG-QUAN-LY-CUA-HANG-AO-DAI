@@ -51,10 +51,17 @@ class LastLoginTracker:
             return {"found": False, "last_login": None}
 
         raw_dt: Optional[datetime] = row[3]
+
         if hasattr(raw_dt, "strftime"):
             formatted = raw_dt.strftime("%d/%m/%Y %H:%M:%S")
+        elif raw_dt:
+            try:
+                parsed_dt = datetime.fromisoformat(str(raw_dt).replace("Z", "+00:00"))
+                formatted = parsed_dt.strftime("%d/%m/%Y %H:%M:%S")
+            except (TypeError, ValueError):
+                formatted = str(raw_dt)
         else:
-            formatted = str(raw_dt) if raw_dt else "Chưa ghi nhận"
+            formatted = "Chưa ghi nhận"
         return {
             "found": True,
             "user_id": row[0],
