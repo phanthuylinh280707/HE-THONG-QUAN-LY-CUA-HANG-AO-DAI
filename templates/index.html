@@ -683,8 +683,33 @@
             </form>
           </div>
           <div class="panel">
-            <div class="panel-head"><h3>Danh sách khách hàng</h3></div>
+            <div class="panel-head">
+              <h3>Danh sách khách hàng</h3>
+            </div>
+
+            <!-- Tim kiem va loc khach hang -->
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+              <div class="field" style="flex:2;min-width:220px;">
+                <label for="customerSearch">Tìm kiếm khách hàng</label>
+                <input
+                  id="customerSearch"
+                  type="text"
+                  placeholder="Nhập tên, mã khách hàng hoặc số điện thoại..."
+                />
+              </div>
+
+              <div class="field" style="flex:1;min-width:160px;">
+                <label for="customerTierFilter">Phân loại khách hàng</label>
+                <select id="customerTierFilter">
+                  <option value="">Tất cả khách hàng</option>
+                  <option value="VIP">Khách hàng VIP</option>
+                  <option value="Thường">Khách hàng thường</option>
+                </select>
+              </div>
+            </div>
+
             <div class="table-wrap">
+
               <table>
                 <thead>
                   <tr>
@@ -694,6 +719,7 @@
                     <th>Địa chỉ</th>
                     <th>Số đơn</th>
                     <th>Tổng chi tiêu</th>
+                    <th>Phân loại</th>
                   </tr>
                 </thead>
                 <tbody id="customersBody"></tbody>
