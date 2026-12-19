@@ -2678,7 +2678,58 @@ async function updateOrderStatus(orderId, newStatus) {
   }
 }
 
+
 // ==================== CUSTOMERS ====================
+
+// Luu tam thong tin khach hang de phuc vu chuc nang chinh sua
+const customerEditCache = new Map();
+
+// Dua form ve trang thai them khach hang moi
+function resetCustomerForm() {
+  const form = document.getElementById("customerForm");
+  if (!form) return;
+
+  form.reset();
+
+  document.getElementById("customerOriginalId").value = "";
+  document.getElementById("customerFormTitle").textContent =
+    "👥 Thêm khách hàng mới";
+  document.getElementById("customerSubmitBtn").textContent =
+    "+ Thêm khách hàng";
+  document.getElementById("customerCancelEditBtn").style.display =
+    "none";
+}
+
+// Dua thong tin khach hang len form de chinh sua
+function editCustomer(customerId) {
+  const customer = customerEditCache.get(String(customerId));
+
+  if (!customer) {
+    showToast("Không tìm thấy thông tin khách hàng.", "error");
+    return;
+  }
+
+  document.getElementById("customerOriginalId").value = customer.id;
+  document.getElementById("custName").value = customer.ho_ten || "";
+  document.getElementById("custPhone").value =
+    customer.so_dien_thoai || "";
+  document.getElementById("custEmail").value = customer.email || "";
+  document.getElementById("custAddress").value = customer.dia_chi || "";
+
+  document.getElementById("customerFormTitle").textContent =
+    "✏️ Chỉnh sửa thông tin khách hàng";
+  document.getElementById("customerSubmitBtn").textContent =
+    "Lưu thay đổi";
+  document.getElementById("customerCancelEditBtn").style.display =
+    "inline-block";
+
+  document.getElementById("customerForm").scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
+}
+
+// Tai danh sach khach hang
 async function loadCustomers() {
   try {
     const searchInput = document.getElementById("customerSearch");
@@ -2706,14 +2757,20 @@ async function loadCustomers() {
     const tbody = document.getElementById("customersBody");
     const rows = data.customers || [];
 
+    customerEditCache.clear();
+
+    rows.forEach((customer) => {
+      customerEditCache.set(String(customer.id), customer);
+    });
+
     tbody.innerHTML = rows
       .map(
         (c) => `
         <tr>
           <td><strong>${escapeHtml(c.ma_kh)}</strong></td>
           <td>${escapeHtml(c.ho_ten)}</td>
-          <td>${escapeHtml(c.so_dien_thoai)}</td>
-          <td>${escapeHtml(c.dia_chi)}</td>
+          <td>${escapeHtml(c.so_dien_thoai || "")}</td>
+          <td>${escapeHtml(c.dia_chi || "")}</td>
           <td>${c.so_don_hang}</td>
           <td><strong>${fmtMoney(c.tong_chi_tieu)}</strong></td>
           <td>
@@ -2725,6 +2782,16 @@ async function loadCustomers() {
               ${escapeHtml(c.hang_khach_hang)}
             </span>
           </td>
+          <td>
+            <button
+              type="button"
+              class="btn btn-outline btn-sm"
+              data-edit-customer
+              data-id="${escapeHtml(c.id)}"
+            >
+              Chỉnh sửa
+            </button>
+          </td>
         </tr>`
       )
       .join("");
@@ -2732,7 +2799,7 @@ async function loadCustomers() {
     if (rows.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" style="text-align:center;">
+          <td colspan="8" style="text-align:center;">
             Không tìm thấy khách hàng phù hợp.
           </td>
         </tr>`;
@@ -2742,16 +2809,72 @@ async function loadCustomers() {
   }
 }
 
+// Them moi hoac cap nhat thong tin khach hang
+const customerForm = document.getElementById("customerForm");
+
+if (customerForm) {
+  customerForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const originalId =
+      document.getElementById("customerOriginalId").value;
+
+    const payload = {
+      ho_ten: document.getElementById("custName").value.trim(),
+      so_dien_thoai: document.getElementById("custPhone").value.trim(),
+      email: document.getElementById("custEmail").value.trim(),
+      dia_chi: document.getElementById("custAddress").value.trim()
+    };
+
+    try {
+      const isEditing = Boolean(originalId);
+
+      const url = isEditing
+        ? `/api/customers/${originalId}`
+        : "/api/customers";
+
+      const data = await apiFetch(url, {
+        method: isEditing ? "PUT" : "POST",
+        body: JSON.stringify(payload)
+      });
+
+      showToast(data.message, "success");
+
+      resetCustomerForm();
+      await loadCustomers();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+}
+
+// Xu ly nut chinh sua trong bang khach hang
+const customersBody = document.getElementById("customersBody");
+
+if (customersBody) {
+  customersBody.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-edit-customer]");
+
+    if (button) {
+      editCustomer(button.dataset.id);
+    }
+  });
+}
 
 // Tim kiem khach hang
-document.getElementById("customerSearch").addEventListener("input", () => {
-  loadCustomers();
-});
+const customerSearch = document.getElementById("customerSearch");
+
+if (customerSearch) {
+  customerSearch.addEventListener("input", loadCustomers);
+}
 
 // Loc khach hang theo hang
-document.getElementById("customerTierFilter").addEventListener("change", () => {
-  loadCustomers();
-});
+const customerTierFilter =
+  document.getElementById("customerTierFilter");
+
+if (customerTierFilter) {
+  customerTierFilter.addEventListener("change", loadCustomers);
+}
 
 // ==================== APPOINTMENTS ====================
 

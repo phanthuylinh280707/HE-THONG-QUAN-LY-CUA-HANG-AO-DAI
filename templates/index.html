@@ -638,8 +638,11 @@
         <!-- TAB: CUSTOMERS -->
         <div id="admin-tab-customers" class="admin-tab-panel" style="display:none;">
           <div class="panel">
-            <div class="panel-head"><h3>👥 Thêm khách hàng mới</h3></div>
+            <div class="panel-head">
+              <h3 id="customerFormTitle">👥 Thêm khách hàng mới</h3>
+            </div>
             <form id="customerForm" class="grid-3">
+              <input id="customerOriginalId" type="hidden" />
               <div class="field">
                 <label>Họ và tên *</label>
                 <input id="custName" type="text" required placeholder="Nguyễn Thị Hoa" />
@@ -656,8 +659,25 @@
                 <label>Địa chỉ</label>
                 <input id="custAddress" type="text" placeholder="Số nhà, quận/huyện, tỉnh/thành" />
               </div>
-              <div style="display:flex;align-items:flex-end;margin-bottom:12px;">
-                <button type="submit" class="btn btn-primary" style="width:100%;">+ Thêm khách hàng</button>
+              <div style="display:flex;align-items:flex-end;gap:8px;margin-bottom:12px;">
+                <button
+                  id="customerSubmitBtn"
+                  type="submit"
+                  class="btn btn-primary"
+                  style="flex:1;"
+                >
+                  + Thêm khách hàng
+                </button>
+
+                <button
+                  id="customerCancelEditBtn"
+                  type="button"
+                  class="btn btn-outline"
+                  style="display:none;"
+                  onclick="resetCustomerForm()"
+                >
+                  Hủy
+                </button>
               </div>
             </form>
           </div>
@@ -699,6 +719,7 @@
                     <th>Số đơn</th>
                     <th>Tổng chi tiêu</th>
                     <th>Phân loại</th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody id="customersBody"></tbody>
