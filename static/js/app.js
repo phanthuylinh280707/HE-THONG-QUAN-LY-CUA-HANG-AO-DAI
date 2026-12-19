@@ -4599,17 +4599,37 @@ async function loadStockLogs(page = 1) {
             "BAN_ONLINE": "Bán online",
             "BAN_TAI_QUAY": "Bán tại quầy",
             "HUY_DON": "Hủy đơn",
-            "HUY_NHAP_KHO": "Hủy phiếu nhập",
+            "HUY_NHAP_KHO": "Hủy phiếu nhập"
         };
 
         tbody.innerHTML = data.logs.map(log => {
             const soLuong = Number(log.so_luong_thay_doi) || 0;
+
+            let phanLoai = "";
+
+            if (log.loai_bien_dong === "NHAP_KHO") {
+                phanLoai = `
+                    <span class="badge badge-ok">Sản phẩm nhập vào</span>
+                `;
+            } else if (
+                log.loai_bien_dong === "BAN_ONLINE" ||
+                log.loai_bien_dong === "BAN_TAI_QUAY"
+            ) {
+                phanLoai = `
+                    <span class="badge badge-info">Sản phẩm đã bán</span>
+                `;
+            } else {
+                phanLoai = `
+                    <span class="badge badge-warn">Hoàn/hủy kho</span>
+                `;
+            }
 
             return `
                 <tr>
                     <td>${escapeStockLog(log.thoi_gian)}</td>
                     <td>${escapeStockLog(log.ma_sp)}</td>
                     <td>${escapeStockLog(log.ten_sp)}</td>
+                    <td>${phanLoai}</td>
                     <td>${escapeStockLog(tenLoai[log.loai_bien_dong] || log.loai_bien_dong)}</td>
                     <td>${soLuong > 0 ? "+" : ""}${soLuong}</td>
                     <td>${escapeStockLog(log.ton_truoc)}</td>
