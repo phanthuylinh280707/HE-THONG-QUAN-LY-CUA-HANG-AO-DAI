@@ -76,6 +76,7 @@ def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
         c1 = Customer.query.first()
         assert c1 is not None
         customer_id = c1.id
+        orders_before = Order.query.count()
 
     dup = client.post(
         "/api/orders",
@@ -102,7 +103,7 @@ def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
     )
     assert over.status_code == 400
     with aodai_app.app.app_context():
-        assert Order.query.count() == 0
+        assert Order.query.count() == orders_before
 
 
 def test_search_admin_orders_by_code_name_and_phone_and_detail(client):

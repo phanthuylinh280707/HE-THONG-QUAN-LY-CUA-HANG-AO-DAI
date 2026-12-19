@@ -4941,6 +4941,8 @@ async function generateMissingAoDaiImages() {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
 // ==================== DAT LICH THU AO DAI CONG KHAI ====================
 
 const publicAppointmentForm = document.getElementById("publicAppointmentForm");

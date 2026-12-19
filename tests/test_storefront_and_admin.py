@@ -410,3 +410,71 @@ def test_cross_browser_layout_table_modal_fixes(client):
     assert js_res.status_code == 200
     assert b"kich_co: i.kich_co" in js_res.data
     assert b"admin-order-meta-grid" in js_res.data
+
+
+def test_restored_admin_dashboard_add_aodai_and_customer_ui(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    for expected_id in (
+        'id="heroSlider"',
+        'id="recentlyViewedSection"',
+        'id="scrollToTopBtn"',
+        'id="adminRoleScope"',
+        'id="tabAddAoDaiBtn"',
+        'id="revenueDashboardSection"',
+        'id="staffDashboardSection"',
+        'id="btnChartGroupDay"',
+        'id="btnChartGroupMonth"',
+        'id="revenueHistoryTableBody"',
+        'id="admin-tab-add-aodai"',
+        'id="adminAddAoDaiForm"',
+        'id="adminImagesGrid"',
+        'id="customerSearch"',
+        'id="customerTierFilter"',
+    ):
+        assert expected_id in html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True).replace("\r\n", "\n")
+    assert "async function generateMissingAoDaiImages() {" in js_text
+    idx = js_text.index("async function generateMissingAoDaiImages()")
+    snippet = js_text[idx:idx + 500]
+    assert 'showToast(err.message, "error");\n  }\n}' in snippet
+
+
+def test_customers_api_merged_filter_and_validation(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    empty_name = client.post("/api/customers", json={"ho_ten": "   ", "so_dien_thoai": "0901000111"})
+    assert empty_name.status_code == 400
+
+    created = client.post(
+        "/api/customers",
+        json={
+            "ho_ten": "Phạm Bảo Châu",
+            "so_dien_thoai": "0901000111",
+            "email": "chau@example.com",
+            "dia_chi": "Huế",
+        },
+    )
+    assert created.status_code == 201
+    cust = created.get_json()["customer"]
+    assert cust["ho_ten"] == "Phạm Bảo Châu"
+
+    dup_phone = client.post(
+        "/api/customers",
+        json={"ho_ten": "Người Trùng Số", "so_dien_thoai": "0901000111"},
+    )
+    assert dup_phone.status_code == 409
+
+    search_res = client.get("/api/customers?q=0901000111&hang=Th%C6%B0%E1%BB%9Dng")
+    assert search_res.status_code == 200
+    found = search_res.get_json()["customers"]
+    assert len(found) == 1
+    assert found[0]["id"] == cust["id"]
+
+    vip_res = client.get("/api/customers?hang=VIP")
+    assert vip_res.status_code == 200
+    assert all(c["hang_khach_hang"] == "VIP" for c in vip_res.get_json()["customers"])
+
