@@ -2681,9 +2681,31 @@ async function updateOrderStatus(orderId, newStatus) {
 // ==================== CUSTOMERS ====================
 async function loadCustomers() {
   try {
-    const data = await apiFetch("/api/customers");
+    const searchInput = document.getElementById("customerSearch");
+    const tierFilter = document.getElementById("customerTierFilter");
+
+    const params = new URLSearchParams();
+
+    const keyword = searchInput ? searchInput.value.trim() : "";
+    const tier = tierFilter ? tierFilter.value : "";
+
+    if (keyword) {
+      params.set("q", keyword);
+    }
+
+    if (tier) {
+      params.set("hang", tier);
+    }
+
+    const queryString = params.toString();
+    const url = queryString
+      ? `/api/customers?${queryString}`
+      : "/api/customers";
+
+    const data = await apiFetch(url);
     const tbody = document.getElementById("customersBody");
     const rows = data.customers || [];
+
     tbody.innerHTML = rows
       .map(
         (c) => `
@@ -2694,32 +2716,41 @@ async function loadCustomers() {
           <td>${escapeHtml(c.dia_chi)}</td>
           <td>${c.so_don_hang}</td>
           <td><strong>${fmtMoney(c.tong_chi_tieu)}</strong></td>
+          <td>
+            <span class="badge ${
+              c.hang_khach_hang === "VIP"
+                ? "badge-success"
+                : "badge-secondary"
+            }">
+              ${escapeHtml(c.hang_khach_hang)}
+            </span>
+          </td>
         </tr>`
       )
       .join("");
+
+    if (rows.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align:center;">
+            Không tìm thấy khách hàng phù hợp.
+          </td>
+        </tr>`;
+    }
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
-document.getElementById("customerForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  try {
-    await apiFetch("/api/customers", {
-      method: "POST",
-      body: JSON.stringify({
-        ho_ten: document.getElementById("custName").value.trim(),
-        so_dien_thoai: document.getElementById("custPhone").value.trim(),
-        email: document.getElementById("custEmail").value.trim(),
-        dia_chi: document.getElementById("custAddress").value.trim(),
-      }),
-    });
-    document.getElementById("customerForm").reset();
-    showToast("Đã thêm khách hàng mới!");
-    loadCustomers();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+
+// Tim kiem khach hang
+document.getElementById("customerSearch").addEventListener("input", () => {
+  loadCustomers();
+});
+
+// Loc khach hang theo hang
+document.getElementById("customerTierFilter").addEventListener("change", () => {
+  loadCustomers();
 });
 
 // ==================== APPOINTMENTS ====================
