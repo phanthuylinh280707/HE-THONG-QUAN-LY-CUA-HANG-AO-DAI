@@ -32,16 +32,90 @@
   <main class="container">
     <!-- ==================== 1. STOREFRONT VIEW ==================== -->
     <section id="view-store" class="section-view active">
-      <div class="hero">
-        <div>
-          <h2>Bộ Sưu Tập Áo Dài Thủ Công 2026</h2>
-          <p>
-            Chọn mẫu áo dài ưng ý, thêm vào giỏ hàng và đặt mua trực tuyến nhanh chóng.
-            Hỗ trợ giao hàng toàn quốc, kiểm tra hàng trước khi thanh toán.
-          </p>
-          <div id="voucherStrip" class="voucher-strip"></div>
+
+    <!-- HERO SLIDER -->
+    <section id="heroSlider" class="hero-slider">
+      <div id="heroSlidesTrack" class="hero-slides">
+
+        <!-- SLIDE 1 -->
+        <div class="hero-slide theme-tet active">
+          <div class="hero-slide-content">
+            <span class="hero-badge">🌸 Tinh hoa áo dài Việt</span>
+            <h2>Bộ Sưu Tập Áo Dài Thủ Công 2026</h2>
+            <p>
+              Khám phá những thiết kế áo dài tinh tế, kết hợp nét đẹp truyền thống
+              và phong cách hiện đại.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn-hero-primary" onclick="exploreCollection('all')">
+                Khám phá bộ sưu tập
+              </button>
+            </div>
+          </div>
         </div>
+
+        <!-- SLIDE 2 -->
+        <div class="hero-slide theme-wedding">
+          <div class="hero-slide-content">
+            <span class="hero-badge">💐 Dành cho ngày trọng đại</span>
+            <h2>Áo Dài Cưới Thanh Lịch</h2>
+            <p>
+              Tôn vinh vẻ đẹp dịu dàng và duyên dáng trong những khoảnh khắc
+              đáng nhớ của bạn.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn-hero-primary" onclick="exploreCollection('Cưới')">
+                Khám phá ngay
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SLIDE 3 -->
+        <div class="hero-slide theme-heritage">
+          <div class="hero-slide-content">
+            <span class="hero-badge">✨ Vẻ đẹp vượt thời gian</span>
+            <h2>Áo Dài Di Sản Việt Nam</h2>
+            <p>
+              Gìn giữ nét đẹp truyền thống qua từng đường kim, mũi chỉ
+              và chất liệu được tuyển chọn.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn-hero-primary" onclick="exploreCollection('Truyền thống')">
+                Xem sản phẩm
+              </button>
+            </div>
+          </div>
+        </div>
+
       </div>
+
+      <button
+        type="button"
+        id="heroPrevBtn"
+        class="hero-nav-btn hero-prev"
+        aria-label="Slide trước"
+      >‹</button>
+
+      <button
+        type="button"
+        id="heroNextBtn"
+        class="hero-nav-btn hero-next"
+        aria-label="Slide tiếp theo"
+      >›</button>
+
+      <div id="heroSliderDots" class="hero-dots">
+        <button type="button" class="hero-dot active" aria-label="Slide 1"></button>
+        <button type="button" class="hero-dot" aria-label="Slide 2"></button>
+        <button type="button" class="hero-dot" aria-label="Slide 3"></button>
+      </div>
+    </section>
+
+    <div class="hero-voucher-bar">
+      <div id="voucherStrip" class="voucher-strip"></div>
+    </div>
+    <!-- END HERO SLIDER -->
+
 
     <!-- ==================== PUBLIC APPOINTMENT BOOKING ==================== -->
     <section id="publicAppointmentSection" class="panel appointment-booking-section">
@@ -212,6 +286,30 @@
         </div>
         <div id="paginationControls" class="pagination-controls"></div>
       </div>
+
+
+      <!-- RECENTLY VIEWED PRODUCTS -->
+      <section id="recentlyViewedSection" class="recently-viewed-section hidden">
+        <div class="recent-header">
+          <div>
+            <h3>👀 Sản phẩm đã xem gần đây</h3>
+            <p class="recent-subtitle">
+              Những mẫu áo dài bạn đã quan tâm.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            onclick="clearRecentlyViewed()"
+          >
+            Xóa lịch sử
+          </button>
+        </div>
+
+        <div id="recentlyViewedGrid" class="recent-viewed-grid"></div>
+      </section>
+
     </section>
 
     <!-- ==================== 2. ORDER LOOKUP VIEW ==================== -->
@@ -220,7 +318,7 @@
         <div class="panel-head">
           <h3>🔍 Tra cứu đơn hàng của bạn</h3>
         </div>
-        <form id="trackForm" class="filter-bar" style="box-shadow:none;margin-bottom:16px;">
+        <form id="trackForm" class="track-form" style="box-shadow:none;margin-bottom:16px;">
           <input id="trackInput" type="text" required placeholder="Nhập mã đơn hàng (VD: DH261211001) hoặc Số điện thoại đặt hàng..." />
           <button type="submit" class="btn btn-primary">Tra cứu ngay</button>
         </form>
@@ -337,7 +435,7 @@
     <small id="charts-status" style="color: #666;">Đang tải dữ liệu biểu đồ...</small>
   </div>
 
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px;">
+  <div class="dashboard-charts-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 12px;">
     <div style="background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;">
       <h4 style="margin: 0 0 8px 0;">Doanh thu theo ngày</h4>
       <canvas id="dailyRevenueChart" height="180"></canvas>
@@ -379,7 +477,34 @@
               <h3>👗 Quản lý sản phẩm Áo Dài</h3>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <input id="adminProdSearch" type="text" placeholder="Tìm mã, tên, màu..." oninput="loadAdminProducts()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;" />
+
+                <select id="adminProdStockFilter" onchange="onAdminProdFilterChange()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
+                  <option value="all">Tất cả tồn kho</option>
+                  <option value="in_stock">Còn hàng</option>
+                  <option value="low_stock">Sắp hết hàng</option>
+                  <option value="out_of_stock">Hết hàng</option>
+                  <option value="low_or_out">Sắp hết hoặc hết hàng</option>
+                </select>
+
+                <select id="adminProdSort" onchange="onAdminProdFilterChange()" style="padding:8px 12px;border:1px solid var(--border);border-radius:9px;">
+                  <option value="default">Sắp xếp mặc định</option>
+                  <option value="price_asc">Giá bán tăng dần</option>
+                  <option value="price_desc">Giá bán giảm dần</option>
+                  <option value="stock_asc">Tồn kho tăng dần</option>
+                  <option value="stock_desc">Tồn kho giảm dần</option>
+                  <option value="newest">Mới nhất</option>
+                </select>
+
+                <div id="adminProdSummaryPills" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"></div>
                 <button id="btnOpenAddProduct" class="btn btn-primary btn-sm" onclick="openProductModal()">+ Thêm sản phẩm</button>
+                <button
+                  type="button"
+                  id="btnOpenFolderImages"
+                  class="btn btn-outline btn-sm"
+                  onclick="openFolderImageModal()"
+                >
+                  📁 Tải ảnh từ thư mục
+                </button>
                 <button
   type="button"
   id="btnExportProductsCsv"
@@ -446,7 +571,7 @@
               </div>
             </form>
           </div>
-          
+
           <div class="panel">
             <div class="panel-head">
               <h3>Lịch sử phiếu nhập kho</h3>
@@ -655,7 +780,7 @@
                 <label>Email</label>
                 <input id="custEmail" type="email" placeholder="hoa@example.com" />
               </div>
-              <div class="field" style="grid-column:span 2;">
+              <div class="field grid-span-2">
                 <label>Địa chỉ</label>
                 <input id="custAddress" type="text" placeholder="Số nhà, quận/huyện, tỉnh/thành" />
               </div>
@@ -1197,8 +1322,53 @@
           </div>
         </div>
         <div class="field">
-          <label>Link ảnh sản phẩm (URL — để trống sẽ dùng nền màu)</label>
-          <input id="pmImageUrl" type="url" placeholder="https://example.com/ao-dai.jpg" />
+          <label>Ảnh sản phẩm</label>
+
+          <input
+            id="pmImageUrl"
+            type="url"
+            placeholder="Nhập đường dẫn ảnh https://..."
+            oninput="updateProductModalImagePreview()"
+          />
+
+          <div style="margin-top:10px;">
+            <label for="pmImageFile">Hoặc chọn ảnh từ máy tính</label>
+            <input
+              id="pmImageFile"
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
+              onchange="onProductModalFileChange(event)"
+            />
+            <small id="pmImageFileName" style="display:block;margin-top:5px;"></small>
+          </div>
+
+          <div
+            id="pmImagePreviewWrap"
+            style="display:none;margin-top:12px;"
+          >
+            <div
+              id="pmImagePlaceholder"
+              style="display:none;"
+            >
+              Chưa có ảnh xem trước
+            </div>
+
+            <img
+              id="pmImagePreview"
+              alt="Ảnh xem trước sản phẩm"
+              style="display:none;width:180px;height:180px;object-fit:cover;border-radius:10px;border:1px solid var(--border);"
+            />
+
+            <button
+              type="button"
+              id="pmImageClearBtn"
+              class="btn btn-outline btn-sm"
+              style="display:none;margin-top:8px;"
+              onclick="clearProductModalImage()"
+            >
+              Xóa ảnh đã chọn
+            </button>
+          </div>
         </div>
         <div class="field">
           <label>Mô tả chi tiết</label>
@@ -1219,6 +1389,91 @@
       <div id="productDetailContent"></div>
     </div>
   </div>
+
+
+  <!-- FOLDER IMAGE UPLOAD MODAL -->
+  <div id="folderImageModal" class="modal-backdrop" onclick="if(event.target===this) closeFolderImageModal()">
+    <div class="modal" style="width:min(1000px,96vw);max-height:90vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
+        <div>
+          <h3 style="margin:0;">📁 Tải ảnh sản phẩm từ thư mục</h3>
+          <p style="margin:5px 0 0;color:var(--muted);font-size:13px;">
+            Chọn ảnh, ghép ảnh với sản phẩm rồi tải lên.
+          </p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeFolderImageModal()">Đóng</button>
+      </div>
+
+      <div class="field">
+        <label for="folderImageInput">Chọn toàn bộ ảnh trong một thư mục</label>
+        <input
+          id="folderImageInput"
+          type="file"
+          accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
+          webkitdirectory
+          directory
+          multiple
+          onchange="handleFolderImagesSelected(event)"
+        />
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="multiImageInput">Hoặc chọn nhiều ảnh riêng lẻ</label>
+        <input
+          id="multiImageInput"
+          type="file"
+          accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
+          multiple
+          onchange="handleFolderImagesSelected(event)"
+        />
+      </div>
+
+      <div id="folderImageSummary" style="margin:14px 0;font-size:13px;"></div>
+
+      <div id="folderImagePreviewWrap" style="margin-top:12px;">
+        <div id="folderImageEmpty" style="padding:24px;text-align:center;color:var(--muted);">
+          Chưa có ảnh nào được chọn.
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;min-width:650px;">
+            <thead>
+              <tr>
+                <th style="padding:10px;text-align:center;">
+                  <input
+                    type="checkbox"
+                    aria-label="Chọn tất cả ảnh đã ghép sản phẩm"
+                    onchange="toggleAllFolderImageRows(this.checked)"
+                  />
+                </th>
+                <th style="padding:10px;">Ảnh</th>
+                <th style="padding:10px;text-align:left;">Tên tệp</th>
+                <th style="padding:10px;text-align:left;">Sản phẩm</th>
+                <th style="padding:10px;text-align:left;">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="folderImageBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+        <button type="button" class="btn btn-outline" onclick="closeFolderImageModal()">
+          Hủy
+        </button>
+        <button
+          type="button"
+          id="btnUploadFolderImages"
+          class="btn btn-primary"
+          onclick="uploadSelectedFolderImages()"
+          disabled
+        >
+          ⬆️ Tải lên &amp; Cập nhật ảnh
+        </button>
+      </div>
+    </div>
+  </div>
+  <!-- END FOLDER IMAGE UPLOAD MODAL -->
 
   <!-- ==================== POS ORDER MODAL (TẠO ĐƠN TẠI QUẦY) ==================== -->
   <div id="posOrderModal" class="modal-backdrop" onclick="if(event.target===this) closePosOrderModal()">
@@ -1595,5 +1850,18 @@
     downloadCsvContent(rows.join("\r\n"), filename);
   }
 </script>
+
+<!-- SCROLL TO TOP BUTTON -->
+<button
+  type="button"
+  id="scrollToTopBtn"
+  class="scroll-top-btn"
+  onclick="scrollToPageTop()"
+  aria-label="Cuộn lên đầu trang"
+  title="Lên đầu trang"
+>
+  ↑
+</button>
+
 </body>
 </html>

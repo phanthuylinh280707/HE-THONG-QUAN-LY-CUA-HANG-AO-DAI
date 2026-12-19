@@ -96,7 +96,7 @@ class AoDaiProduct(db.Model):
     kich_co = db.Column(db.Unicode(20), nullable=False, default="M")
     mau_sac = db.Column(db.Unicode(50), nullable=False, default="Đỏ đô")
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
-    image_url = db.Column(db.String(500), nullable=True)
+    image_url = db.Column(db.Text, nullable=True)
     gia_ban = db.Column(db.Float, nullable=False)
     gia_nhap = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
@@ -233,6 +233,13 @@ class Order(db.Model):
             "dia_chi_giao": self.dia_chi_giao,
             "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
             "trang_thai": self.trang_thai,
+            "lich_su_trang_thai": [
+                history.to_dict()
+                for history in sorted(
+                    self.lich_su_trang_thai,
+                    key=lambda x: x.thoi_gian
+                )
+            ],
             "goi_qua": bool(self.goi_qua),
             "loi_chuc_thiep": self.loi_chuc_thiep or "",
             "ghi_chu": self.ghi_chu or "",
@@ -356,7 +363,7 @@ class Voucher(db.Model):
             "is_available": self.is_available,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }
-    
+
 class StockLog(db.Model):
     __tablename__ = "stock_log"
 
@@ -448,4 +455,112 @@ class ProductReview(db.Model):
             "so_sao": int(self.so_sao),
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
+        }
+
+class OrderStatusHistory(db.Model):
+    __tablename__ = "order_status_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    order_id = db.Column(
+        db.Integer,
+        db.ForeignKey("app_don_hang.id"),
+        nullable=False,
+        index=True
+    )
+
+    trang_thai_cu = db.Column(db.Unicode(40), nullable=True)
+    trang_thai_moi = db.Column(db.Unicode(40), nullable=False)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    nguoi_thuc_hien = db.Column(db.Unicode(100), nullable=True)
+    vai_tro = db.Column(db.String(20), nullable=True)
+    ghi_chu = db.Column(db.UnicodeText, nullable=True)
+
+    thoi_gian = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    don_hang = db.relationship("Order", backref="lich_su_trang_thai")
+    user = db.relationship("User")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "ma_don_hang": self.don_hang.ma_don_hang if self.don_hang else "",
+            "trang_thai_cu": self.trang_thai_cu or "",
+            "trang_thai_moi": self.trang_thai_moi,
+            "user_id": self.user_id,
+            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Khách hàng",
+            "vai_tro": self.vai_tro or "customer",
+            "ghi_chu": self.ghi_chu or "",
+            "thoi_gian": (
+                self.thoi_gian.strftime("%d/%m/%Y %H:%M:%S")
+                if self.thoi_gian else ""
+            )
+        }
+
+
+class RevenueSummary(db.Model):
+    """Lưu trữ vĩnh viễn bảng tổng hợp doanh thu theo ngày (YYYY-MM-DD) và theo tháng (YYYY-MM)."""
+
+    __tablename__ = "tong_hop_doanh_thu"
+    __table_args__ = (
+        db.UniqueConstraint("period_type", "period_key", name="uq_revenue_period"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    period_type = db.Column(db.String(10), nullable=False, index=True)  # "day" | "month"
+    period_key = db.Column(db.String(20), nullable=False, index=True)  # "YYYY-MM-DD" | "YYYY-MM"
+    order_count = db.Column(db.Integer, nullable=False, default=0)
+    completed_order_count = db.Column(db.Integer, nullable=False, default=0)
+    online_order_count = db.Column(db.Integer, nullable=False, default=0)
+    pos_order_count = db.Column(db.Integer, nullable=False, default=0)
+    total_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    completed_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    online_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    pos_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    total_discount = db.Column(db.Float, nullable=False, default=0.0)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    def _display_label(self) -> str:
+        try:
+            if self.period_type == "day":
+                return datetime.strptime(self.period_key, "%Y-%m-%d").strftime("%d/%m/%Y")
+            if self.period_type == "month":
+                return datetime.strptime(self.period_key, "%Y-%m").strftime("Tháng %m/%Y")
+        except ValueError:
+            pass
+        return self.period_key
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "period_type": self.period_type,
+            "period": self.period_key,
+            "label": self._display_label(),
+            "order_count": int(self.order_count or 0),
+            "completed_order_count": int(self.completed_order_count or 0),
+            "online_order_count": int(self.online_order_count or 0),
+            "pos_order_count": int(self.pos_order_count or 0),
+            "revenue": round(float(self.total_revenue or 0.0), 2),
+            "total_revenue": round(float(self.total_revenue or 0.0), 2),
+            "completed_revenue": round(float(self.completed_revenue or 0.0), 2),
+            "online_revenue": round(float(self.online_revenue or 0.0), 2),
+            "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
+            "total_discount": round(float(self.total_discount or 0.0), 2),
+            "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
         }

@@ -1,11 +1,15 @@
 
+import re
+import uuid
 from datetime import datetime, timedelta
 from functools import wraps
+from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
+from werkzeug.utils import secure_filename
 
 from models import (
     AoDaiProduct,
@@ -17,6 +21,49 @@ from stock_log_service import ghi_nhan_bien_dong_kho
 
 
 inventory_bp = Blueprint("inventory", __name__)
+
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "static" / "images" / "aodai"
+ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
+
+
+def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
+    """Validate and store an uploaded product image under static/images/aodai/."""
+    raw_name = file_storage.filename or ""
+    ext = Path(raw_name).suffix.lower()
+    safe_name = secure_filename(raw_name)
+    if not safe_name or ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise ValueError("Chỉ hỗ trợ ảnh định dạng .jpg, .jpeg, .png, .webp, .gif hoặc .svg.")
+
+    content = file_storage.read()
+    if not content:
+        raise ValueError("File ảnh bị rỗng.")
+    if len(content) > MAX_IMAGE_UPLOAD_BYTES:
+        raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (code_hint or "aodai")).lower() or "aodai"
+    unique_name = f"{safe_code}_{uuid.uuid4().hex[:8]}{ext}"
+    (UPLOAD_DIR / unique_name).write_bytes(content)
+    return f"{MANAGED_IMAGE_PREFIX}{unique_name}"
+
+
+def _remove_managed_image_if_unused(image_url: str | None, exclude_prod_id: int | None = None) -> None:
+    """Delete local managed image file only when no remaining product references it."""
+    if not image_url or not image_url.startswith(MANAGED_IMAGE_PREFIX):
+        return
+    q = AoDaiProduct.query.filter(AoDaiProduct.image_url == image_url)
+    if exclude_prod_id is not None:
+        q = q.filter(AoDaiProduct.id != exclude_prod_id)
+    if q.first():
+        return
+    target = UPLOAD_DIR / Path(image_url[len(MANAGED_IMAGE_PREFIX):]).name
+    try:
+        if target.is_file():
+            target.unlink()
+    except OSError:
+        pass
 
 
 # ==================== HELPER FUNCTIONS ====================
@@ -99,6 +146,9 @@ def permission_required(permission: str):
 @login_required
 def api_get_products():
     q = (request.args.get("q") or "").strip()
+    stock_status = (request.args.get("stock_status") or "").strip().lower()
+    sort_by = (request.args.get("sort") or "default").strip().lower()
+
     query = AoDaiProduct.query
 
     if q:
@@ -109,14 +159,47 @@ def api_get_products():
                 AoDaiProduct.ten_sp.ilike(pattern),
                 AoDaiProduct.loai_sp.ilike(pattern),
                 AoDaiProduct.mau_sac.ilike(pattern),
+                AoDaiProduct.chat_lieu.ilike(pattern),
             )
         )
 
-    items = query.order_by(AoDaiProduct.id.asc()).all()
+    if stock_status == "out_of_stock":
+        query = query.filter(AoDaiProduct.so_luong_ton <= 0)
+    elif stock_status == "low_stock":
+        query = query.filter(
+            AoDaiProduct.so_luong_ton > 0,
+            AoDaiProduct.so_luong_ton <= AoDaiProduct.nguong_toi_thieu,
+        )
+    elif stock_status == "low_or_out":
+        query = query.filter(AoDaiProduct.so_luong_ton <= AoDaiProduct.nguong_toi_thieu)
+    elif stock_status == "in_stock":
+        query = query.filter(AoDaiProduct.so_luong_ton > AoDaiProduct.nguong_toi_thieu)
+
+    sort_map = {
+        "price_asc": (AoDaiProduct.gia_ban.asc(), AoDaiProduct.id.asc()),
+        "price_desc": (AoDaiProduct.gia_ban.desc(), AoDaiProduct.id.asc()),
+        "stock_asc": (AoDaiProduct.so_luong_ton.asc(), AoDaiProduct.id.asc()),
+        "stock_desc": (AoDaiProduct.so_luong_ton.desc(), AoDaiProduct.id.asc()),
+        "newest": (AoDaiProduct.id.desc(),),
+    }
+    order_clauses = sort_map.get(sort_by, (AoDaiProduct.id.asc(),))
+    items = query.order_by(*order_clauses).all()
+
+    all_products = AoDaiProduct.query.all()
+    out_count = sum(1 for p in all_products if p.so_luong_ton <= 0)
+    low_count = sum(1 for p in all_products if 0 < p.so_luong_ton <= p.nguong_toi_thieu)
+    in_count = sum(1 for p in all_products if p.so_luong_ton > p.nguong_toi_thieu)
 
     return jsonify({
         "success": True,
-        "products": [p.to_dict() for p in items]
+        "products": [p.to_dict() for p in items],
+        "summary": {
+            "total": len(all_products),
+            "in_stock": in_count,
+            "low_stock": low_count,
+            "out_of_stock": out_count,
+            "low_or_out": low_count + out_count,
+        },
     })
 
 
@@ -227,6 +310,7 @@ def api_update_product(prod_id):
     if "mau_hex" in data and str(data["mau_hex"]).strip():
         prod.mau_hex = str(data["mau_hex"]).strip()
 
+    old_image_url = prod.image_url
     if "image_url" in data:
         prod.image_url = str(data["image_url"] or "").strip() or None
 
@@ -275,10 +359,73 @@ def api_update_product(prod_id):
         prod.mo_ta = str(data["mo_ta"] or "").strip()
 
     db.session.commit()
+    if old_image_url and old_image_url != prod.image_url:
+        _remove_managed_image_if_unused(old_image_url, exclude_prod_id=prod.id)
 
     return jsonify({
         "success": True,
         "product": prod.to_dict()
+    })
+
+
+@inventory_bp.post("/api/products/upload-image")
+@permission_required("manage_products")
+def api_upload_product_image():
+    """Upload a product image file from the user's computer."""
+    file_storage = request.files.get("image")
+    if not file_storage or not file_storage.filename:
+        return jsonify({
+            "success": False,
+            "message": "Vui lòng chọn file ảnh để tải lên."
+        }), 400
+
+    code_hint = (request.form.get("ma_sp") or "aodai").strip()
+    try:
+        image_url = _save_product_image_file(file_storage, code_hint=code_hint)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+
+    return jsonify({
+        "success": True,
+        "image_url": image_url,
+        "message": "Đã tải ảnh sản phẩm lên thành công."
+    }), 201
+
+
+@inventory_bp.post("/api/products/<int:prod_id>/image")
+@permission_required("manage_products")
+def api_set_product_image(prod_id):
+    """Upload and assign an image file directly to an existing product."""
+    prod = db.session.get(AoDaiProduct, prod_id)
+    if not prod:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy sản phẩm."
+        }), 404
+
+    file_storage = request.files.get("image")
+    if not file_storage or not file_storage.filename:
+        return jsonify({
+            "success": False,
+            "message": "Vui lòng chọn file ảnh hợp lệ."
+        }), 400
+
+    try:
+        new_url = _save_product_image_file(file_storage, code_hint=prod.ma_sp or f"sp{prod.id}")
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+
+    old_url = prod.image_url
+    prod.image_url = new_url
+    db.session.commit()
+    if old_url != new_url:
+        _remove_managed_image_if_unused(old_url, exclude_prod_id=prod.id)
+
+    return jsonify({
+        "success": True,
+        "image_url": new_url,
+        "product": prod.to_dict(),
+        "message": f"Đã cập nhật ảnh cho {prod.ma_sp}."
     })
 
 # ==================== DUPLICATE PRODUCT ====================
@@ -351,7 +498,7 @@ def api_duplicate_product(prod_id):
         "message": "Nhân bản sản phẩm thành công.",
         "product": new_product.to_dict()
     }), 201
-    
+
 @inventory_bp.put("/api/products/<int:prod_id>/threshold")
 @permission_required("manage_inventory")
 def api_update_threshold(prod_id):
@@ -397,8 +544,11 @@ def api_delete_product(prod_id):
             "message": "Không thể xóa sản phẩm đã có đơn hàng hoặc phiếu nhập."
         }), 400
 
+    old_url = prod.image_url
+    prod_id_val = prod.id
     db.session.delete(prod)
     db.session.commit()
+    _remove_managed_image_if_unused(old_url, exclude_prod_id=prod_id_val)
 
     return jsonify({
         "success": True,
@@ -541,6 +691,77 @@ def api_create_receipt():
         "success": True,
         "receipt": receipt.to_dict()
     }), 201
+
+# =========================================================
+# DELETE STOCK RECEIPT
+# =========================================================
+
+@inventory_bp.delete("/api/stock-receipts/<int:receipt_id>")
+@permission_required("manage_inventory")
+def api_delete_receipt(receipt_id):
+    # Tìm phiếu nhập cần xóa
+    receipt = db.session.get(StockReceipt, receipt_id)
+
+    if not receipt:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy phiếu nhập kho."
+        }), 404
+
+    # Tìm sản phẩm liên quan
+    prod = db.session.get(AoDaiProduct, receipt.product_id)
+
+    if not prod:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy sản phẩm liên quan."
+        }), 404
+
+    # Kiểm tra tồn kho trước khi hoàn tác phiếu nhập
+    if prod.so_luong_ton < receipt.so_luong_nhap:
+        return jsonify({
+            "success": False,
+            "message": "Không thể xóa phiếu nhập vì số lượng tồn kho hiện tại không đủ để hoàn tác."
+        }), 400
+
+    # Lưu thông tin trước khi xóa
+    ma_phieu = receipt.ma_phieu
+    so_luong = receipt.so_luong_nhap
+
+    # Ghi nhận tồn kho trước khi thay đổi
+    ton_truoc = prod.so_luong_ton
+
+    # Hoàn tác số lượng đã nhập
+    prod.so_luong_ton -= so_luong
+
+    # Ghi nhận lịch sử điều chỉnh kho
+    ghi_nhan_bien_dong_kho(
+        prod=prod,
+        loai_bien_dong="XOA_PHIEU_NHAP",
+        so_luong_thay_doi=-so_luong,
+        ton_truoc=ton_truoc,
+        ma_tham_chieu=ma_phieu,
+        ghi_chu=f"Xóa phiếu nhập {ma_phieu}",
+        user_id=current_user.id
+    )
+
+    # Xóa phiếu nhập
+    db.session.delete(receipt)
+
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Không thể xóa phiếu nhập. Vui lòng thử lại."
+        }), 500
+
+    return jsonify({
+        "success": True,
+        "message": f"Đã xóa phiếu nhập {ma_phieu} thành công."
+    })
+
 
 
 # =========================================================
