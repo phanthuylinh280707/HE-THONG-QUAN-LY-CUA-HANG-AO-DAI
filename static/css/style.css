@@ -2184,6 +2184,252 @@ body.drawer-open {
   }
 }
 
+/* ==================== ADMIN ADD AO DAI & IMAGES TAB ==================== */
+.add-aodai-layout {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+.aa-preview-box {
+  height: 290px;
+  border-radius: 14px;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.aa-preview-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.aa-preview-placeholder {
+  text-align: center;
+  padding: 16px;
+  font-size: 13px;
+}
+
+.admin-images-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+.admin-img-card {
+  background: #fffdfb;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-img-preview {
+  height: 185px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  overflow: hidden;
+}
+
+.admin-img-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-img-empty {
+  font-size: 12px;
+  opacity: 0.88;
+}
+
+.admin-img-code {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-img-status {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.admin-img-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-img-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.admin-img-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.admin-img-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-img-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  background: #fff;
+}
+
+@media (max-width: 820px) {
+  .add-aodai-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== ADMIN REVENUE ANALYTICS & KPI ==================== */
+.kpi-highlight {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, #fffdf9 0%, #fcf4e6 100%);
+}
+
+.kpi-alert-card {
+  border-color: #fed7aa;
+  background: linear-gradient(135deg, #ffffff 0%, #fff7ed 100%);
+}
+
+.kpi-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.4;
+}
+
+.dashboard-analytics-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 18px;
+}
+
+.rev-chart-box {
+  padding: 6px 4px 10px;
+}
+
+.rev-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 10px;
+  align-items: end;
+  height: 175px;
+}
+
+.rev-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  gap: 5px;
+}
+
+.rev-bar-val {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--crimson);
+  white-space: nowrap;
+}
+
+.rev-bar-track {
+  flex: 1;
+  width: 100%;
+  max-width: 34px;
+  background: #f5ede2;
+  border-radius: 8px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.rev-bar-fill {
+  width: 100%;
+  background: linear-gradient(180deg, var(--crimson) 0%, var(--gold) 100%);
+  border-radius: 8px 8px 0 0;
+  transition: height 0.25s ease;
+}
+
+.rev-bar-fill.zero {
+  background: #e2d6c5;
+}
+
+.rev-bar-label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.channel-split-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.channel-split-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.channel-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  background: #efe6da;
+}
+
+.channel-bar-online {
+  background: var(--crimson);
+  height: 100%;
+}
+
+.channel-bar-pos {
+  background: var(--gold);
+  height: 100%;
+}
+
+@media (max-width: 900px) {
+  .dashboard-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* ==========================================
    PUBLIC APPOINTMENT BOOKING

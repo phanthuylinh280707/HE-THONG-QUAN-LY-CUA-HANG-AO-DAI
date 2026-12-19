@@ -2,7 +2,7 @@ import base64
 import importlib.util
 import os
 import uuid
-from datetime import datetime, timedelta, date 
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from werkzeug.utils import secure_filename
@@ -11,6 +11,12 @@ from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
+from revenue_service import (
+    get_channel_breakdown,
+    get_persisted_revenue_rows,
+    get_top_selling_products,
+    sync_revenue_summaries,
+)
 from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
@@ -97,6 +103,20 @@ def build_odbc_connection_string(database: str | None = None) -> str:
     return ";".join(parts) + ";"
 
 
+def _resolve_sqlite_uri(raw_uri: str) -> str:
+    """Chuẩn hóa đường dẫn SQLite tương đối về thư mục instance/ cố định để không bao giờ thất lạc đơn hàng."""
+    if raw_uri in ("sqlite://", "sqlite:///:memory:"):
+        return raw_uri
+    prefix = "sqlite:///"
+    if raw_uri.startswith(prefix):
+        rel_path = raw_uri[len(prefix):]
+        if rel_path and not os.path.isabs(rel_path) and not (len(rel_path) >= 2 and rel_path[1] == ":"):
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            instance_dir = os.path.join(base_dir, "instance")
+            os.makedirs(instance_dir, exist_ok=True)
+            abs_path = os.path.join(instance_dir, os.path.basename(rel_path)).replace("\\", "/")
+            return f"sqlite:///{abs_path}"
+    return raw_uri
 def _sanitize_database_url(raw_url: str) -> str:
     """Làm sạch DATABASE_URL copy từ Neon / Supabase / Render."""
     url = (raw_url or "").strip()
@@ -147,6 +167,10 @@ def build_database_uri() -> str:
     # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình (PostgreSQL Cloud: Neon / Supabase / Render)
     direct_url = _sanitize_database_url(os.environ.get("DATABASE_URL", ""))
     if direct_url:
+        if direct_url.startswith("postgres://"):
+            direct_url = "postgresql://" + direct_url[len("postgres://"):]
+        if direct_url.startswith("sqlite:///"):
+            return _resolve_sqlite_uri(direct_url)
         return direct_url
 
     # 2. Nếu chạy trên Windows (local) hoặc có khai báo SQL_SERVER + cài pyodbc -> dùng SQL Server
@@ -160,7 +184,7 @@ def build_database_uri() -> str:
             pass
 
     # 3. Fallback an toàn cho môi trường Linux cloud (như Render Free) khi chưa cấu hình DATABASE_URL
-    return "sqlite:///quan_ly_cua_hang_ao_dai_v2.db"
+    return _resolve_sqlite_uri("sqlite:///quan_ly_cua_hang_ao_dai_v2.db")
 
 
 def ensure_sqlserver_database():
@@ -207,6 +231,13 @@ app.register_blueprint(inventory_bp)
 # Khoi tao dich vu quan ly lich hen
 kho_lich_hen = KhoLichHen()
 dich_vu_lich_hen = DichVuLichHen(kho_lich_hen)
+
+try:
+    from them_anh_ao_dai import register_image_routes
+
+    register_image_routes(app)
+except ImportError:
+    pass
 
 
 # =========================================================
@@ -750,18 +781,10 @@ def api_store_cancel_order(ma_don_hang):
             ghi_chu=" - ".join(note_parts),
         )
 
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
 
-    return jsonify(
-        {
-            "success": True,
-            "message": f"Hủy đơn hàng {order.ma_don_hang} và hoàn lại tồn kho.",
-            "order": order.to_dict(),
-        }
-    )
-
-
-    db.session.commit()
     return jsonify(
         {
             "success": True,
@@ -822,25 +845,121 @@ def api_dashboard():
     orders = Order.query.all()
     customers_count = Customer.query.count()
 
-    alerts = [p.to_dict() for p in products if p.can_canh_bao]
+    can_view_reports = current_user.has_permission("view_reports")
+    alerts_objs = sorted(
+        [p for p in products if p.can_canh_bao],
+        key=lambda p: (p.so_luong_ton, -(p.nguong_toi_thieu - p.so_luong_ton)),
+    )
+    alerts = [p.to_dict() for p in alerts_objs]
+    out_of_stock_count = sum(1 for p in alerts_objs if p.so_luong_ton <= 0)
+
     valid_orders = [o for o in orders if o.trang_thai != "Đã hủy"]
-    revenue = sum(o.thanh_toan for o in valid_orders)
-    online_orders = sum(1 for o in orders if o.kenh_ban == "Online")
+    completed_orders = [o for o in valid_orders if o.trang_thai == "Hoàn thành"]
+    processing_orders = [o for o in valid_orders if o.trang_thai != "Hoàn thành"]
+    cancelled_orders = [o for o in orders if o.trang_thai == "Đã hủy"]
+
+    online_orders = [o for o in valid_orders if o.kenh_ban == "Online"]
+    pos_orders = [o for o in valid_orders if o.kenh_ban != "Online"]
     pending_orders = sum(1 for o in orders if o.trang_thai == "Chờ xác nhận")
+
+    kpi = {
+        "total_products": len(products),
+        "total_stock": sum(p.so_luong_ton for p in products),
+        "low_stock_count": len(alerts),
+        "out_of_stock_count": out_of_stock_count,
+        "total_orders": len(orders),
+        "valid_orders": len(valid_orders),
+        "online_orders": len(online_orders),
+        "pos_orders": len(pos_orders),
+        "pending_orders": pending_orders,
+        "completed_orders": len(completed_orders),
+        "cancelled_orders": len(cancelled_orders),
+        "total_customers": customers_count,
+    }
+
+    revenue_by_day = []
+    revenue_by_month = []
+    daily_history = []
+    top_products = []
+
+    if can_view_reports:
+        sync_revenue_summaries(commit=True)
+        daily_history = get_persisted_revenue_rows(group_by="day")
+        revenue_by_month = get_persisted_revenue_rows(group_by="month")
+
+        revenue = sum(float(o.thanh_toan or 0) for o in valid_orders)
+        completed_revenue = sum(float(o.thanh_toan or 0) for o in completed_orders)
+        processing_revenue = sum(float(o.thanh_toan or 0) for o in processing_orders)
+        online_revenue = sum(float(o.thanh_toan or 0) for o in online_orders)
+        pos_revenue = sum(float(o.thanh_toan or 0) for o in pos_orders)
+        total_discount = sum(float(o.giam_gia or 0) for o in valid_orders)
+        avg_order_value = round(revenue / len(valid_orders), 0) if valid_orders else 0.0
+        inventory_value = sum(float(p.gia_ban or 0) * int(p.so_luong_ton or 0) for p in products)
+
+        kpi.update(
+            {
+                "revenue": revenue,
+                "completed_revenue": completed_revenue,
+                "processing_revenue": processing_revenue,
+                "online_revenue": online_revenue,
+                "pos_revenue": pos_revenue,
+                "total_discount": total_discount,
+                "avg_order_value": avg_order_value,
+                "inventory_value": inventory_value,
+                "saved_days_count": len(daily_history),
+                "saved_months_count": len(revenue_by_month),
+            }
+        )
+
+        # Doanh thu 7 ngày gần nhất cho biểu đồ nhanh
+        today = datetime.now(timezone.utc).date()
+        day_buckets = {}
+        for i in range(6, -1, -1):
+            d = today - timedelta(days=i)
+            key = d.strftime("%Y-%m-%d")
+            day_buckets[key] = {"key": key, "label": d.strftime("%d/%m"), "revenue": 0.0, "orders": 0}
+        for row in daily_history:
+            k = row["period"]
+            if k in day_buckets:
+                day_buckets[k]["revenue"] = float(row["revenue"])
+                day_buckets[k]["orders"] = int(row["order_count"])
+        revenue_by_day = list(day_buckets.values())
+
+        # Top 5 sản phẩm bán chạy nhất (không gồm đơn hủy)
+        prod_stats = {}
+        prod_stock_map = {p.id: p.so_luong_ton for p in products}
+        for o in valid_orders:
+            for item in o.items:
+                entry = prod_stats.setdefault(
+                    item.product_id,
+                    {
+                        "product_id": item.product_id,
+                        "ma_sp": item.ma_sp,
+                        "ten_sp": item.ten_sp,
+                        "so_luong_ban": 0,
+                        "doanh_thu": 0.0,
+                        "so_luong_ton": prod_stock_map.get(item.product_id, 0),
+                    },
+                )
+                entry["so_luong_ban"] += int(item.so_luong or 0)
+                entry["doanh_thu"] += float(item.thanh_tien or 0)
+
+        top_products = sorted(
+            prod_stats.values(),
+            key=lambda x: (x["so_luong_ban"], x["doanh_thu"]),
+            reverse=True,
+        )[:5]
 
     return jsonify(
         {
             "success": True,
-            "kpi": {
-                "total_products": len(products),
-                "total_stock": sum(p.so_luong_ton for p in products),
-                "low_stock_count": len(alerts),
-                "total_orders": len(orders),
-                "online_orders": online_orders,
-                "pending_orders": pending_orders,
-                "total_customers": customers_count,
-                "revenue": revenue,
-            },
+            "role": current_user.role,
+            "can_view_reports": can_view_reports,
+            "kpi": kpi,
+            "revenue_by_day": revenue_by_day,
+            "daily_history": daily_history,
+            "revenue_by_month": revenue_by_month,
+            "top_products": top_products,
             "alerts": alerts,
         }
     )
@@ -865,7 +984,7 @@ def _parse_query_date(raw_val: str | None):
 @app.get("/api/reports/revenue")
 @permission_required("view_reports")
 def api_reports_revenue():
-    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') từ đơn hoàn thành."""
+    """Thống kê doanh thu theo ngày ('day') hoặc tháng ('month') đã lưu trữ vĩnh viễn trong DB."""
     group_by = (request.args.get("group_by") or "day").strip().lower()
     if group_by not in ("day", "month"):
         return jsonify(
@@ -874,38 +993,21 @@ def api_reports_revenue():
 
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
-
-    grouped: dict[str, dict] = {}
-    for o in orders:
-        if not o.ngay_dat:
-            continue
-        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
-        if from_date and order_date < from_date:
-            continue
-        if to_date and order_date > to_date:
-            continue
-
-        key = (
-            order_date.strftime("%Y-%m-%d")
-            if group_by == "day"
-            else order_date.strftime("%Y-%m")
-        )
-        if key not in grouped:
-            grouped[key] = {"period": key, "order_count": 0, "revenue": 0.0}
-        grouped[key]["order_count"] += 1
-        grouped[key]["revenue"] += float(o.thanh_toan or 0.0)
-
-    items = [grouped[k] for k in sorted(grouped.keys())]
-    for item in items:
-        item["revenue"] = round(item["revenue"], 2)
-
-    total_revenue = round(sum(item["revenue"] for item in items), 2)
+    items = get_persisted_revenue_rows(
+        group_by=group_by,
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
+    total_revenue = round(sum(float(item["revenue"]) for item in items), 2)
+    total_orders = sum(int(item["order_count"]) for item in items)
     return jsonify(
         {
             "success": True,
             "group_by": group_by,
+            "total_orders": total_orders,
             "total_revenue": total_revenue,
             "data": items,
         }
@@ -915,83 +1017,33 @@ def api_reports_revenue():
 @app.get("/api/reports/channels")
 @permission_required("view_reports")
 def api_reports_channels():
-    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy."""
+    """Thống kê doanh thu theo kênh bán: Online vs Tại quầy (tất cả đơn không bị hủy)."""
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    orders = Order.query.filter(Order.trang_thai == "Hoàn thành").all()
-
-    stats = {
-        "Online": {"channel": "Online", "label": "Online", "order_count": 0, "revenue": 0.0},
-        "Tại quầy": {"channel": "Tại quầy", "label": "Tại quầy", "order_count": 0, "revenue": 0.0},
-    }
-
-    for o in orders:
-        if not o.ngay_dat:
-            continue
-        order_date = o.ngay_dat.date() if isinstance(o.ngay_dat, datetime) else o.ngay_dat
-        if from_date and order_date < from_date:
-            continue
-        if to_date and order_date > to_date:
-            continue
-
-        raw_channel = (o.kenh_ban or "").strip()
-        channel_key = "Tại quầy" if raw_channel.lower() in ("tại quầy", "tai_quay", "pos") else "Online"
-        stats[channel_key]["order_count"] += 1
-        stats[channel_key]["revenue"] += float(o.thanh_toan or 0.0)
-
-    result = []
-    for k in ("Online", "Tại quầy"):
-        item = stats[k]
-        item["revenue"] = round(item["revenue"], 2)
-        result.append(item)
-
+    result = get_channel_breakdown(
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
     return jsonify({"success": True, "data": result})
 
 
 @app.get("/api/reports/top-products")
 @permission_required("view_reports")
 def api_reports_top_products():
-    """Top 5 sản phẩm áo dài bán chạy nhất (từ đơn hoàn thành, không tính đơn hủy)."""
+    """Top 5 sản phẩm áo dài bán chạy nhất (từ tất cả đơn không bị hủy)."""
     from_date = _parse_query_date(request.args.get("from_date"))
     to_date = _parse_query_date(request.args.get("to_date"))
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
 
-    query = (
-        db.session.query(
-            OrderItem.product_id,
-            OrderItem.ma_sp,
-            OrderItem.ten_sp,
-            db.func.sum(OrderItem.so_luong).label("total_qty"),
-            db.func.sum(OrderItem.thanh_tien).label("total_rev"),
-        )
-        .join(Order, Order.id == OrderItem.order_id)
-        .filter(Order.trang_thai == "Hoàn thành")
+    products = get_top_selling_products(
+        limit=5,
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
     )
-
-    if from_date:
-        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) >= from_date)
-    if to_date:
-        query = query.filter(db.func.cast(Order.ngay_dat, db.Date) <= to_date)
-
-    rows = (
-        query.group_by(OrderItem.product_id, OrderItem.ma_sp, OrderItem.ten_sp)
-        .order_by(db.desc("total_qty"), db.desc("total_rev"))
-        .limit(5)
-        .all()
-    )
-
-    products = [
-        {
-            "rank": idx + 1,
-            "product_id": r.product_id,
-            "ma_sp": r.ma_sp,
-            "ten_sp": r.ten_sp,
-            "so_luong_ban": int(r.total_qty or 0),
-            "doanh_thu": round(float(r.total_rev or 0.0), 2),
-        }
-        for idx, r in enumerate(rows)
-    ]
-
     return jsonify({"success": True, "data": products})
 
 
@@ -1194,7 +1246,8 @@ def api_create_order():
             )
         )
 
-
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()}), 201
 
@@ -1301,6 +1354,8 @@ def api_update_order_status(order_id):
             )
 
     order.trang_thai = new_status
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
 
     ghi_nhan_lich_su_don_hang(
         order=order,
@@ -1670,6 +1725,101 @@ def seed_data():
         )
 
     seed_default_vouchers()
+    db.session.flush()
+
+    if not Order.query.first():
+        kh1 = Customer.query.filter_by(ma_kh="KH001").first()
+        kh2 = Customer.query.filter_by(ma_kh="KH002").first()
+        p_map = {p.ma_sp: p for p in AoDaiProduct.query.all()}
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if kh1 and kh2 and all(k in p_map for k in ("AD001", "AD003", "AD007", "AD008", "AD009")):
+            sample_specs = [
+                {
+                    "ma_don_hang": "DH260001",
+                    "customer": kh1,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Chuyển khoản ngân hàng",
+                    "trang_thai": "Hoàn thành",
+                    "ma_giam_gia": "AODAI10",
+                    "giam_gia": 295000.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=3),
+                    "items": [(p_map["AD003"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260002",
+                    "customer": kh2,
+                    "kenh_ban": "Tại quầy",
+                    "phuong_thuc_tt": "Thanh toán tại cửa hàng",
+                    "trang_thai": "Hoàn thành",
+                    "ma_giam_gia": None,
+                    "giam_gia": 0.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=2),
+                    "items": [(p_map["AD001"], 1), (p_map["AD007"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260003",
+                    "customer": kh1,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Thanh toán khi nhận hàng (COD)",
+                    "trang_thai": "Đang giao hàng",
+                    "ma_giam_gia": "TET2026",
+                    "giam_gia": 100000.0,
+                    "phi_ship": 0.0,
+                    "ngay_dat": now_utc - timedelta(days=1),
+                    "items": [(p_map["AD008"], 1)],
+                },
+                {
+                    "ma_don_hang": "DH260004",
+                    "customer": kh2,
+                    "kenh_ban": "Online",
+                    "phuong_thuc_tt": "Chuyển khoản ngân hàng",
+                    "trang_thai": "Chờ xác nhận",
+                    "ma_giam_gia": "CHAOBAO",
+                    "giam_gia": 50000.0,
+                    "phi_ship": 30000.0,
+                    "ngay_dat": now_utc,
+                    "items": [(p_map["AD009"], 1)],
+                },
+            ]
+            for spec in sample_specs:
+                sub = sum(prod.gia_ban * qty for prod, qty in spec["items"])
+                pay = max(0.0, sub - spec["giam_gia"]) + spec["phi_ship"]
+                ord_obj = Order(
+                    ma_don_hang=spec["ma_don_hang"],
+                    khach_hang_id=spec["customer"].id,
+                    tong_tien=sub,
+                    giam_gia=spec["giam_gia"],
+                    ma_giam_gia=spec["ma_giam_gia"],
+                    phi_ship=spec["phi_ship"],
+                    thanh_toan=pay,
+                    phuong_thuc_tt=spec["phuong_thuc_tt"],
+                    kenh_ban=spec["kenh_ban"],
+                    dia_chi_giao=spec["customer"].dia_chi or "TP. Huế",
+                    so_dien_thoai_nhan=spec["customer"].so_dien_thoai or "0912345678",
+                    trang_thai=spec["trang_thai"],
+                    ngay_dat=spec["ngay_dat"],
+                )
+                db.session.add(ord_obj)
+                db.session.flush()
+                for prod, qty in spec["items"]:
+                    db.session.add(
+                        OrderItem(
+                            order_id=ord_obj.id,
+                            product_id=prod.id,
+                            ma_sp=prod.ma_sp,
+                            ten_sp=prod.ten_sp,
+                            kich_co=prod.kich_co,
+                            mau_sac=prod.mau_sac,
+                            so_luong=qty,
+                            don_gia=prod.gia_ban,
+                            thanh_tien=prod.gia_ban * qty,
+                        )
+                    )
+
+    db.session.flush()
+    sync_revenue_summaries(commit=False)
     db.session.commit()
 
 

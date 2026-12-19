@@ -1360,7 +1360,7 @@ function saveRecentOrder(order) {
     ngay_dat: order.ngay_dat,
     phuong_thuc_tt: order.phuong_thuc_tt,
   });
-  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
+  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
   renderRecentOrders();
 }
 
@@ -2031,6 +2031,9 @@ async function confirmAndSubmitOrder() {
     renderRecentOrders();
     showToast("Đặt hàng thành công!");
     loadStoreProducts();
+    if (currentUser) {
+      refreshAdminData();
+    }
   } catch (err) {
     showToast(err.message, "error");
     // Đồng bộ lại tồn kho nếu lỗi do hết hàng giữa chừng
@@ -2433,12 +2436,46 @@ async function adminLogout() {
   showToast("Đã đăng xuất quản trị.");
 }
 
+const ROLE_SCOPE_DESCRIPTIONS = {
+  admin:
+    "Phạm vi công việc: Toàn quyền hệ thống — Tổng hợp doanh thu, quản lý sản phẩm & ảnh, nhập kho, đơn hàng, khách hàng, mã giảm giá và phân quyền tài khoản.",
+  manager:
+    "Phạm vi công việc: Quản lý kinh doanh — Xem tổng hợp doanh thu, quản lý sản phẩm & ảnh, nhập kho, xử lý đơn hàng, khách hàng và mã giảm giá.",
+  employee:
+    "Phạm vi công việc: Nhân viên bán hàng — Tiếp nhận & cập nhật trạng thái đơn hàng, chăm sóc khách hàng và tra cứu tồn kho sản phẩm.",
+};
+
+function canAccessAdminTab(tab) {
+  if (tab === "dashboard") return true;
+  if (tab === "products") return true;
+  if (tab === "add-aodai") return hasPerm("manage_products");
+  if (tab === "receipts") return hasPerm("manage_inventory");
+  if (tab === "stock-logs") return hasPerm("manage_inventory");
+  if (tab === "orders") return hasPerm("manage_orders");
+  if (tab === "customers") return hasPerm("manage_customers");
+  if (tab === "appointments") return hasPerm("manage_customers");
+  if (tab === "vouchers") return hasPerm("manage_products");
+  if (tab === "users") return hasPerm("manage_accounts");
+  return false;
+}
+
 function showAdminApp() {
   document.getElementById("adminLoginBox").style.display = "none";
   document.getElementById("adminAppBox").style.display = "block";
   document.getElementById("adminUserName").textContent = currentUser.full_name;
   document.getElementById("adminUserRole").textContent = currentUser.role_name;
 
+  const scopeEl = document.getElementById("adminRoleScope");
+  if (scopeEl) {
+    scopeEl.textContent = ROLE_SCOPE_DESCRIPTIONS[currentUser.role] || "";
+  }
+
+  const canReports = hasPerm("view_reports");
+  const canProducts = hasPerm("manage_products");
+  const canInventory = hasPerm("manage_inventory");
+  const canOrders = hasPerm("manage_orders");
+  const canCustomers = hasPerm("manage_customers");
+  const canAccounts = hasPerm("manage_accounts");
   document.getElementById("tabVouchersBtn").style.display = hasPerm("manage_products") ? "inline-block" : "none";
   document.getElementById("tabUsersBtn").style.display = hasPerm("manage_accounts") ? "inline-block" : "none";
   document.getElementById("btnOpenAddProduct").style.display = hasPerm("manage_products") ? "inline-block" : "none";
@@ -2446,12 +2483,39 @@ function showAdminApp() {
   if (folderImgBtn) folderImgBtn.style.display = hasPerm("manage_products") ? "inline-block" : "none";
   document.getElementById("receiptFormPanel").style.display = hasPerm("manage_inventory") ? "block" : "none";
 
+  const dashTabBtn = document.getElementById("tabDashboardBtn");
+  if (dashTabBtn) {
+    dashTabBtn.textContent = canReports ? "📊 Tổng quan & Doanh thu" : "📋 Công việc hôm nay";
+  }
+  const setDisplay = (id, show, mode = "inline-block") => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show ? mode : "none";
+  };
+  setDisplay("tabProductsBtn", true);
+  setDisplay("tabAddAoDaiBtn", canProducts);
+  setDisplay("tabReceiptsBtn", canInventory);
+  setDisplay("tabStockLogsBtn", canInventory);
+  setDisplay("tabOrdersBtn", canOrders);
+  setDisplay("tabCustomersBtn", canCustomers);
+  setDisplay("tabAppointmentsBtn", canCustomers);
+  setDisplay("tabVouchersBtn", canProducts);
+  setDisplay("tabUsersBtn", canAccounts);
+
+  setDisplay("btnOpenAddProduct", canProducts);
+  setDisplay("receiptFormPanel", canInventory, "block");
+
+  // Luôn reset về tab hợp lệ khi đăng nhập hoặc đổi chức vụ
+  switchAdminTab("dashboard");
   refreshAdminData();
 }
 
 function switchAdminTab(tab) {
+  if (!canAccessAdminTab(tab)) {
+    tab = "dashboard";
+  }
   document.querySelectorAll(".admin-tab-panel").forEach((el) => (el.style.display = "none"));
-  document.getElementById(`admin-tab-${tab}`).style.display = "block";
+  const targetPanel = document.getElementById(`admin-tab-${tab}`);
+  if (targetPanel) targetPanel.style.display = "block";
   document.querySelectorAll(".admin-tabs .tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
@@ -2466,9 +2530,10 @@ async function refreshAdminData() {
   await Promise.all([
     loadDashboard(),
     loadAdminProducts(),
-    loadReceipts(),
-    loadAdminOrders(),
-    loadCustomers(),
+    hasPerm("manage_inventory") ? loadReceipts() : Promise.resolve(),
+    hasPerm("manage_orders") ? loadAdminOrders() : Promise.resolve(),
+    hasPerm("manage_customers") ? loadCustomers() : Promise.resolve(),
+    hasPerm("manage_products") ? loadAdminAoDaiImages() : Promise.resolve(),
     hasPerm("manage_products") ? loadAdminVouchers() : Promise.resolve(),
     hasPerm("manage_accounts") ? loadUsers() : Promise.resolve(),
     hasPerm("manage_inventory") ? loadStockLogs() : Promise.resolve(),
@@ -2479,17 +2544,85 @@ async function refreshAdminData() {
 async function loadDashboard() {
   try {
     const data = await apiFetch("/api/dashboard");
-    const k = data.kpi;
+    const k = data.kpi || {};
+    const canReports = Boolean(data.can_view_reports);
 
-    document.getElementById("kpiRevenue").textContent = fmtMoney(k.revenue);
-    document.getElementById("kpiOrders").textContent = `${k.total_orders} (${k.online_orders} online)`;
-    document.getElementById("kpiPending").textContent = k.pending_orders;
-    document.getElementById("kpiStock").textContent = `${k.total_products} mẫu / ${k.total_stock}`;
-    document.getElementById("kpiLowStock").textContent = k.low_stock_count;
+    const revSec = document.getElementById("revenueDashboardSection");
+    const staffSec = document.getElementById("staffDashboardSection");
+    if (revSec) revSec.style.display = canReports ? "block" : "none";
+    if (staffSec) staffSec.style.display = canReports ? "none" : "block";
+
+    if (canReports) {
+      document.getElementById("kpiRevenue").textContent = fmtMoney(k.revenue || 0);
+      const revSub = document.getElementById("kpiRevenueSub");
+      if (revSub) {
+        revSub.textContent = `Hoàn thành: ${fmtMoney(k.completed_revenue || 0)} • Đang xử lý: ${fmtMoney(k.processing_revenue || 0)}`;
+      }
+
+      const chVal = document.getElementById("kpiChannelRevenue");
+      if (chVal) {
+        chVal.textContent = `${fmtMoney(k.online_revenue || 0)} / ${fmtMoney(k.pos_revenue || 0)}`;
+      }
+      const chSub = document.getElementById("kpiChannelSub");
+      if (chSub) {
+        chSub.textContent = `Online: ${k.online_orders || 0} đơn • Tại quầy: ${k.pos_orders || 0} đơn`;
+      }
+
+      document.getElementById("kpiOrders").textContent = `${k.total_orders || 0} đơn`;
+      document.getElementById("kpiPending").textContent = k.pending_orders || 0;
+      document.getElementById("kpiStock").textContent = `${k.total_products || 0} mẫu / ${k.total_stock || 0}`;
+      const stockSub = document.getElementById("kpiStockSub");
+      if (stockSub) {
+        stockSub.textContent = `Giá trị tồn kho: ${fmtMoney(k.inventory_value || 0)}`;
+      }
+
+      document.getElementById("kpiLowStock").textContent = k.low_stock_count || 0;
+      const lowSub = document.getElementById("kpiLowStockSub");
+      if (lowSub) {
+        lowSub.textContent =
+          (k.out_of_stock_count || 0) > 0
+            ? `Khẩn cấp: ${k.out_of_stock_count} hết hàng`
+            : (k.low_stock_count || 0) > 0
+            ? "Cần lên phiếu nhập bổ sung"
+            : "Tồn kho an toàn";
+      }
+
+      const avgEl = document.getElementById("kpiAvgOrder");
+      if (avgEl) avgEl.textContent = `TB/đơn: ${fmtMoney(k.avg_order_value || 0)}`;
+
+      renderRevenueChart(data.revenue_by_day || [], k);
+      renderTopProductsTable(data.top_products || []);
+      if (typeof window.initDashboardCharts === "function") {
+        window.initDashboardCharts();
+      }
+      if (typeof window.renderTop5ProductsTable === "function") {
+        window.renderTop5ProductsTable();
+      }
+    } else {
+      const sp = document.getElementById("staffKpiPending");
+      const so = document.getElementById("staffKpiOrders");
+      const sc = document.getElementById("staffKpiCustomers");
+      const sl = document.getElementById("staffKpiLowStock");
+      if (sp) sp.textContent = k.pending_orders || 0;
+      if (so) so.textContent = k.total_orders || 0;
+      if (sc) sc.textContent = k.total_customers || 0;
+      if (sl) sl.textContent = k.low_stock_count || 0;
+    }
+
+    const alerts = data.alerts || [];
+    const summaryBadge = document.getElementById("alertsSummaryBadge");
+    if (summaryBadge) {
+      if (!alerts.length) {
+        summaryBadge.className = "badge badge-ok";
+        summaryBadge.textContent = "Tồn kho ổn định";
+      } else {
+        const oos = k.out_of_stock_count || 0;
+        summaryBadge.className = oos > 0 ? "badge badge-err" : "badge badge-warn";
+        summaryBadge.textContent = `${alerts.length} sản phẩm cần chú ý (${oos} hết hàng)`;
+      }
+    }
 
     const tbody = document.getElementById("alertsBody");
-    const alerts = data.alerts || [];
-
     if (!alerts.length) {
       tbody.innerHTML = `
         <tr>
@@ -2500,11 +2633,15 @@ async function loadDashboard() {
       return;
     }
 
-    tbody.innerHTML = alerts.map((p) => `
+    const canInv = hasPerm("manage_inventory");
+    const canProd = hasPerm("manage_products");
+    tbody.innerHTML = alerts
+      .map(
+        (p) => `
       <tr>
         <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
         <td>${escapeHtml(p.ten_sp)}</td>
-        <td><strong>${p.so_luong_ton}</strong></td>
+        <td><strong style="color:${p.so_luong_ton <= 0 ? "var(--danger)" : "var(--warning)"};">${p.so_luong_ton}</strong></td>
         <td>${p.nguong_toi_thieu}</td>
         <td>+${p.goi_y_nhap} sản phẩm</td>
         <td>
@@ -2513,19 +2650,92 @@ async function loadDashboard() {
           </span>
         </td>
         <td>
-          ${hasPerm("manage_inventory")
-            ? `<button type="button" onclick="quickReceipt(${p.id}, ${p.goi_y_nhap})">Nhập nhanh</button>`
-            : ""}
-          ${hasPerm("manage_products")
-            ? `<button type="button" onclick="editAlertThreshold(${p.id}, ${p.nguong_toi_thieu})">Chỉnh ngưỡng</button>`
-            : ""}
+          ${
+            canInv || canProd
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                   ${canInv ? `<button type="button" class="btn btn-primary btn-sm" onclick="quickReceipt(${p.id}, ${p.goi_y_nhap})">📦 Nhập nhanh</button>` : ""}
+                   ${canProd ? `<button type="button" class="btn btn-outline btn-sm" onclick="editAlertThreshold(${p.id}, ${p.nguong_toi_thieu})">⚙️ Chỉnh ngưỡng</button>` : ""}
+                 </div>`
+              : `<small style="color:var(--muted);">Báo quản lý nhập thêm</small>`
+          }
         </td>
       </tr>
-    `).join("");
-
+    `
+      )
+      .join("");
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+function renderRevenueChart(days, kpi) {
+  const box = document.getElementById("revenueChartBox");
+  const splitBox = document.getElementById("channelSplitBox");
+  if (!box) return;
+
+  const maxRev = Math.max(1, ...days.map((d) => Number(d.revenue || 0)));
+  box.innerHTML = `
+    <div class="rev-bars">
+      ${days
+        .map((d) => {
+          const rev = Number(d.revenue || 0);
+          const pct = rev > 0 ? Math.max(10, Math.round((rev / maxRev) * 100)) : 4;
+          const shortVal = rev >= 1000000 ? `${(rev / 1000000).toFixed(1)}tr` : rev > 0 ? `${Math.round(rev / 1000)}k` : "0";
+          return `
+            <div class="rev-bar-col" title="${escapeHtml(d.label)}: ${fmtMoney(rev)} (${d.orders} đơn)">
+              <div class="rev-bar-val">${shortVal}</div>
+              <div class="rev-bar-track">
+                <div class="rev-bar-fill ${rev === 0 ? "zero" : ""}" style="height:${pct}%;"></div>
+              </div>
+              <div class="rev-bar-label">${escapeHtml(d.label)}</div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  if (splitBox) {
+    const onRev = Number(kpi.online_revenue || 0);
+    const posRev = Number(kpi.pos_revenue || 0);
+    const total = onRev + posRev;
+    const onPct = total > 0 ? Math.round((onRev / total) * 100) : 50;
+    const posPct = 100 - onPct;
+    splitBox.innerHTML = `
+      <div class="channel-split-head">
+        <span>🌐 Online: <strong>${fmtMoney(onRev)}</strong> (${onPct}%)</span>
+        <span>🏪 Tại quầy: <strong>${fmtMoney(posRev)}</strong> (${posPct}%)</span>
+      </div>
+      <div class="channel-bar-track">
+        <div class="channel-bar-online" style="width:${onPct}%;"></div>
+        <div class="channel-bar-pos" style="width:${posPct}%;"></div>
+      </div>
+    `;
+  }
+}
+
+function renderTopProductsTable(rows) {
+  const tbody = document.getElementById("topProductsBody");
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Chưa có dữ liệu bán hàng.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows
+    .map(
+      (item, idx) => `
+      <tr>
+        <td><strong>#${idx + 1}</strong></td>
+        <td>
+          <strong>${escapeHtml(item.ma_sp)}</strong> — ${escapeHtml(item.ten_sp)}
+        </td>
+        <td><strong>${item.so_luong_ban}</strong></td>
+        <td style="color:var(--crimson);font-weight:700;">${fmtMoney(item.doanh_thu)}</td>
+        <td>${item.so_luong_ton}</td>
+      </tr>
+    `
+    )
+    .join("");
 }
 
 async function quickReceipt(productId, suggestedQty) {
@@ -4271,7 +4481,14 @@ async function loadUsers() {
           <td>
             ${
               u.id !== currentUser.id
-                ? `<button class="btn btn-outline btn-sm" onclick="toggleUserActive(${u.id}, ${!u.is_active})">${u.is_active ? "Khóa" : "Mở khóa"}</button>`
+                ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                     <select onchange="changeUserRole(${u.id}, this.value)" style="padding:5px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
+                       <option value="employee" ${u.role === "employee" ? "selected" : ""}>Nhân viên</option>
+                       <option value="manager" ${u.role === "manager" ? "selected" : ""}>Quản lý</option>
+                       <option value="admin" ${u.role === "admin" ? "selected" : ""}>Quản trị viên</option>
+                     </select>
+                     <button class="btn btn-outline btn-sm" onclick="toggleUserActive(${u.id}, ${!u.is_active})">${u.is_active ? "Khóa" : "Mở khóa"}</button>
+                   </div>`
                 : `<small style="color:var(--muted);">Đang đăng nhập</small>`
             }
           </td>
@@ -4313,6 +4530,20 @@ async function toggleUserActive(userId, active) {
     loadUsers();
   } catch (err) {
     showToast(err.message, "error");
+  }
+}
+
+async function changeUserRole(userId, role) {
+  try {
+    await apiFetch(`/api/admin/users/${userId}/role`, {
+      method: "PUT",
+      body: JSON.stringify({ role }),
+    });
+    showToast("Đã cập nhật chức vụ tài khoản!");
+    loadUsers();
+  } catch (err) {
+    showToast(err.message, "error");
+    loadUsers();
   }
 }
 
@@ -4456,6 +4687,260 @@ async function deleteAdminVoucher(voucherId, code) {
   }
 }
 
+// ==================== ADMIN ADD AO DAI & IMAGES TAB ====================
+let aaPreviewObjectUrl = null;
+
+function updateAddAoDaiPreviewBg() {
+  const hex = document.getElementById("aaHex")?.value || "#8b1e24";
+  const card = document.getElementById("aaPreviewCard");
+  if (card) {
+    card.style.background = `linear-gradient(135deg, ${hex} 0%, #2b1817 100%)`;
+  }
+}
+
+function _setAddAoDaiPreviewSrc(src) {
+  const img = document.getElementById("aaPreviewImg");
+  const placeholder = document.getElementById("aaPreviewPlaceholder");
+  if (!img || !placeholder) return;
+  if (src) {
+    img.src = src;
+    img.style.display = "block";
+    placeholder.style.display = "none";
+    img.onerror = () => {
+      img.style.display = "none";
+      placeholder.style.display = "block";
+    };
+  } else {
+    img.removeAttribute("src");
+    img.style.display = "none";
+    placeholder.style.display = "block";
+  }
+}
+
+function previewAddAoDaiFile() {
+  const fileInput = document.getElementById("aaImageFile");
+  if (aaPreviewObjectUrl) {
+    URL.revokeObjectURL(aaPreviewObjectUrl);
+    aaPreviewObjectUrl = null;
+  }
+  if (fileInput && fileInput.files && fileInput.files[0]) {
+    aaPreviewObjectUrl = URL.createObjectURL(fileInput.files[0]);
+    _setAddAoDaiPreviewSrc(aaPreviewObjectUrl);
+  } else {
+    previewAddAoDaiUrl();
+  }
+}
+
+function previewAddAoDaiUrl() {
+  const fileInput = document.getElementById("aaImageFile");
+  if (fileInput && fileInput.files && fileInput.files[0]) return;
+  const url = (document.getElementById("aaImageUrl")?.value || "").trim();
+  _setAddAoDaiPreviewSrc(url);
+}
+
+function resetAddAoDaiTabForm() {
+  const form = document.getElementById("adminAddAoDaiForm");
+  if (form) form.reset();
+  if (aaPreviewObjectUrl) {
+    URL.revokeObjectURL(aaPreviewObjectUrl);
+    aaPreviewObjectUrl = null;
+  }
+  updateAddAoDaiPreviewBg();
+  _setAddAoDaiPreviewSrc("");
+}
+
+document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("aaSubmitBtn");
+  btn.disabled = true;
+  btn.textContent = "⏳ Đang lưu bộ Áo Dài...";
+
+  try {
+    const fileInput = document.getElementById("aaImageFile");
+    const hasFile = Boolean(fileInput && fileInput.files && fileInput.files[0]);
+    const imageUrl = document.getElementById("aaImageUrl").value.trim();
+    const autoSvg = document.getElementById("aaAutoSvg").checked;
+
+    const payload = {
+      ma_sp: document.getElementById("aaCode").value.trim().toUpperCase(),
+      loai_sp: document.getElementById("aaType").value.trim(),
+      ten_sp: document.getElementById("aaName").value.trim(),
+      chat_lieu: document.getElementById("aaMaterial").value.trim(),
+      kich_co: document.getElementById("aaSize").value,
+      mau_sac: document.getElementById("aaColor").value.trim(),
+      gia_ban: Number(document.getElementById("aaPrice").value),
+      so_luong_ton: Number(document.getElementById("aaStock").value),
+      nguong_toi_thieu: Number(document.getElementById("aaThreshold").value),
+      mau_hex: document.getElementById("aaHex").value,
+      image_url: hasFile ? "" : imageUrl,
+      trang_thai: document.getElementById("aaStatus").value,
+      mo_ta: document.getElementById("aaDesc").value.trim(),
+    };
+
+    const created = await apiFetch("/api/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const newId = created.product?.id;
+
+    if (newId && hasFile) {
+      const fd = new FormData();
+      fd.append("image", fileInput.files[0]);
+      const upRes = await fetch(`/api/products/${newId}/image`, {
+        method: "POST",
+        credentials: "same-origin",
+        body: fd,
+      });
+      const upData = await upRes.json().catch(() => ({}));
+      if (!upRes.ok) {
+        showToast(upData.message || "Đã tạo áo dài nhưng tải ảnh thất bại.", "error");
+      }
+    } else if (newId && !imageUrl && autoSvg) {
+      await apiFetch("/api/products/images/generate-illustrations", {
+        method: "POST",
+        body: JSON.stringify({ overwrite: false }),
+      }).catch(() => {});
+    }
+
+    resetAddAoDaiTabForm();
+    showToast(`Đã thêm bộ Áo Dài "${created.product.ten_sp}" thành công!`);
+    await refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✅ Thêm bộ Áo Dài mới";
+  }
+});
+
+async function loadAdminAoDaiImages() {
+  const grid = document.getElementById("adminImagesGrid");
+  const stats = document.getElementById("adminImagesStats");
+  if (!grid) return;
+
+  try {
+    const data = await apiFetch("/api/products/images");
+    const items = data.products || [];
+    const hasCount = items.filter((p) => p.has_image).length;
+    if (stats) {
+      stats.textContent = `Tổng ${items.length} bộ áo dài • Đã có ảnh minh họa: ${hasCount}/${items.length}`;
+    }
+    if (!items.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">Chưa có bộ áo dài nào.</div>`;
+      return;
+    }
+
+    const bust = Date.now();
+    grid.innerHTML = items
+      .map((p) => {
+        const hex = escapeHtml(p.mau_hex || "#8b1e24");
+        const imgSrc = p.image_url ? `${escapeHtml(p.image_url)}${p.image_url.includes("?") ? "&" : "?"}v=${bust}` : "";
+        return `
+          <div class="admin-img-card">
+            <div class="admin-img-preview" style="background:linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+              <span class="admin-img-code">${escapeHtml(p.ma_sp)}</span>
+              <span class="badge ${p.has_image ? "badge-ok" : "badge-warn"} admin-img-status">
+                ${p.has_image ? "✓ Đã có ảnh" : "Chưa có ảnh"}
+              </span>
+              ${
+                imgSrc
+                  ? `<img src="${imgSrc}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
+                  : `<div class="admin-img-empty">Chưa có ảnh minh họa</div>`
+              }
+            </div>
+            <div class="admin-img-body">
+              <div class="admin-img-title">${escapeHtml(p.ten_sp)}</div>
+              <div class="admin-img-meta">${escapeHtml(p.loai_sp)} • Size ${escapeHtml(p.kich_co)} • ${escapeHtml(p.mau_sac)}</div>
+              <div class="admin-img-row">
+                <input id="adminImgUrl-${p.id}" type="url" value="${escapeHtml(p.image_url)}" placeholder="Dán link ảnh https://..." />
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminProductImageUrl(${p.id})">Lưu link</button>
+              </div>
+              <div class="admin-img-row">
+                <input id="adminImgFile-${p.id}" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" />
+                <button type="button" class="btn btn-gold btn-sm" onclick="uploadAdminProductImageFile(${p.id})">Tải lên</button>
+              </div>
+              ${
+                p.has_image
+                  ? `<div style="display:flex;justify-content:flex-end;">
+                       <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminProductImage(${p.id}, '${escapeHtml(p.ma_sp)}')">🗑️ Xóa ảnh</button>
+                     </div>`
+                  : ""
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  } catch {
+    // Bỏ qua nếu module ảnh chưa được bật
+  }
+}
+
+async function saveAdminProductImageUrl(prodId) {
+  const input = document.getElementById(`adminImgUrl-${prodId}`);
+  const url = (input?.value || "").trim();
+  try {
+    const data = await apiFetch(`/api/products/${prodId}/image`, {
+      method: "POST",
+      body: JSON.stringify({ image_url: url }),
+    });
+    showToast(data.message || "Đã cập nhật ảnh minh họa!");
+    await refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function uploadAdminProductImageFile(prodId) {
+  const input = document.getElementById(`adminImgFile-${prodId}`);
+  if (!input || !input.files || !input.files[0]) {
+    showToast("Vui lòng chọn file ảnh từ máy trước khi tải lên!", "error");
+    return;
+  }
+  try {
+    const fd = new FormData();
+    fd.append("image", input.files[0]);
+    const res = await fetch(`/api/products/${prodId}/image`, {
+      method: "POST",
+      credentials: "same-origin",
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "Không thể tải ảnh lên.");
+    showToast(data.message || "Đã tải ảnh minh họa thành công!");
+    await refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteAdminProductImage(prodId, code) {
+  if (!confirm(`Bạn có chắc muốn xóa ảnh minh họa của ${code}?`)) return;
+  try {
+    const data = await apiFetch(`/api/products/${prodId}/image`, { method: "DELETE" });
+    showToast(data.message || "Đã xóa ảnh minh họa.");
+    await refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function generateMissingAoDaiImages() {
+  try {
+    const data = await apiFetch("/api/products/images/generate-illustrations", {
+      method: "POST",
+      body: JSON.stringify({ overwrite: false }),
+    });
+    showToast(data.message || "Đã tạo ảnh minh họa thành công!");
+    await refreshAdminData();
+    loadStoreProducts();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 // ==================== DAT LICH THU AO DAI CONG KHAI ====================
 
 const publicAppointmentForm = document.getElementById("publicAppointmentForm");
