@@ -154,7 +154,19 @@ class Customer(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def to_dict(self):
-        valid_orders = [o for o in self.don_hangs if o.trang_thai != "Đã hủy"]
+        valid_orders = [
+            order for order in self.don_hangs
+            if order.trang_thai != "Đã hủy"
+        ]
+
+        tong_chi_tieu = sum(
+            order.thanh_toan for order in valid_orders
+        )
+
+        hang_khach_hang = (
+            "VIP" if tong_chi_tieu >= 10_000_000 else "Thường"
+        )
+
         return {
             "id": self.id,
             "ma_kh": self.ma_kh,
@@ -163,7 +175,8 @@ class Customer(db.Model):
             "email": self.email or "",
             "dia_chi": self.dia_chi or "",
             "so_don_hang": len(self.don_hangs),
-            "tong_chi_tieu": sum(o.thanh_toan for o in valid_orders),
+            "tong_chi_tieu": tong_chi_tieu,
+            "hang_khach_hang": hang_khach_hang,
         }
 
 
