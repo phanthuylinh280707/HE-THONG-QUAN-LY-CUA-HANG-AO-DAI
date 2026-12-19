@@ -1,11 +1,8 @@
-import base64
 import importlib.util
 import os
-import uuid
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
-from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
@@ -20,6 +17,7 @@ from revenue_service import (
 from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
+from routes.banners import banners_bp, seed_default_banners
 
 try:
     from dotenv import load_dotenv
@@ -27,7 +25,7 @@ try:
 except ImportError:
     pass
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, session
 from flask_login import (
     LoginManager,
     current_user,
@@ -227,6 +225,7 @@ login_manager.init_app(app)
 
 app.register_blueprint(store_bp)
 app.register_blueprint(inventory_bp)
+app.register_blueprint(banners_bp)
 
 # Khoi tao dich vu quan ly lich hen
 kho_lich_hen = KhoLichHen()
@@ -372,88 +371,6 @@ def index():
 @app.get("/api/health")
 def api_health():
     return jsonify({"success": True, "status": "ok"})
-
-
-ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
-IMAGE_MIME_MAP = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-    "gif": "image/gif",
-}
-MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
-MAX_CLOUD_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB cho lưu vĩnh viễn trong DB
-
-
-@app.post("/api/products/upload-image")
-@permission_required("manage_products")
-def api_upload_product_image():
-    if "image" not in request.files:
-        return jsonify({"success": False, "message": "Vui lòng chọn một file ảnh."}), 400
-
-    file = request.files["image"]
-    if not file or not file.filename:
-        return jsonify({"success": False, "message": "Chưa có file ảnh nào được chọn."}), 400
-
-    original_name = secure_filename(file.filename)
-    ext = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        return jsonify(
-            {
-                "success": False,
-                "message": "Định dạng ảnh không hợp lệ (chỉ hỗ trợ PNG, JPG, JPEG, WEBP, GIF).",
-            }
-        ), 400
-
-    file_bytes = file.read()
-    if not file_bytes:
-        return jsonify({"success": False, "message": "File ảnh bị trống."}), 400
-    if len(file_bytes) > MAX_IMAGE_SIZE_BYTES:
-        return jsonify(
-            {"success": False, "message": "Kích thước ảnh vượt quá giới hạn 5 MB."}
-        ), 400
-
-    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
-
-    # Trên Cloud/Render (Linux hoặc có DATABASE_URL Postgres), lưu dạng Data URL vào DB
-    # để ảnh không bao giờ bị mất khi Render khởi động lại ổ đĩa tạm!
-    use_inline_db = (os.name != "nt" or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))) and not app.config.get("TESTING")
-    if use_inline_db:
-        if len(file_bytes) > MAX_CLOUD_INLINE_IMAGE_BYTES:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "Ảnh tải lên web online cần dưới 2 MB để lưu vĩnh viễn trong cơ sở dữ liệu.",
-                }
-            ), 400
-        mime = IMAGE_MIME_MAP.get(ext, "image/jpeg")
-        b64 = base64.b64encode(file_bytes).decode("ascii")
-        image_url = f"data:{mime};base64,{b64}"
-        return jsonify(
-            {
-                "success": True,
-                "message": "Tải ảnh áo dài thành công (sẽ lưu vĩnh viễn cùng sản phẩm)!",
-                "image_url": image_url,
-                "filename": unique_name,
-            }
-        ), 201
-
-    upload_dir = os.path.join(app.root_path, "static", "uploads", "products")
-    os.makedirs(upload_dir, exist_ok=True)
-    save_path = os.path.join(upload_dir, unique_name)
-    with open(save_path, "wb") as f:
-        f.write(file_bytes)
-
-    image_url = f"/static/uploads/products/{unique_name}"
-    return jsonify(
-        {
-            "success": True,
-            "message": "Tải ảnh áo dài lên thành công!",
-            "image_url": image_url,
-            "filename": unique_name,
-        }
-    ), 201
 
 
 # =========================================================
@@ -814,10 +731,11 @@ def api_login():
         return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
     login_user(user)
-    try:
-        LastLoginTracker(_get_security_db_conn).record_login(user.id)
-    except Exception:
-        pass
+    user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.session.commit()
+    session["user_id"] = user.id
+    session["username"] = user.username
+    session["role"] = user.role
     return jsonify({"success": True, "message": "Đăng nhập thành công!", "user": user.to_dict()})
 
 
@@ -825,6 +743,9 @@ def api_login():
 @login_required
 def api_logout():
     logout_user()
+    session.pop("user_id", None)
+    session.pop("username", None)
+    session.pop("role", None)
     return jsonify({"success": True, "message": "Đã đăng xuất."})
 
 
@@ -1745,6 +1666,7 @@ def seed_data():
         )
 
     seed_default_vouchers()
+    seed_default_banners()
     db.session.flush()
 
     if not Order.query.first():

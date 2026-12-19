@@ -386,11 +386,79 @@ function exploreCollection(category) {
   }
 }
 
+function scrollToAppointmentForm() {
+  switchView("store");
+  const sec = document.getElementById("publicAppointmentSection") || document.getElementById("publicAppointmentForm");
+  if (sec) {
+    sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function renderHeroSlides(banners) {
+  const track = document.getElementById("heroSlidesTrack");
+  const dotsWrap = document.getElementById("heroSliderDots");
+  if (!track || !dotsWrap || !Array.isArray(banners) || !banners.length) return;
+
+  const allowedThemes = new Set(["theme-tet", "theme-wedding", "theme-heritage"]);
+  track.innerHTML = banners
+    .map((b, idx) => {
+      const theme = allowedThemes.has(b.theme) ? b.theme : "theme-tet";
+      const safeImg = sanitizeImageUrl(b.image_url || "");
+      const catEsc = escapeHtml(b.cta_category || "");
+      return `
+        <div class="hero-slide ${theme} ${idx === 0 ? "active" : ""}" data-slide-index="${idx}">
+          ${
+            safeImg
+              ? `<img class="hero-slide-bg" src="${escapeHtml(safeImg)}" alt="${escapeHtml(b.title || "Áo Dài Di Sản")}" loading="${idx === 0 ? "eager" : "lazy"}" />`
+              : ""
+          }
+          <div class="hero-slide-scrim"></div>
+          <div class="hero-slide-content">
+            <span class="hero-badge">${escapeHtml(b.badge || "✨ Bộ Sưu Tập")}</span>
+            <h2>${escapeHtml(b.title || "Bộ Sưu Tập Áo Dài")}</h2>
+            <p>${escapeHtml(b.description || "")}</p>
+            <div class="hero-actions">
+              <button type="button" class="btn-hero-primary" data-category="${catEsc}" onclick="exploreCollection(this.dataset.category || '')">
+                ${escapeHtml(b.cta_label || "Khám phá ngay →")}
+              </button>
+              <button type="button" class="btn-hero-secondary" onclick="scrollToAppointmentForm()">
+                📅 Đặt lịch thử áo dài
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  dotsWrap.innerHTML = banners
+    .map(
+      (b, idx) => `
+        <button type="button" class="hero-dot ${idx === 0 ? "active" : ""}" data-slide="${idx}" aria-label="${escapeHtml(b.title || `Cảnh ${idx + 1}`)}"></button>
+      `
+    )
+    .join("");
+
+  goToHeroSlide(0);
+  startHeroAutoSlide();
+}
+
+async function loadStoreBanners() {
+  try {
+    const data = await apiFetch("/api/store/banners");
+    if (Array.isArray(data.banners) && data.banners.length) {
+      renderHeroSlides(data.banners);
+    }
+  } catch (_) {
+    // Giữ nguyên 3 cảnh mặc định trong HTML nếu API chưa sẵn sàng
+  }
+}
+
 function initHeroSlider() {
   const slider = document.getElementById("heroSlider");
   const prevBtn = document.getElementById("heroPrevBtn");
   const nextBtn = document.getElementById("heroNextBtn");
-  const dots = document.querySelectorAll("#heroSliderDots .hero-dot");
+  const dotsWrap = document.getElementById("heroSliderDots");
   if (!slider) return;
 
   if (prevBtn) {
@@ -405,13 +473,15 @@ function initHeroSlider() {
       startHeroAutoSlide();
     });
   }
-  dots.forEach((dot) => {
-    dot.addEventListener("click", () => {
+  if (dotsWrap) {
+    dotsWrap.addEventListener("click", (e) => {
+      const dot = e.target.closest(".hero-dot");
+      if (!dot) return;
       const idx = parseInt(dot.dataset.slide || "0", 10);
       goToHeroSlide(idx);
       startHeroAutoSlide();
     });
-  });
+  }
 
   slider.addEventListener("mouseenter", stopHeroAutoSlide);
   slider.addEventListener("mouseleave", startHeroAutoSlide);
@@ -2449,6 +2519,7 @@ function canAccessAdminTab(tab) {
   if (tab === "dashboard") return true;
   if (tab === "products") return true;
   if (tab === "add-aodai") return hasPerm("manage_products");
+  if (tab === "banners") return hasPerm("manage_products");
   if (tab === "receipts") return hasPerm("manage_inventory");
   if (tab === "stock-logs") return hasPerm("manage_inventory");
   if (tab === "orders") return hasPerm("manage_orders");
@@ -2493,6 +2564,7 @@ function showAdminApp() {
   };
   setDisplay("tabProductsBtn", true);
   setDisplay("tabAddAoDaiBtn", canProducts);
+  setDisplay("tabBannersBtn", canProducts);
   setDisplay("tabReceiptsBtn", canInventory);
   setDisplay("tabStockLogsBtn", canInventory);
   setDisplay("tabOrdersBtn", canOrders);
@@ -2503,6 +2575,10 @@ function showAdminApp() {
 
   setDisplay("btnOpenAddProduct", canProducts);
   setDisplay("receiptFormPanel", canInventory, "block");
+
+  if (typeof window.loadAccountSecurityStatus === "function") {
+    window.loadAccountSecurityStatus(currentUser);
+  }
 
   // Luôn reset về tab hợp lệ khi đăng nhập hoặc đổi chức vụ
   switchAdminTab("dashboard");
@@ -2534,6 +2610,7 @@ async function refreshAdminData() {
     hasPerm("manage_orders") ? loadAdminOrders() : Promise.resolve(),
     hasPerm("manage_customers") ? loadCustomers() : Promise.resolve(),
     hasPerm("manage_products") ? loadAdminAoDaiImages() : Promise.resolve(),
+    hasPerm("manage_products") ? loadAdminBanners() : Promise.resolve(),
     hasPerm("manage_products") ? loadAdminVouchers() : Promise.resolve(),
     hasPerm("manage_accounts") ? loadUsers() : Promise.resolve(),
     hasPerm("manage_inventory") ? loadStockLogs() : Promise.resolve(),
@@ -3092,82 +3169,14 @@ function openProductModal(prodId = null) {
     document.getElementById("pmStatus").value = p.trang_thai;
     document.getElementById("pmDesc").value = p.mo_ta || "";
     updateProductModalImagePreview();
-    updateProductImagePreview(p.image_url || "");
   } else {
     document.getElementById("prodModalTitle").textContent = "Thêm sản phẩm Áo Dài mới";
     codeInput.disabled = false;
-    updateProductImagePreview("");
+    updateProductModalImagePreview();
   }
-  const uploadStatus = document.getElementById("pmImageUploadStatus");
-  if (uploadStatus) uploadStatus.textContent = "";
   const fileInput = document.getElementById("pmImageFile");
   if (fileInput) fileInput.value = "";
   document.getElementById("productModal").classList.add("open");
-}
-
-function updateProductImagePreview(url) {
-  const wrap = document.getElementById("pmImagePreviewWrap");
-  const img = document.getElementById("pmImagePreview");
-  if (!wrap || !img) return;
-  const cleanUrl = (url || "").trim();
-  if (cleanUrl) {
-    img.src = cleanUrl;
-    wrap.style.display = "flex";
-  } else {
-    img.src = "";
-    wrap.style.display = "none";
-  }
-}
-
-function clearProductImage() {
-  document.getElementById("pmImageUrl").value = "";
-  const fileInput = document.getElementById("pmImageFile");
-  if (fileInput) fileInput.value = "";
-  const uploadStatus = document.getElementById("pmImageUploadStatus");
-  if (uploadStatus) uploadStatus.textContent = "";
-  updateProductImagePreview("");
-}
-
-async function handleProductImageUpload(input) {
-  const file = input && input.files && input.files[0];
-  if (!file) return;
-
-  const statusEl = document.getElementById("pmImageUploadStatus");
-  if (statusEl) {
-    statusEl.style.color = "var(--muted)";
-    statusEl.textContent = `⏳ Đang tải ảnh "${file.name}" lên máy chủ...`;
-  }
-
-  const formData = new FormData();
-  formData.append("image", file);
-
-  try {
-    const res = await fetch("/api/products/upload-image", {
-      method: "POST",
-      credentials: "same-origin",
-      body: formData,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.message || "Không thể tải ảnh lên.");
-    }
-
-    document.getElementById("pmImageUrl").value = data.image_url;
-    updateProductImagePreview(data.image_url);
-    if (statusEl) {
-      statusEl.style.color = "var(--success)";
-      statusEl.textContent = `✅ Đã tải lên thành công: ${data.filename}`;
-    }
-    showToast("Tải ảnh áo dài từ thư mục thành công!");
-  } catch (err) {
-    if (statusEl) {
-      statusEl.style.color = "var(--danger)";
-      statusEl.textContent = `❌ ${err.message}`;
-    }
-    showToast(err.message, "error");
-  } finally {
-    input.value = "";
-  }
 }
 
 function closeProductModal() {
@@ -3720,12 +3729,13 @@ async function loadAdminOrders() {
     if (fromDate) params.set("from_date", fromDate);
     if (toDate) params.set("to_date", toDate);
     const data = await apiFetch(`/api/orders?${params.toString()}`);
-    const badge = document.getElementById("pendingOrdersBadge");
-
-    if (badge) {
-      badge.textContent = data.pending_count || 0;
-      badge.style.display = Number(data.pending_count) > 0 ? "inline-block" : "none";
-    }
+    ["pendingOrdersBadge", "pendingOrdersTabBadge"].forEach((badgeId) => {
+      const badge = document.getElementById(badgeId);
+      if (badge) {
+        badge.textContent = data.pending_count || 0;
+        badge.style.display = Number(data.pending_count) > 0 ? "inline-block" : "none";
+      }
+    });
   const rows = data.orders || [];
     adminOrdersCache = rows;
     const tbody = document.getElementById("adminOrdersBody");
@@ -5024,8 +5034,291 @@ loadWishlist();
 loadSavedCustomerInfo();
 loadRecentlyViewed();
 initHeroSlider();
+loadStoreBanners();
 initScrollToTop();
 loadStoreProducts();
+
+// ==================== ADMIN HERO BANNER SCENES & IMAGES ====================
+let adminBannersCache = [];
+let pendingBannerFile = null;
+let pendingBannerPreviewUrl = null;
+
+function revokeBannerPreviewUrl() {
+  if (pendingBannerPreviewUrl) {
+    URL.revokeObjectURL(pendingBannerPreviewUrl);
+    pendingBannerPreviewUrl = null;
+  }
+}
+
+function updateBannerLivePreview() {
+  const frame = document.getElementById("bnLivePreview");
+  const img = document.getElementById("bnLivePreviewImg");
+  if (!frame || !img) return;
+
+  const theme = document.getElementById("bnTheme")?.value || "theme-tet";
+  frame.className = `banner-preview-frame hero-slide ${theme} active`;
+
+  const badgeEl = document.getElementById("bnPreviewBadge");
+  const titleEl = document.getElementById("bnPreviewTitle");
+  const descEl = document.getElementById("bnPreviewDesc");
+  const ctaEl = document.getElementById("bnPreviewCta");
+
+  if (badgeEl) badgeEl.textContent = (document.getElementById("bnBadge")?.value || "").trim() || "✨ Bộ Sưu Tập Mới";
+  if (titleEl) titleEl.textContent = (document.getElementById("bnTitle")?.value || "").trim() || "Áo Dài Lụa Tơ Tằm Cao Cấp";
+  if (descEl) descEl.textContent = (document.getElementById("bnDesc")?.value || "").trim() || "Chất liệu lụa mềm mại kết hợp họa tiết thêu tay tinh xảo tôn nét duyên dáng Việt.";
+  if (ctaEl) ctaEl.textContent = (document.getElementById("bnCtaLabel")?.value || "").trim() || "Khám phá ngay →";
+
+  const manualUrl = sanitizeImageUrl(document.getElementById("bnImageUrl")?.value || "");
+  const src = pendingBannerPreviewUrl || manualUrl || "/static/images/banners/hero_tet.jpg";
+  img.style.display = src ? "block" : "none";
+  img.src = src;
+}
+
+function onBannerFileSelect(event) {
+  const file = event?.target?.files?.[0] || null;
+  revokeBannerPreviewUrl();
+  pendingBannerFile = file;
+  if (file) {
+    pendingBannerPreviewUrl = URL.createObjectURL(file);
+  }
+  updateBannerLivePreview();
+}
+
+function resetBannerForm() {
+  revokeBannerPreviewUrl();
+  pendingBannerFile = null;
+  const form = document.getElementById("bannerSlideForm");
+  if (form) form.reset();
+  const idEl = document.getElementById("bnId");
+  if (idEl) idEl.value = "";
+  const badgeEl = document.getElementById("bnBadge");
+  if (badgeEl) badgeEl.value = "✨ Bộ Sưu Tập Mới";
+  const ctaEl = document.getElementById("bnCtaLabel");
+  if (ctaEl) ctaEl.value = "Khám phá ngay →";
+  const sortEl = document.getElementById("bnSortOrder");
+  if (sortEl) sortEl.value = String((adminBannersCache.length || 3) + 1);
+  const activeEl = document.getElementById("bnIsActive");
+  if (activeEl) activeEl.checked = true;
+  const heading = document.getElementById("bnFormHeading");
+  if (heading) heading.textContent = "✨ Thêm cảnh mới cho Hero Banner";
+  const submitBtn = document.getElementById("bnSubmitBtn");
+  if (submitBtn) submitBtn.textContent = "✅ Thêm cảnh vào Banner";
+  const cancelBtn = document.getElementById("bnCancelEditBtn");
+  if (cancelBtn) cancelBtn.style.display = "none";
+  updateBannerLivePreview();
+}
+
+function editBannerSlide(slideId) {
+  const b = adminBannersCache.find((x) => x.id === slideId);
+  if (!b) return;
+  revokeBannerPreviewUrl();
+  pendingBannerFile = null;
+  const fileIn = document.getElementById("bnImageFile");
+  if (fileIn) fileIn.value = "";
+
+  document.getElementById("bnId").value = String(b.id);
+  document.getElementById("bnBadge").value = b.badge || "";
+  document.getElementById("bnTitle").value = b.title || "";
+  document.getElementById("bnDesc").value = b.description || "";
+  document.getElementById("bnCtaLabel").value = b.cta_label || "";
+  document.getElementById("bnCtaCategory").value = b.cta_category || "";
+  document.getElementById("bnTheme").value = b.theme || "theme-tet";
+  document.getElementById("bnSortOrder").value = String(b.sort_order || 1);
+  document.getElementById("bnIsActive").checked = Boolean(b.is_active);
+  document.getElementById("bnImageUrl").value = b.image_url || "";
+
+  document.getElementById("bnFormHeading").textContent = `✏️ Chỉnh sửa cảnh Banner #${b.id}`;
+  document.getElementById("bnSubmitBtn").textContent = "💾 Lưu thay đổi cảnh";
+  document.getElementById("bnCancelEditBtn").style.display = "inline-block";
+  updateBannerLivePreview();
+  document.getElementById("admin-tab-banners")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function uploadBannerImageFile(file) {
+  const fd = new FormData();
+  fd.append("image", file);
+  const res = await fetch("/api/banners/upload-image", {
+    method: "POST",
+    credentials: "same-origin",
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Không thể tải ảnh banner lên.");
+  return data.image_url;
+}
+
+async function quickUploadBannerSlideImage(slideId, input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("image", file);
+  try {
+    const res = await fetch(`/api/banners/${slideId}/image`, {
+      method: "POST",
+      credentials: "same-origin",
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "Không thể cập nhật ảnh banner.");
+    showToast(data.message || "Đã đổi ảnh cho cảnh banner!");
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    input.value = "";
+  }
+}
+
+async function toggleBannerActive(slideId, nextActive) {
+  try {
+    const data = await apiFetch(`/api/banners/${slideId}`, {
+      method: "PUT",
+      body: JSON.stringify({ is_active: nextActive }),
+    });
+    showToast(data.message || "Đã cập nhật trạng thái cảnh banner.");
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteBannerSlide(slideId) {
+  if (!confirm("Bạn có chắc muốn xóa cảnh banner này khỏi trang chủ?")) return;
+  try {
+    const data = await apiFetch(`/api/banners/${slideId}`, { method: "DELETE" });
+    showToast(data.message || "Đã xóa cảnh banner.");
+    if (document.getElementById("bnId")?.value === String(slideId)) {
+      resetBannerForm();
+    }
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function renderAdminBannersList() {
+  const box = document.getElementById("adminBannersList");
+  const countEl = document.getElementById("adminBannersCount");
+  if (!box) return;
+
+  const activeCount = adminBannersCache.filter((b) => b.is_active).length;
+  if (countEl) {
+    countEl.textContent = `Tổng ${adminBannersCache.length} cảnh banner (${activeCount} cảnh đang hiển thị ngoài trang chủ)`;
+  }
+
+  if (!adminBannersCache.length) {
+    box.innerHTML = `<div class="empty-state">Chưa có cảnh banner nào. Hãy thêm cảnh mới ở form phía trên.</div>`;
+    return;
+  }
+
+  box.innerHTML = adminBannersCache
+    .map((b) => {
+      const safeImg = sanitizeImageUrl(b.image_url || "");
+      return `
+        <div class="banner-admin-card">
+          <div class="banner-admin-thumb">
+            ${
+              safeImg
+                ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(b.title)}" />`
+                : `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#f3d79e;font-size:13px;">Chưa gắn ảnh nền</div>`
+            }
+          </div>
+          <div class="banner-admin-body">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${b.is_active ? "badge-ok" : "badge-warn"}">
+                ${b.is_active ? "✅ Đang hiển thị" : "⏸️ Đang ẩn"}
+              </span>
+              <small style="color:var(--muted);">Thứ tự #${b.sort_order}</small>
+            </div>
+            <div style="font-size:12px;color:var(--crimson);font-weight:700;">${escapeHtml(b.badge)}</div>
+            <strong style="font-family:'Playfair Display',Georgia,serif;font-size:16px;color:var(--text);">
+              ${escapeHtml(b.title)}
+            </strong>
+            <p style="font-size:12px;color:var(--muted);line-height:1.45;margin:0;">${escapeHtml(b.description || "")}</p>
+            <div style="font-size:11px;color:var(--muted);">
+              CTA: <strong>${escapeHtml(b.cta_label)}</strong> • Lọc: <em>${escapeHtml(b.cta_category || "Tất cả")}</em>
+            </div>
+            <div class="banner-admin-actions">
+              <label class="btn btn-gold btn-sm" style="margin:0;cursor:pointer;">
+                🖼️ Đổi ảnh
+                <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" onchange="quickUploadBannerSlideImage(${b.id}, this)" style="display:none;" />
+              </label>
+              <button type="button" class="btn btn-outline btn-sm" onclick="editBannerSlide(${b.id})">✏️ Sửa cảnh</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleBannerActive(${b.id}, ${b.is_active ? "false" : "true"})">
+                ${b.is_active ? "Ẩn" : "Hiện"}
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerSlide(${b.id})">Xóa</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadAdminBanners() {
+  try {
+    const data = await apiFetch("/api/banners");
+    adminBannersCache = data.banners || [];
+    renderAdminBannersList();
+  } catch (_) {
+    // Bỏ qua nếu role không có quyền manage_products
+  }
+}
+
+const bannerSlideFormEl = document.getElementById("bannerSlideForm");
+if (bannerSlideFormEl) {
+  bannerSlideFormEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("bnSubmitBtn");
+    if (btn) btn.disabled = true;
+
+    try {
+      let imageUrl = (document.getElementById("bnImageUrl")?.value || "").trim();
+      if (pendingBannerFile) {
+        imageUrl = await uploadBannerImageFile(pendingBannerFile);
+      }
+
+      const payload = {
+        badge: (document.getElementById("bnBadge")?.value || "").trim(),
+        title: (document.getElementById("bnTitle")?.value || "").trim(),
+        description: (document.getElementById("bnDesc")?.value || "").trim(),
+        cta_label: (document.getElementById("bnCtaLabel")?.value || "").trim(),
+        cta_category: (document.getElementById("bnCtaCategory")?.value || "").trim(),
+        theme: document.getElementById("bnTheme")?.value || "theme-tet",
+        sort_order: Number(document.getElementById("bnSortOrder")?.value || 1),
+        is_active: Boolean(document.getElementById("bnIsActive")?.checked),
+        image_url: imageUrl,
+      };
+
+      const editId = (document.getElementById("bnId")?.value || "").trim();
+      if (editId) {
+        const res = await apiFetch(`/api/banners/${editId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        showToast(res.message || "Đã cập nhật cảnh banner!");
+      } else {
+        const res = await apiFetch("/api/banners", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast(res.message || "Đã thêm cảnh mới cho Hero Banner!");
+      }
+
+      resetBannerForm();
+      await loadAdminBanners();
+      await loadStoreBanners();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
 
 
 // ==========================================

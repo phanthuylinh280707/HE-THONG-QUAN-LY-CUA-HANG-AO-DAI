@@ -478,3 +478,164 @@ def test_customers_api_merged_filter_and_validation(client):
     assert vip_res.status_code == 200
     assert all(c["hang_khach_hang"] == "VIP" for c in vip_res.get_json()["customers"])
 
+
+def test_no_duplicate_flask_routes_and_clean_security_panel():
+    seen = {}
+    dups = []
+    for rule in aodai_app.app.url_map.iter_rules():
+        for method in sorted(m for m in rule.methods if m not in ("HEAD", "OPTIONS")):
+            key = (rule.rule, method)
+            if key in seen:
+                dups.append((key, seen[key], rule.endpoint))
+            seen[key] = rule.endpoint
+    assert dups == []
+
+
+def test_appointment_booking_sqlite_flow_and_ui(client):
+    from datetime import date, timedelta
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    assert 'id="publicAppointmentSection"' in html
+    assert 'id="publicAppointmentForm"' in html
+    assert 'class="modal fade"' not in html
+    assert html.count('id="pendingOrdersBadge"') == 1
+    assert html.index('id="adminAppBox"') < html.index('id="account-security-toolbar"')
+
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    pub_res = client.post(
+        "/api/public/appointments",
+        json={
+            "ho_ten": "Trần Khánh Trúc",
+            "so_dien_thoai": "0912345999",
+            "email": "truc@example.com",
+            "ngay_thu_do": tomorrow,
+            "ghi_chu": "Thử áo dài lụa tím",
+        },
+    )
+    assert pub_res.status_code == 201
+    appt = pub_res.get_json()["appointment"]
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    list_res = client.get("/api/appointments")
+    assert list_res.status_code == 200
+    codes = [a["ma_lich_hen"] for a in list_res.get_json()["appointments"]]
+    assert appt["ma_lich_hen"] in codes
+
+    upd = client.put(
+        f"/api/appointments/{appt['ma_lich_hen']}/status",
+        json={"trang_thai": "Đã thử"},
+    )
+    assert upd.status_code == 200
+
+
+def test_image_json_assignment_and_security_endpoints(client):
+    unauth_gen = client.post("/api/products/images/generate-illustrations", json={})
+    assert unauth_gen.status_code == 401
+
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    p1 = client.get("/api/products").get_json()["products"][0]
+    url_res = client.post(
+        f"/api/products/{p1['id']}/image",
+        json={"image_url": "https://example.com/aodai-new.jpg"},
+    )
+    assert url_res.status_code == 200
+    assert url_res.get_json()["image_url"] == "https://example.com/aodai-new.jpg"
+
+    sec_status = client.get("/api/security/status")
+    assert sec_status.status_code == 200
+    assert sec_status.get_json()["authenticated"] is True
+
+    sec_accounts = client.get("/api/security/accounts")
+    assert sec_accounts.status_code == 200
+    assert len(sec_accounts.get_json()["accounts"]) >= 3
+
+
+def test_hero_banners_crud_upload_and_ui(client):
+    import io
+    from pathlib import Path
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    for expected in (
+        "/static/images/banners/hero_tet.jpg",
+        "/static/images/banners/hero_wedding.jpg",
+        "/static/images/banners/hero_heritage.jpg",
+        "hero-slide-scrim",
+        "btn-hero-secondary",
+        'id="tabBannersBtn"',
+        'id="admin-tab-banners"',
+        'id="bannerSlideForm"',
+        'id="bnLivePreview"',
+    ):
+        assert expected in html
+
+    # Khách xem được 3 cảnh banner mặc định có ảnh độ phân giải cao
+    pub = client.get("/api/store/banners")
+    assert pub.status_code == 200
+    pub_data = pub.get_json()["banners"]
+    assert len(pub_data) == 3
+    assert all(b["image_url"].startswith("/static/images/banners/hero_") for b in pub_data)
+
+    # Nhân viên (employee) không được sửa/thêm banner
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbidden = client.post("/api/banners", json={"title": "Cảnh bị chặn"})
+    assert forbidden.status_code == 403
+
+    # Admin đăng nhập: upload ảnh banner mới, thêm cảnh mới, cập nhật và xóa sạch
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    uploaded_files = []
+    try:
+        up = client.post(
+            "/api/banners/upload-image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpeg"), "custom_banner.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert up.status_code == 201
+        img_url = up.get_json()["image_url"]
+        assert img_url.startswith("/static/images/banners/custom_")
+        uploaded_files.append(Path(aodai_app.app.root_path) / img_url.lstrip("/"))
+        assert uploaded_files[-1].is_file()
+
+        created = client.post(
+            "/api/banners",
+            json={
+                "badge": "🪷 Bộ Sưu Tập Dạ Hội",
+                "title": "Áo Dài Lụa Đính Kết Thủ Công",
+                "description": "Thiết kế sang trọng cho tiệc tối và sự kiện đặc biệt.",
+                "cta_label": "Xem BST Dạ Hội →",
+                "cta_category": "Áo dài dạ hội",
+                "theme": "theme-heritage",
+                "image_url": img_url,
+                "sort_order": 4,
+                "is_active": True,
+            },
+        )
+        assert created.status_code == 201
+        new_slide = created.get_json()["banner"]
+        assert new_slide["title"] == "Áo Dài Lụa Đính Kết Thủ Công"
+
+        pub_after = client.get("/api/store/banners").get_json()["banners"]
+        assert len(pub_after) == 4
+
+        upd = client.put(
+            f"/api/banners/{new_slide['id']}",
+            json={"title": "Áo Dài Dạ Hội Hoàng Gia", "is_active": False},
+        )
+        assert upd.status_code == 200
+        assert upd.get_json()["banner"]["title"] == "Áo Dài Dạ Hội Hoàng Gia"
+        assert len(client.get("/api/store/banners").get_json()["banners"]) == 3
+
+        deleted = client.delete(f"/api/banners/{new_slide['id']}")
+        assert deleted.status_code == 200
+    finally:
+        for p in uploaded_files:
+            if p.is_file():
+                p.unlink()
+
+
+

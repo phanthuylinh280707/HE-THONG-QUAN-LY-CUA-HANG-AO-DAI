@@ -28,14 +28,17 @@ Cách dùng nhanh (Windows PowerShell):
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import os
 import re
 import shutil
 import uuid
+from functools import wraps
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template_string, request
+from flask import Blueprint, current_app, has_app_context, jsonify, render_template_string, request
+from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from models import AoDaiProduct, db
@@ -64,9 +67,23 @@ def _is_allowed_filename(filename: str) -> bool:
 
 def _is_valid_image_url(url: str) -> bool:
     clean = (url or "").strip()
-    if not clean or len(clean) > 500:
+    if not clean:
         return False
-    return clean.startswith(("https://", "http://", "/static/"))
+    if clean.startswith(("https://", "http://", "/static/")):
+        return len(clean) <= 1000
+    if clean.startswith("data:image/"):
+        return len(clean) <= 3 * 1024 * 1024
+    return False
+
+
+def _manage_products_required(fn):
+    @wraps(fn)
+    @login_required
+    def wrapper(*args, **kwargs):
+        if not current_user.has_permission("manage_products"):
+            return jsonify({"success": False, "message": "Bạn không có quyền quản lý ảnh sản phẩm."}), 403
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def _safe_hex_color(raw: str | None) -> str:
@@ -247,12 +264,24 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 </svg>
 """
 
-    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
-    filename = f"{safe_code}_illustration.svg"
-    (UPLOAD_DIR / filename).write_text(svg, encoding="utf-8")
-
+    use_inline_db = (
+        has_app_context()
+        and not current_app.config.get("TESTING")
+        and (
+            os.name != "nt"
+            or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+        )
+    )
     old_url = product.image_url
-    new_url = f"/static/images/aodai/{filename}"
+    if use_inline_db:
+        b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+        new_url = f"data:image/svg+xml;base64,{b64}"
+    else:
+        safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
+        filename = f"{safe_code}_illustration.svg"
+        (UPLOAD_DIR / filename).write_text(svg, encoding="utf-8")
+        new_url = f"/static/images/aodai/{filename}"
+
     product.image_url = new_url
     db.session.commit()
     if old_url != new_url:
@@ -265,6 +294,7 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 # =========================================================
 
 @ao_dai_image_bp.get("/api/products/images")
+@login_required
 def api_list_product_images():
     products = AoDaiProduct.query.order_by(AoDaiProduct.id.asc()).all()
     items = [
@@ -286,56 +316,8 @@ def api_list_product_images():
     return jsonify({"success": True, "total": len(items), "products": items})
 
 
-@ao_dai_image_bp.post("/api/products/<int:prod_id>/image")
-def api_set_product_image(prod_id: int):
-    product = db.session.get(AoDaiProduct, prod_id)
-    if not product:
-        return jsonify({"success": False, "message": "Không tìm thấy bộ áo dài."}), 404
-
-    try:
-        # 1. Upload file từ form multipart/form-data
-        if "image" in request.files and request.files["image"].filename:
-            new_url = save_uploaded_file_for_product(product, request.files["image"])
-            return jsonify(
-                {
-                    "success": True,
-                    "message": f"Đã tải ảnh minh họa cho {product.ma_sp} thành công!",
-                    "image_url": new_url,
-                    "product": product.to_dict(),
-                }
-            )
-
-        # 2. Hoặc gán qua JSON / form field image_url
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
-            payload = request.form.to_dict()
-        image_url = (payload.get("image_url") or "").strip()
-        if not _is_valid_image_url(image_url):
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "Vui lòng chọn file ảnh hoặc nhập URL hợp lệ (http://, https:// hoặc /static/...).",
-                }
-            ), 400
-
-        new_url = assign_image_from_source(product, image_url)
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Đã cập nhật link ảnh minh họa cho {product.ma_sp}!",
-                "image_url": new_url,
-                "product": product.to_dict(),
-            }
-        )
-    except ValueError as exc:
-        db.session.rollback()
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception:
-        db.session.rollback()
-        return jsonify({"success": False, "message": "Không thể lưu ảnh lúc này."}), 500
-
-
 @ao_dai_image_bp.delete("/api/products/<int:prod_id>/image")
+@_manage_products_required
 def api_delete_product_image(prod_id: int):
     product = db.session.get(AoDaiProduct, prod_id)
     if not product:
@@ -354,6 +336,7 @@ def api_delete_product_image(prod_id: int):
 
 
 @ao_dai_image_bp.post("/api/products/images/batch")
+@_manage_products_required
 def api_batch_assign_images():
     """Gán hàng loạt ảnh theo danh sách [{"ma_sp": "AD001", "image_url": "..."}]."""
     payload = request.get_json(silent=True)
@@ -389,6 +372,7 @@ def api_batch_assign_images():
 
 
 @ao_dai_image_bp.post("/api/products/images/generate-illustrations")
+@_manage_products_required
 def api_generate_illustrations():
     """Tạo ảnh minh họa SVG đẹp cho tất cả bộ áo dài chưa có ảnh (hoặc ghi đè nếu overwrite=true)."""
     payload = request.get_json(silent=True)

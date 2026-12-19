@@ -1,11 +1,13 @@
 
+import base64
+import os
 import re
 import uuid
 from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -24,12 +26,41 @@ inventory_bp = Blueprint("inventory", __name__)
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "static" / "images" / "aodai"
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+IMAGE_MIME_MAP = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+}
 MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_CLOUD_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB cho lưu vĩnh viễn trong DB
 MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
 
 
+def _should_use_inline_db_images() -> bool:
+    """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
+    is_cloud_or_pg = (
+        os.name != "nt"
+        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+    )
+    return is_cloud_or_pg and not current_app.config.get("TESTING")
+
+
+def _is_valid_image_url(url: str) -> bool:
+    clean = (url or "").strip()
+    if not clean:
+        return False
+    if clean.startswith(("https://", "http://", "/static/")):
+        return len(clean) <= 1000
+    if clean.startswith("data:image/"):
+        return len(clean) <= 3 * 1024 * 1024
+    return False
+
+
 def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
-    """Validate and store an uploaded product image under static/images/aodai/."""
+    """Validate and store an uploaded product image (DB Data URL on cloud, static/images/aodai locally)."""
     raw_name = file_storage.filename or ""
     ext = Path(raw_name).suffix.lower()
     safe_name = secure_filename(raw_name)
@@ -41,6 +72,13 @@ def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_IMAGE_UPLOAD_BYTES:
         raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+
+    if _should_use_inline_db_images():
+        if len(content) > MAX_CLOUD_INLINE_IMAGE_BYTES:
+            raise ValueError("Ảnh tải lên web online cần dưới 2 MB để lưu vĩnh viễn trong cơ sở dữ liệu.")
+        mime = IMAGE_MIME_MAP.get(ext, "image/jpeg")
+        b64 = base64.b64encode(content).decode("ascii")
+        return f"data:{mime};base64,{b64}"
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (code_hint or "aodai")).lower() or "aodai"
@@ -395,7 +433,7 @@ def api_upload_product_image():
 @inventory_bp.post("/api/products/<int:prod_id>/image")
 @permission_required("manage_products")
 def api_set_product_image(prod_id):
-    """Upload and assign an image file directly to an existing product."""
+    """Upload an image file or assign an image_url directly to an existing product."""
     prod = db.session.get(AoDaiProduct, prod_id)
     if not prod:
         return jsonify({
@@ -404,16 +442,22 @@ def api_set_product_image(prod_id):
         }), 404
 
     file_storage = request.files.get("image")
-    if not file_storage or not file_storage.filename:
-        return jsonify({
-            "success": False,
-            "message": "Vui lòng chọn file ảnh hợp lệ."
-        }), 400
-
-    try:
-        new_url = _save_product_image_file(file_storage, code_hint=prod.ma_sp or f"sp{prod.id}")
-    except ValueError as exc:
-        return jsonify({"success": False, "message": str(exc)}), 400
+    if file_storage and file_storage.filename:
+        try:
+            new_url = _save_product_image_file(file_storage, code_hint=prod.ma_sp or f"sp{prod.id}")
+        except ValueError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 400
+    else:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            payload = request.form.to_dict()
+        candidate_url = (payload.get("image_url") or "").strip()
+        if not _is_valid_image_url(candidate_url):
+            return jsonify({
+                "success": False,
+                "message": "Vui lòng chọn file ảnh hợp lệ hoặc nhập URL ảnh (http://, https://, /static/...).",
+            }), 400
+        new_url = candidate_url
 
     old_url = prod.image_url
     prod.image_url = new_url

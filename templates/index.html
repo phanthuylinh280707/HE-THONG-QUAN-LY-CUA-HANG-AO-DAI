@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261218" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261219" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/shipping-label.css') }}" />
 </head>
 <body>
@@ -36,48 +36,63 @@
       <div id="heroSlider" class="hero-slider" role="region" aria-label="Bộ sưu tập áo dài nổi bật">
         <div id="heroSlidesTrack" class="hero-slides">
           <div class="hero-slide theme-tet active" data-slide-index="0">
+            <img class="hero-slide-bg" src="/static/images/banners/hero_tet.jpg" alt="Bộ Sưu Tập Áo Dài Tết Xuân 2026" loading="eager" />
+            <div class="hero-slide-scrim"></div>
             <div class="hero-slide-content">
               <span class="hero-badge">🌸 Bộ Sưu Tập Xuân 2026</span>
               <h2>Áo Dài Tết Rực Rỡ &amp; Cách Tân</h2>
               <p>
-                Sắc mai đào, gấm hoa và tơ lụa thêu tay tôn vinh nét đẹp rạng rỡ ngày đầu năm mới.
-                Hỗ trợ giao hàng toàn quốc, kiểm tra hàng trước khi thanh toán.
+                Sắc mai đào, gấm hoa và lụa tơ tằm thêu tay tinh xảo tôn vinh nét đẹp rạng rỡ ngày đầu xuân.
+                Giao hàng toàn quốc, kiểm tra trước khi thanh toán.
               </p>
               <div class="hero-actions">
                 <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài cách tân')">
                   Khám phá BST Tết →
+                </button>
+                <button type="button" class="btn-hero-secondary" onclick="scrollToAppointmentForm()">
+                  📅 Đặt lịch thử áo dài
                 </button>
               </div>
             </div>
           </div>
 
           <div class="hero-slide theme-wedding" data-slide-index="1">
+            <img class="hero-slide-bg" src="/static/images/banners/hero_wedding.jpg" alt="Bộ Sưu Tập Áo Dài Cưới Hỏi Sang Trọng" loading="lazy" />
+            <div class="hero-slide-scrim"></div>
             <div class="hero-slide-content">
               <span class="hero-badge">💍 Bộ Sưu Tập Cưới Hỏi</span>
               <h2>Áo Dài Cưới Son Sắc &amp; Sang Trọng</h2>
               <p>
-                Gấm thượng hải, lụa tơ tằm đính kết tinh xảo cho ngày trọng đại thêm trọn vẹn và lộng lẫy.
-                Tư vấn số đo tận tâm, hỗ trợ chỉnh sửa theo vóc dáng.
+                Gấm Thượng Hải dệt phượng hoàng cùng lụa tơ tằm đính kết thủ công cho ngày trọng đại thêm lộng lẫy.
+                Tư vấn và chỉnh sửa số đo tận tâm.
               </p>
               <div class="hero-actions">
                 <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài cưới hỏi')">
                   Xem BST Cưới Hỏi →
+                </button>
+                <button type="button" class="btn-hero-secondary" onclick="scrollToAppointmentForm()">
+                  📅 Đặt lịch thử đồ cưới
                 </button>
               </div>
             </div>
           </div>
 
           <div class="hero-slide theme-heritage" data-slide-index="2">
+            <img class="hero-slide-bg" src="/static/images/banners/hero_heritage.jpg" alt="Bộ Sưu Tập Áo Dài Truyền Thống Di Sản Việt" loading="lazy" />
+            <div class="hero-slide-scrim"></div>
             <div class="hero-slide-content">
               <span class="hero-badge">🏛️ Di Sản Thủ Công Việt</span>
               <h2>Áo Dài Truyền Thống &amp; Tơ Lụa Cổ Điển</h2>
               <p>
-                Phom dáng chít eo cổ điển chuẩn mực trên nền lụa Hà Đông mềm mại, giữ trọn hồn Việt
+                Phom dáng chít eo cổ điển chuẩn mực trên nền lụa Hà Đông mềm mại, gìn giữ trọn vẹn hồn Việt
                 qua từng đường kim mũi chỉ thủ công.
               </p>
               <div class="hero-actions">
                 <button type="button" class="btn-hero-primary" onclick="exploreCollection('Áo dài truyền thống')">
                   Xem BST Truyền Thống →
+                </button>
+                <button type="button" class="btn-hero-secondary" onclick="scrollToAppointmentForm()">
+                  📅 Đặt lịch đo may
                 </button>
               </div>
             </div>
@@ -183,6 +198,90 @@
         </div>
         <div id="recentlyViewedGrid" class="recent-viewed-grid"></div>
       </section>
+
+      <!-- ==================== PUBLIC APPOINTMENT BOOKING ==================== -->
+      <section id="publicAppointmentSection" class="panel appointment-booking-section">
+        <div class="panel-head">
+          <h3>📅 Đặt lịch đến tiệm thử áo dài</h3>
+          <p>
+            Vui lòng cung cấp thông tin để cửa hàng sắp xếp lịch đo và thử áo dài cho bạn.
+          </p>
+        </div>
+
+        <form id="publicAppointmentForm">
+          <div class="field">
+            <label for="appointmentCustomerName">Họ và tên *</label>
+            <input
+              type="text"
+              id="appointmentCustomerName"
+              name="ho_ten"
+              maxlength="100"
+              required
+              placeholder="Nhập họ và tên"
+            />
+          </div>
+
+          <div class="field">
+            <label for="appointmentPhone">Số điện thoại *</label>
+            <input
+              type="tel"
+              id="appointmentPhone"
+              name="so_dien_thoai"
+              maxlength="15"
+              pattern="0(3|5|7|8|9)[0-9]{8}"
+              required
+              placeholder="Ví dụ: 0912345678"
+            />
+          </div>
+
+          <div class="field">
+            <label for="appointmentEmail">Email</label>
+            <input
+              type="email"
+              id="appointmentEmail"
+              name="email"
+              maxlength="100"
+              placeholder="Nhập email (không bắt buộc)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="appointmentDate">Ngày đến đo và thử áo dài *</label>
+            <input
+              type="date"
+              id="appointmentDate"
+              name="ngay_thu_do"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="appointmentNote">Ghi chú</label>
+            <textarea
+              id="appointmentNote"
+              name="ghi_chu"
+              rows="3"
+              maxlength="500"
+              placeholder="Nhập yêu cầu thêm về mẫu áo dài, số đo hoặc khung giờ mong muốn..."
+            ></textarea>
+          </div>
+
+          <button
+            type="submit"
+            id="submitAppointmentBtn"
+            class="btn btn-primary"
+          >
+            Gửi yêu cầu đặt lịch
+          </button>
+        </form>
+
+        <div
+          id="appointmentBookingMessage"
+          role="status"
+          aria-live="polite"
+        ></div>
+      </section>
+      <!-- ==================== END PUBLIC APPOINTMENT BOOKING ==================== -->
     </section>
 
     <!-- ==================== 2. ORDER LOOKUP VIEW ==================== -->
@@ -246,10 +345,13 @@
           </div>
         </div>
 
+        {% include "components/account_security_panel.html" %}
+
         <div class="admin-tabs">
           <button id="tabDashboardBtn" class="tab-btn active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">📊 Tổng quan & Doanh thu</button>
           <button id="tabProductsBtn" class="tab-btn" data-tab="products" onclick="switchAdminTab('products')">👗 Sản phẩm</button>
           <button id="tabAddAoDaiBtn" class="tab-btn" data-tab="add-aodai" onclick="switchAdminTab('add-aodai')" style="display:none;">➕ Thêm Áo Dài & Ảnh</button>
+          <button id="tabBannersBtn" class="tab-btn" data-tab="banners" onclick="switchAdminTab('banners')" style="display:none;">🖼️ Cảnh & Ảnh Banner</button>
           <button id="tabReceiptsBtn" class="tab-btn" data-tab="receipts" onclick="switchAdminTab('receipts')">📦 Nhập kho</button>
           <button id="tabStockLogsBtn" class="tab-btn" data-tab="stock-logs" onclick="switchAdminTab('stock-logs')">📋 Lịch sử biến động kho</button>
           <button id="tabOrdersBtn" class="tab-btn" data-tab="orders" onclick="switchAdminTab('orders')">
@@ -660,6 +762,126 @@
           </div>
         </div>
 
+        <!-- TAB: HERO BANNER SCENES & IMAGES -->
+        <div id="admin-tab-banners" class="admin-tab-panel" style="display:none;">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 id="bnFormHeading">✨ Thêm cảnh mới cho Hero Banner</h3>
+                <p style="font-size:12px;color:var(--muted);margin-top:2px;">
+                  Thiết kế cảnh trình chiếu trên trang chủ: tải ảnh Áo dài từ máy hoặc dán URL, chọn font tiêu đề Playfair Display, màu sắc &amp; nút CTA.
+                </p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="resetBannerForm()">↺ Tạo cảnh mới</button>
+            </div>
+
+            <div class="banner-editor-grid">
+              <form id="bannerSlideForm">
+                <input id="bnId" type="hidden" />
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="bnBadge">Nhãn bộ sưu tập (Badge)</label>
+                    <input id="bnBadge" type="text" maxlength="100" value="✨ Bộ Sưu Tập Mới" oninput="updateBannerLivePreview()" />
+                  </div>
+                  <div class="field">
+                    <label for="bnTheme">Tông nền &amp; ánh sáng</label>
+                    <select id="bnTheme" onchange="updateBannerLivePreview()">
+                      <option value="theme-tet">Đỏ Son – Mai Vàng (Tết)</option>
+                      <option value="theme-wedding">Son Gấm Hoàng Gia (Cưới hỏi)</option>
+                      <option value="theme-heritage">Tím Huế Cổ Điển (Truyền thống)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="bnTitle">Tiêu đề chính (Playfair Display) *</label>
+                  <input id="bnTitle" type="text" maxlength="180" required placeholder="VD: Áo Dài Lụa Tơ Tằm Mùa Thu 2026" oninput="updateBannerLivePreview()" />
+                </div>
+
+                <div class="field">
+                  <label for="bnDesc">Mô tả ngắn</label>
+                  <textarea id="bnDesc" rows="2" maxlength="500" placeholder="Giới thiệu điểm nhấn chất liệu, họa tiết và ưu đãi..." oninput="updateBannerLivePreview()"></textarea>
+                </div>
+
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="bnCtaLabel">Chữ trên nút CTA</label>
+                    <input id="bnCtaLabel" type="text" maxlength="80" value="Khám phá ngay →" oninput="updateBannerLivePreview()" />
+                  </div>
+                  <div class="field">
+                    <label for="bnCtaCategory">Bấm CTA sẽ lọc loại áo dài</label>
+                    <select id="bnCtaCategory">
+                      <option value="">Tất cả sản phẩm</option>
+                      <option value="Áo dài cách tân">Áo dài cách tân</option>
+                      <option value="Áo dài cưới hỏi">Áo dài cưới hỏi</option>
+                      <option value="Áo dài truyền thống">Áo dài truyền thống</option>
+                      <option value="Áo dài dạ hội">Áo dài dạ hội</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="bnSortOrder">Thứ tự xuất hiện</label>
+                    <input id="bnSortOrder" type="number" min="1" value="4" />
+                  </div>
+                  <div class="field" style="display:flex;align-items:flex-end;padding-bottom:8px;">
+                    <label class="checkbox-inline" style="font-size:13px;">
+                      <input id="bnIsActive" type="checkbox" checked />
+                      <span>Hiển thị cảnh này trên trang chủ</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="bnImageFile">Chọn ảnh nền Banner từ máy tính (.jpg, .png, .webp, ưu tiên ảnh ngang 16:9)</label>
+                  <input id="bnImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif" onchange="onBannerFileSelect(event)" />
+                </div>
+
+                <div class="field">
+                  <label for="bnImageUrl">Hoặc dùng đường dẫn ảnh (URL)</label>
+                  <input id="bnImageUrl" type="text" placeholder="/static/images/banners/hero_tet.jpg hoặc https://..." oninput="updateBannerLivePreview()" />
+                </div>
+
+                <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px;">
+                  <button id="bnCancelEditBtn" type="button" class="btn btn-outline" onclick="resetBannerForm()" style="display:none;">Hủy chỉnh sửa</button>
+                  <button id="bnSubmitBtn" type="submit" class="btn btn-primary">✅ Thêm cảnh vào Banner</button>
+                </div>
+              </form>
+
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--crimson);margin-bottom:8px;">👁️ XEM TRƯỚC HIỂN THỊ TRÊN HERO BANNER</div>
+                <div id="bnLivePreview" class="banner-preview-frame hero-slide theme-tet active">
+                  <img id="bnLivePreviewImg" class="hero-slide-bg" src="/static/images/banners/hero_tet.jpg" alt="Xem trước cảnh banner" />
+                  <div class="hero-slide-scrim"></div>
+                  <div class="hero-slide-content">
+                    <span id="bnPreviewBadge" class="hero-badge">✨ Bộ Sưu Tập Mới</span>
+                    <h2 id="bnPreviewTitle">Áo Dài Lụa Tơ Tằm Cao Cấp</h2>
+                    <p id="bnPreviewDesc">Chất liệu lụa mềm mại kết hợp họa tiết thêu tay tinh xảo tôn nét duyên dáng Việt.</p>
+                    <div class="hero-actions">
+                      <span id="bnPreviewCta" class="btn-hero-primary" style="display:inline-block;">Khám phá ngay →</span>
+                    </div>
+                  </div>
+                </div>
+                <p style="font-size:11px;color:var(--muted);margin-top:8px;">
+                  Mẹo: Nên chọn ảnh ngang tỷ lệ 16:9 (hoặc để mẫu lệch phải) để tiêu đề Playfair Display bên trái nổi bật và rõ độ tương phản nhất.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>🎞️ Các cảnh Hero Banner hiện có</h3>
+                <p id="adminBannersCount" style="font-size:12px;color:var(--muted);margin-top:2px;"></p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="loadAdminBanners()">↻ Tải lại danh sách</button>
+            </div>
+            <div id="adminBannersList" class="banner-admin-cards"></div>
+          </div>
+        </div>
+
         <!-- TAB: STOCK RECEIPTS -->
         <div id="admin-tab-receipts" class="admin-tab-panel" style="display:none;">
           <div class="panel" id="receiptFormPanel">
@@ -841,7 +1063,7 @@
             <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
               <h3>
   🧾 Danh sách đơn hàng (Online & Tại quầy)
-  <span id="pendingOrdersBadge" class="badge badge-danger" style="display:none;">0</span>
+  <span id="pendingOrdersTabBadge" class="badge badge-danger" style="display:none;">0</span>
 </h3>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <select id="orderChannelFilter" onchange="loadAdminOrders()">
@@ -1651,7 +1873,7 @@
   <div id="toast" class="toast"></div>
   <div id="printInvoiceArea" class="print-invoice-area" aria-hidden="true"></div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261218"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261219"></script>
   <script src="{{ url_for('static', filename='js/shipping-label.js') }}"></script>
   <script>
   function formatVND(val) {
@@ -1992,6 +2214,5 @@
     downloadCsvContent(rows.join("\r\n"), filename);
   }
 </script>
-{% include "components/account_security_panel.html" %}
 </body>
 </html>

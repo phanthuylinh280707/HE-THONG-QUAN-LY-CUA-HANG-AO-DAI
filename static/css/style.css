@@ -2927,124 +2927,204 @@ body.drawer-open {
 /* ==================== HERO SLIDER ==================== */
 .hero-slider {
   position: relative;
-  border-radius: 22px;
+  border-radius: 24px;
   overflow: hidden;
   margin-bottom: 24px;
-  box-shadow: var(--shadow);
-  background: linear-gradient(135deg, #61121f, #9e2234);
+  box-shadow: 0 18px 46px rgba(68, 12, 22, 0.22);
+  background: #24080d;
   color: #ffffff;
 }
 
 .hero-slides {
   display: flex;
-  transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }
 
 .hero-slide {
   min-width: 100%;
-  padding: 36px 56px 26px;
+  padding: 48px 64px 40px;
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 250px;
+  min-height: 370px;
+  overflow: hidden;
 }
 
 .hero-slide.theme-tet {
-  background: radial-gradient(circle at top right, rgba(255, 224, 130, 0.28), transparent 46%),
-    linear-gradient(135deg, #7b1424 0%, #b5273b 62%, #d48c2e 100%);
+  background: radial-gradient(circle at top right, rgba(255, 224, 130, 0.28), transparent 48%),
+    linear-gradient(135deg, #69101f 0%, #9b2033 62%, #c98126 100%);
 }
 
 .hero-slide.theme-wedding {
   background: radial-gradient(circle at top right, rgba(255, 244, 214, 0.3), transparent 48%),
-    linear-gradient(135deg, #5c0f1d 0%, #9b1d35 60%, #c75b7a 100%);
+    linear-gradient(135deg, #4f0c18 0%, #8b182c 60%, #b84a68 100%);
 }
 
 .hero-slide.theme-heritage {
   background: radial-gradient(circle at top right, rgba(212, 175, 55, 0.24), transparent 50%),
-    linear-gradient(135deg, #3e2233 0%, #6b2442 58%, #9b354b 100%);
+    linear-gradient(135deg, #321a2a 0%, #5c203b 58%, #8b2e43 100%);
+}
+
+.hero-slide-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  z-index: 0;
+  transform: scale(1.06);
+  opacity: 0.85;
+  transition: transform 5.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.7s ease;
+  pointer-events: none;
+}
+
+.hero-slide.active .hero-slide-bg {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.hero-slide-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      95deg,
+      rgba(22, 5, 9, 0.90) 0%,
+      rgba(44, 10, 17, 0.74) 42%,
+      rgba(28, 7, 11, 0.28) 72%,
+      rgba(16, 4, 7, 0.08) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(16, 4, 7, 0.14) 0%,
+      rgba(16, 4, 7, 0.45) 100%
+    );
 }
 
 .hero-slide-content {
-  max-width: 660px;
+  max-width: 560px;
   position: relative;
   z-index: 2;
+  opacity: 0.78;
+  transform: translateY(8px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.hero-slide.active .hero-slide-content {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .hero-badge {
-  display: inline-block;
-  padding: 5px 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(28, 7, 12, 0.56);
+  border: 1px solid rgba(243, 219, 166, 0.55);
+  color: #ffeec4;
   font-size: 0.82rem;
   font-weight: 700;
-  margin-bottom: 10px;
-  backdrop-filter: blur(4px);
+  letter-spacing: 0.02em;
+  margin-bottom: 12px;
+  backdrop-filter: blur(6px);
 }
 
 .hero-slide-content h2 {
   font-family: 'Playfair Display', Georgia, serif;
-  font-size: 2rem;
-  line-height: 1.2;
-  margin: 0 0 10px;
-  color: #ffffff;
+  font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.01em;
+  margin: 0 0 12px;
+  color: #fffdf8;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.48);
 }
 
 .hero-slide-content p {
-  margin: 0 0 18px;
-  color: rgba(255, 255, 255, 0.92);
-  max-width: 590px;
-  line-height: 1.55;
+  margin: 0 0 22px;
+  color: rgba(255, 248, 238, 0.94);
+  max-width: 520px;
+  font-size: 0.98rem;
+  line-height: 1.6;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.42);
 }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
+  align-items: center;
 }
 
 .btn-hero-primary {
-  border: none;
+  border: 1px solid #f7e2b2;
   border-radius: 999px;
-  padding: 10px 20px;
-  background: #fff4d9;
-  color: #6b1322;
-  font-weight: 700;
-  font-size: 0.92rem;
+  padding: 12px 24px;
+  background: linear-gradient(135deg, #fff6df 0%, #f3d79e 100%);
+  color: #5b0d1b;
+  font-weight: 800;
+  font-size: 0.94rem;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
 }
 
 .btn-hero-primary:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.42);
+  filter: brightness(1.03);
+}
+
+.btn-hero-secondary {
+  border: 1.5px solid rgba(255, 240, 205, 0.68);
+  border-radius: 999px;
+  padding: 11px 20px;
+  background: rgba(22, 6, 10, 0.56);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.btn-hero-secondary:hover {
+  background: rgba(42, 11, 17, 0.82);
+  border-color: #f3d79e;
+  transform: translateY(-2px);
 }
 
 .hero-nav-btn {
   position: absolute;
   top: 44%;
   transform: translateY(-50%);
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(24, 8, 12, 0.34);
+  border: 1px solid rgba(255, 242, 214, 0.45);
+  background: rgba(20, 6, 10, 0.52);
   color: #ffffff;
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   z-index: 4;
-  transition: background 0.2s ease, transform 0.2s ease;
+  backdrop-filter: blur(6px);
+  transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
 }
 
 .hero-nav-btn:hover {
-  background: rgba(24, 8, 12, 0.62);
-  transform: translateY(-50%) scale(1.06);
+  background: rgba(91, 13, 27, 0.86);
+  border-color: #f3d79e;
+  transform: translateY(-50%) scale(1.07);
 }
 
 .hero-prev {
@@ -3057,11 +3137,15 @@ body.drawer-open {
 
 .hero-dots {
   position: absolute;
-  top: 18px;
-  right: 22px;
+  top: 20px;
+  right: 24px;
   display: flex;
   gap: 8px;
   z-index: 4;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(18, 5, 8, 0.42);
+  backdrop-filter: blur(6px);
 }
 
 .hero-dot {
@@ -3070,24 +3154,117 @@ body.drawer-open {
   border-radius: 999px;
   border: none;
   padding: 0;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.46);
   cursor: pointer;
-  transition: width 0.25s ease, background 0.25s ease;
+  transition: width 0.28s ease, background 0.28s ease;
 }
 
 .hero-dot.active {
-  width: 26px;
-  background: #fff4d9;
+  width: 28px;
+  background: #f6dfb1;
 }
 
 .hero-voucher-bar {
-  background: rgba(24, 6, 10, 0.24);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 12px 56px 16px;
+  position: relative;
+  z-index: 3;
+  background: rgba(22, 5, 9, 0.72);
+  border-top: 1px solid rgba(255, 240, 205, 0.16);
+  padding: 12px 64px 16px;
+  backdrop-filter: blur(8px);
 }
 
 .hero-voucher-bar .voucher-strip {
   margin-top: 0;
+}
+
+/* Admin Banner Manager */
+.banner-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.banner-preview-frame {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  min-height: 230px;
+  display: flex;
+  align-items: center;
+  padding: 24px 28px;
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(40, 10, 16, 0.2);
+}
+
+.banner-preview-frame .hero-slide-content {
+  opacity: 1;
+  transform: none;
+  max-width: 100%;
+}
+
+.banner-preview-frame .hero-slide-content h2 {
+  font-size: 1.5rem;
+  margin-bottom: 8px;
+}
+
+.banner-preview-frame .hero-slide-content p {
+  font-size: 0.86rem;
+  margin-bottom: 14px;
+}
+
+.banner-admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.banner-admin-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 14px rgba(45, 24, 21, 0.05);
+}
+
+.banner-admin-thumb {
+  position: relative;
+  height: 150px;
+  background: linear-gradient(135deg, #69101f, #24080d);
+  overflow: hidden;
+}
+
+.banner-admin-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+
+.banner-admin-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.banner-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+@media (max-width: 900px) {
+  .banner-editor-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ==================== RECENTLY VIEWED ==================== */
@@ -3327,19 +3504,29 @@ body.drawer-open {
 
 @media (max-width: 640px) {
   .hero-slide {
-    padding: 26px 46px 20px;
-    min-height: 220px;
+    padding: 32px 46px 26px;
+    min-height: 290px;
+  }
+
+  .hero-slide-scrim {
+    background:
+      linear-gradient(
+        180deg,
+        rgba(22, 5, 9, 0.68) 0%,
+        rgba(38, 9, 15, 0.84) 56%,
+        rgba(22, 5, 9, 0.94) 100%
+      );
   }
 
   .hero-slide-content h2 {
-    font-size: 1.48rem;
+    font-size: 1.52rem;
   }
 
   .hero-nav-btn {
-    width: 32px;
-    height: 32px;
-    font-size: 1.25rem;
-    top: 38%;
+    width: 34px;
+    height: 34px;
+    font-size: 1.3rem;
+    top: 36%;
   }
 
   .hero-prev {
@@ -3352,11 +3539,11 @@ body.drawer-open {
 
   .hero-dots {
     top: 12px;
-    right: 14px;
+    right: 12px;
   }
 
   .hero-voucher-bar {
-    padding: 10px 18px 14px;
+    padding: 10px 16px 14px;
   }
 
   .scroll-top-btn {
