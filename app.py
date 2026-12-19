@@ -1317,6 +1317,7 @@ TRANG_THAI_LICH_HEN = [
 @permission_required("manage_customers")
 def api_get_customers():
     q = (request.args.get("q") or "").strip()
+    hang_khach_hang = (request.args.get("hang") or "").strip()
 
     query = Customer.query
 
@@ -1332,9 +1333,19 @@ def api_get_customers():
 
     customers = query.order_by(Customer.id.asc()).all()
 
+    danh_sach_khach_hang = [
+        customer.to_dict() for customer in customers
+    ]
+
+    if hang_khach_hang in ("VIP", "Thường"):
+        danh_sach_khach_hang = [
+            customer for customer in danh_sach_khach_hang
+            if customer["hang_khach_hang"] == hang_khach_hang
+        ]
+
     return jsonify({
         "success": True,
-        "customers": [customer.to_dict() for customer in customers]
+        "customers": danh_sach_khach_hang
     }), 200
 
 
