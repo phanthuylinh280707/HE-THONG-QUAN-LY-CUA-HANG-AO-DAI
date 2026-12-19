@@ -18,7 +18,12 @@ def client():
             ("manager_test", "Manager Test", "manager"),
             ("employee_test", "Employee Test", "employee"),
         ):
-            user = User(username=username, full_name=full_name, role=role, is_active_account=True)
+            user = User(
+                username=username,
+                full_name=full_name,
+                role=role,
+                is_active_account=True,
+            )
             user.set_password("12345678")
             db.session.add(user)
 
@@ -46,18 +51,20 @@ def test_admin_login(client):
 
 def test_admin_access(client):
     login(client, "admin_test")
-    response = client.get("/api/dashboard")
-    assert response.status_code == 200
-    assert response.get_json()["can_view_reports"] is True
+    users_res = client.get("/api/admin/users")
+    assert users_res.status_code == 200
+    dash_res = client.get("/api/dashboard")
+    assert dash_res.status_code == 200
+    assert dash_res.get_json()["can_view_reports"] is True
 
 
 def test_employee_cannot_access_admin(client):
     login(client, "employee_test")
+    assert client.get("/api/admin/users").status_code == 403
+    assert client.get("/api/reports/revenue").status_code == 403
     dash_res = client.get("/api/dashboard")
     assert dash_res.status_code == 200
     assert dash_res.get_json()["can_view_reports"] is False
-    report_res = client.get("/api/reports/revenue")
-    assert report_res.status_code == 403
 
 
 def test_manager_can_manage_products(client):
@@ -65,10 +72,12 @@ def test_manager_can_manage_products(client):
     response = client.post(
         "/api/products",
         json={
-            "ma_sp": "AD_MGR_01",
-            "ten_sp": "Áo Dài Quản Lý Tạo",
-            "gia_ban": 1200000,
-            "so_luong_ton": 5,
+            "ma_sp": "TEST_MANAGER_01",
+            "ten_sp": "Ao dai kiem thu Manager",
+            "gia_ban": 1500000,
+            "gia_nhap": 900000,
+            "so_luong_ton": 10,
+            "nguong_toi_thieu": 2,
         },
     )
     assert response.status_code == 201
@@ -79,10 +88,12 @@ def test_employee_cannot_manage_products(client):
     response = client.post(
         "/api/products",
         json={
-            "ma_sp": "AD_EMP_01",
-            "ten_sp": "Áo Dài Bị Chặn",
-            "gia_ban": 1200000,
-            "so_luong_ton": 5,
+            "ma_sp": "TEST_EMPLOYEE_01",
+            "ten_sp": "Ao dai kiem thu Employee",
+            "gia_ban": 1500000,
+            "gia_nhap": 900000,
+            "so_luong_ton": 10,
+            "nguong_toi_thieu": 2,
         },
     )
     assert response.status_code == 403
