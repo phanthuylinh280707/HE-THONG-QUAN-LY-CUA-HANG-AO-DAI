@@ -327,42 +327,56 @@ def api_sync_cart():
 
     synced_items = []
     warnings = []
-    seen_ids = {}
-    ordered_ids = []
+    seen_entries = {}
+    ordered_keys = []
 
     for entry in raw_items:
         if not isinstance(entry, dict):
             continue
         pid = _parse_int(entry.get("product_id"))
+        req_size = _safe_str(entry.get("kich_co"))
         qty = _parse_int(entry.get("so_luong"), 1)
         old_price = _parse_float(entry.get("gia_ban"), None)
         if pid is None or qty is None or qty <= 0:
             continue
-        if pid in seen_ids:
-            seen_ids[pid]["qty"] += qty
+        key = (pid, req_size)
+        if key in seen_entries:
+            seen_entries[key]["qty"] += qty
         else:
-            seen_ids[pid] = {"qty": qty, "old_price": old_price}
-            ordered_ids.append(pid)
+            seen_entries[key] = {"qty": qty, "old_price": old_price}
+            ordered_keys.append(key)
 
     subtotal = 0.0
-    for pid in ordered_ids:
-        meta = seen_ids[pid]
+    remaining_stock_by_pid = {}
+    warned_price_pids = set()
+    warned_missing_pids = set()
+    warned_discontinued_pids = set()
+    warned_oos_pids = set()
+
+    for pid, req_size in ordered_keys:
+        meta = seen_entries[(pid, req_size)]
         requested_qty = meta["qty"]
         old_price = meta["old_price"]
         prod = db.session.get(AoDaiProduct, pid)
 
         if not prod:
-            warnings.append(f"Một sản phẩm (ID #{pid}) không còn tồn tại và đã được gỡ khỏi giỏ.")
+            if pid not in warned_missing_pids:
+                warned_missing_pids.add(pid)
+                warnings.append(f"Một sản phẩm (ID #{pid}) không còn tồn tại và đã được gỡ khỏi giỏ.")
             continue
 
+        item_size = req_size or prod.kich_co
+
         if prod.trang_thai != "Đang kinh doanh":
-            warnings.append(f"'{prod.ten_sp}' đã ngừng kinh doanh — vui lòng xóa khỏi giỏ hàng.")
+            if pid not in warned_discontinued_pids:
+                warned_discontinued_pids.add(pid)
+                warnings.append(f"'{prod.ten_sp}' đã ngừng kinh doanh — vui lòng xóa khỏi giỏ hàng.")
             synced_items.append(
                 {
                     "product_id": prod.id,
                     "ma_sp": prod.ma_sp,
                     "ten_sp": prod.ten_sp,
-                    "kich_co": prod.kich_co,
+                    "kich_co": item_size,
                     "mau_sac": prod.mau_sac,
                     "gia_ban": prod.gia_ban,
                     "so_luong": requested_qty,
@@ -377,12 +391,17 @@ def api_sync_cart():
             continue
 
         price_changed = old_price is not None and abs(float(prod.gia_ban) - float(old_price)) >= 1
-        if price_changed:
+        if price_changed and pid not in warned_price_pids:
+            warned_price_pids.add(pid)
             warnings.append(
                 f"Giá '{prod.ten_sp}' vừa cập nhật từ {int(old_price):,}đ sang {int(prod.gia_ban):,}đ.".replace(
                     ",", "."
                 )
             )
+
+        if pid not in remaining_stock_by_pid:
+            remaining_stock_by_pid[pid] = max(0, int(prod.so_luong_ton or 0))
+        available_for_line = remaining_stock_by_pid[pid]
 
         out_of_stock = prod.so_luong_ton <= 0
         stock_adjusted = False
@@ -391,16 +410,23 @@ def api_sync_cart():
 
         if out_of_stock:
             item_warning = "Sản phẩm vừa hết hàng"
-            warnings.append(f"'{prod.ten_sp}' vừa hết hàng trong kho.")
-        elif requested_qty > prod.so_luong_ton:
+            if pid not in warned_oos_pids:
+                warned_oos_pids.add(pid)
+                warnings.append(f"'{prod.ten_sp}' vừa hết hàng trong kho.")
+        elif requested_qty > available_for_line:
             stock_adjusted = True
-            final_qty = prod.so_luong_ton
-            item_warning = f"Chỉ còn {prod.so_luong_ton} sản phẩm (đã điều chỉnh từ {requested_qty})"
+            final_qty = available_for_line
+            if available_for_line <= 0:
+                out_of_stock = True
+                item_warning = f"Sản phẩm '{prod.ten_sp}' đã đạt giới hạn tồn kho ({prod.so_luong_ton})"
+            else:
+                item_warning = f"Chỉ còn {available_for_line} sản phẩm khả dụng (đã điều chỉnh từ {requested_qty})"
             warnings.append(
                 f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm, giỏ hàng đã tự điều chỉnh."
             )
 
         if not out_of_stock:
+            remaining_stock_by_pid[pid] = max(0, available_for_line - final_qty)
             subtotal += prod.gia_ban * final_qty
 
         synced_items.append(
@@ -408,7 +434,7 @@ def api_sync_cart():
                 "product_id": prod.id,
                 "ma_sp": prod.ma_sp,
                 "ten_sp": prod.ten_sp,
-                "kich_co": prod.kich_co,
+                "kich_co": item_size,
                 "mau_sac": prod.mau_sac,
                 "gia_ban": prod.gia_ban,
                 "so_luong": final_qty,

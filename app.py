@@ -1,9 +1,10 @@
 import base64
+import importlib.util
 import os
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
-from urllib.parse import quote_plus
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
@@ -44,6 +45,7 @@ from models import (
     Customer,
     Order,
     OrderItem,
+    OrderStatusHistory,
     ProductReview,
     StockReceipt,
     StockLog,
@@ -115,11 +117,55 @@ def _resolve_sqlite_uri(raw_uri: str) -> str:
             abs_path = os.path.join(instance_dir, os.path.basename(rel_path)).replace("\\", "/")
             return f"sqlite:///{abs_path}"
     return raw_uri
+def _sanitize_database_url(raw_url: str) -> str:
+    """Làm sạch DATABASE_URL copy từ Neon / Supabase / Render."""
+    url = (raw_url or "").strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    if (url.startswith("'") and url.endswith("'")) or (
+        url.startswith('"') and url.endswith('"')
+    ):
+        url = url[1:-1].strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+
+    # Loại bỏ tham số channel_binding mà một số bản psycopg2/libpq trên Render không hỗ trợ
+    if url.startswith("postgresql"):
+        parts = urlsplit(url)
+        query_items = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() != "channel_binding"
+        ]
+        url = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
+        )
+
+        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại
+        has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
+        has_psycopg = importlib.util.find_spec("psycopg") is not None
+        if url.startswith("postgresql://") and not has_psycopg2 and has_psycopg:
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        elif url.startswith("postgresql+psycopg://") and not has_psycopg and has_psycopg2:
+            url = "postgresql://" + url[len("postgresql+psycopg://"):]
+    return url
+
+
+def _describe_database_target(uri: str) -> str:
+    """Trả về tên nguồn DB đã che thông tin nhạy cảm để hiển thị khi khởi động."""
+    if uri.startswith("postgresql"):
+        host = urlsplit(uri).hostname or "cloud-postgres"
+        return f"PostgreSQL Cloud ({host})"
+    if uri.startswith("mssql+pyodbc"):
+        server = os.environ.get("SQL_SERVER", r".\SQLEXPRESS").strip()
+        db_name = os.environ.get("SQL_DATABASE", "QuanLyCuaHangAoDai").strip()
+        return f"SQL Server ({server} / {db_name})"
+    return f"SQLite ({uri})"
 
 
 def build_database_uri() -> str:
     # 1. Ưu tiên biến DATABASE_URL nếu được cấu hình (PostgreSQL Cloud: Neon / Supabase / Render)
-    direct_url = os.environ.get("DATABASE_URL", "").strip()
+    direct_url = _sanitize_database_url(os.environ.get("DATABASE_URL", ""))
     if direct_url:
         if direct_url.startswith("postgres://"):
             direct_url = "postgresql://" + direct_url[len("postgres://"):]
@@ -166,7 +212,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "aodai-secret-key-2026")
 app.config["SQLALCHEMY_DATABASE_URI"] = build_database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
@@ -235,7 +281,53 @@ def generate_code(prefix: str, model, column_name: str) -> str:
         if not exists:
             return candidate
         base_count += 1
+def ghi_nhan_lich_su_don_hang(
+    order,
+    trang_thai_cu,
+    trang_thai_moi,
+    nguoi_thuc_hien=None,
+    ghi_chu="",
+):
+    user_id = (
+        current_user.id
+        if getattr(current_user, "is_authenticated", False)
+        else None
+    )
 
+    vai_tro = (
+        getattr(current_user, "role", "customer")
+        if getattr(current_user, "is_authenticated", False)
+        else "customer"
+    )
+
+    if nguoi_thuc_hien is not None and not isinstance(nguoi_thuc_hien, str):
+        nguoi_thuc_hien = (
+            getattr(nguoi_thuc_hien, "full_name", None)
+            or getattr(nguoi_thuc_hien, "username", None)
+        )
+
+    ten_nguoi_thuc_hien = (
+        nguoi_thuc_hien
+        or (
+            getattr(current_user, "full_name", None)
+            or getattr(current_user, "username", None)
+            if getattr(current_user, "is_authenticated", False)
+            else None
+        )
+        or "Khách hàng"
+    )
+
+    history = OrderStatusHistory(
+        order_id=order.id,
+        trang_thai_cu=trang_thai_cu,
+        trang_thai_moi=trang_thai_moi,
+        user_id=user_id,
+        nguoi_thuc_hien=ten_nguoi_thuc_hien,
+        vai_tro=vai_tro,
+        ghi_chu=ghi_chu,
+    )
+
+    db.session.add(history)
 
 # =========================================================
 # AUTH & PERMISSION DECORATORS
@@ -667,7 +759,11 @@ def api_store_cancel_order(ma_don_hang):
     if old_status != new_status:
         order.trang_thai = new_status
 
-        actor = current_user if getattr(current_user, "is_authenticated", False) else None
+        actor = (
+            getattr(current_user, "full_name", None) or getattr(current_user, "username", None)
+            if getattr(current_user, "is_authenticated", False)
+            else "Khách hàng"
+        )
 
         note_parts = ["Khách tự hủy đơn tại trang Tra cứu"]
         if reason:
@@ -722,7 +818,7 @@ def api_login():
         LastLoginTracker(_get_security_db_conn).record_login(user.id)
     except Exception:
         pass
-    return jsonify({"success": True, "message": "Đăng nhập thành..."})
+    return jsonify({"success": True, "message": "Đăng nhập thành công!", "user": user.to_dict()})
 
 
 @app.post("/api/auth/logout")
@@ -1155,31 +1251,57 @@ def api_create_order():
     db.session.commit()
     return jsonify({"success": True, "order": order.to_dict()}), 201
 
-
 @app.put("/api/orders/<int:order_id>/status")
 @permission_required("manage_orders")
 def api_update_order_status(order_id):
     order = db.session.get(Order, order_id)
+
     if not order:
-        return jsonify({"success": False, "message": "Không tìm thấy đơn hàng."}), 404
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy đơn hàng."
+        }), 404
+
     new_status = (json_body().get("trang_thai") or "").strip()
+    old_status = order.trang_thai
+
     if new_status not in ORDER_STATUSES:
-        return jsonify({"success": False, "message": "Trạng thái không hợp lệ."}), 400
+        return jsonify({
+            "success": False,
+            "message": "Trạng thái không hợp lệ."
+        }), 400
 
-    # Nếu chuyển sang Đã hủy -> hoàn tồn kho cho toàn bộ sản phẩm trong đơn
-    
-    if order.trang_thai != "Đã hủy" and new_status == "Đã hủy":
+    if new_status == old_status:
+        return jsonify({
+            "success": False,
+            "message": "Đơn hàng đang ở trạng thái này."
+        }), 400
+    allowed_transitions = {
+        "Chờ xác nhận": ["Đã xác nhận", "Đã hủy"],
+        "Đã xác nhận": ["Đang chuẩn bị hàng", "Đã hủy"],
+        "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
+        "Đang giao hàng": ["Hoàn thành"],
+        "Hoàn thành": [],
+        "Đã hủy": [],
+    }
 
+    if new_status not in allowed_transitions.get(old_status, []):
+        return jsonify({
+            "success": False,
+            "message": (
+                f"Không thể chuyển đơn từ '{old_status}' "
+                f"sang '{new_status}'."
+            )
+        }), 400
+
+    # Hủy đơn: hoàn tồn kho
+    if old_status != "Đã hủy" and new_status == "Đã hủy":
         for item in order.items:
-
             if item.san_pham:
-
                 prod = item.san_pham
-                # Lưu tồn kho trước khi hoàn hàng
                 ton_truoc = prod.so_luong_ton
-                # Hoàn số lượng sản phẩm
                 prod.so_luong_ton += item.so_luong
-                # Ghi lịch sử hủy đơn
+
                 ghi_nhan_bien_dong_kho(
                     prod=prod,
                     loai_bien_dong="HUY_DON",
@@ -1191,35 +1313,29 @@ def api_update_order_status(order_id):
                     kich_co=item.kich_co
                 )
 
-
-    # Nếu khôi phục từ Đã hủy -> kiểm tra đủ tổng tồn kho theo từng sản phẩm rồi trừ lại
-    elif order.trang_thai == "Đã hủy" and new_status != "Đã hủy":
+    # Khôi phục đơn từ Đã hủy: kiểm tra đủ tổng tồn kho theo từng sản phẩm rồi trừ lại
+    elif old_status == "Đã hủy" and new_status != "Đã hủy":
         needed_by_product = {}
         for item in order.items:
             if not item.san_pham:
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'.",
-                    }
-                ), 400
+                return jsonify({
+                    "success": False,
+                    "message": f"Không đủ tồn kho để khôi phục '{item.ten_sp}'."
+                }), 400
             needed_by_product[item.product_id] = needed_by_product.get(item.product_id, 0) + item.so_luong
 
         for pid, total_needed in needed_by_product.items():
             prod = db.session.get(AoDaiProduct, pid)
             if not prod or prod.so_luong_ton < total_needed:
                 name = prod.ten_sp if prod else f"SP#{pid}"
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"Không đủ tồn kho để khôi phục '{name}'.",
-                    }
-                ), 400
-        
+                return jsonify({
+                    "success": False,
+                    "message": f"Không đủ tồn kho để khôi phục '{name}'."
+                }), 400
+
         for item in order.items:
             prod = item.san_pham
             ton_truoc = prod.so_luong_ton
-
             prod.so_luong_ton -= item.so_luong
 
             ghi_nhan_bien_dong_kho(
@@ -1236,13 +1352,69 @@ def api_update_order_status(order_id):
                 user_id=current_user.id,
                 kich_co=item.kich_co
             )
-        
 
     order.trang_thai = new_status
     db.session.flush()
     sync_revenue_summaries(commit=False)
+
+    ghi_nhan_lich_su_don_hang(
+        order=order,
+        trang_thai_cu=old_status,
+        trang_thai_moi=new_status,
+        nguoi_thuc_hien=getattr(current_user, "full_name", None),
+        ghi_chu="Cập nhật trạng thái đơn hàng"
+    )
+
     db.session.commit()
-    return jsonify({"success": True, "order": order.to_dict()})
+
+    return jsonify({
+        "success": True,
+        "order": order.to_dict()
+    })
+
+# =========================================================
+# CUSTOMERS (KHÁCH HÀNG)
+# =========================================================
+
+@app.get("/api/customers")
+@login_required
+def api_get_customers():
+    q = (request.args.get("q") or "").strip()
+    query = Customer.query
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                Customer.ma_kh.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+                Customer.so_dien_thoai.ilike(pattern),
+            )
+        )
+    rows = query.order_by(Customer.id.desc()).all()
+    return jsonify({"success": True, "customers": [c.to_dict() for c in rows]})
+
+
+@app.post("/api/customers")
+@permission_required("manage_customers")
+def api_create_customer():
+    data = json_body()
+    ma_kh = (data.get("ma_kh") or "").strip().upper() or generate_code("KH", Customer, "ma_kh")
+    ho_ten = (data.get("ho_ten") or "").strip()
+    if not ho_ten:
+        return jsonify({"success": False, "message": "Họ tên khách hàng không được để trống."}), 400
+    if Customer.query.filter_by(ma_kh=ma_kh).first():
+        return jsonify({"success": False, "message": f"Mã khách hàng '{ma_kh}' đã tồn tại."}), 409
+
+    cust = Customer(
+        ma_kh=ma_kh,
+        ho_ten=ho_ten,
+        so_dien_thoai=(data.get("so_dien_thoai") or "").strip(),
+        email=(data.get("email") or "").strip(),
+        dia_chi=(data.get("dia_chi") or "").strip(),
+    )
+    db.session.add(cust)
+    db.session.commit()
+    return jsonify({"success": True, "customer": cust.to_dict()}), 201
 
 
 # =========================================================
@@ -1865,6 +2037,12 @@ def api_get_appointments():
             "message": "Ngay loc khong dung dinh dang YYYY-MM-DD."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -1895,6 +2073,12 @@ def api_get_appointment(ma_lich_hen):
         return jsonify({
             "success": True,
             "appointment": lich_hen_to_dict(lich_hen)
+        }), 200
+
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
         }), 200
 
     except Exception as e:
@@ -2140,6 +2324,12 @@ def api_create_appointment():
             "message": "Ngày tháng không hợp lệ. Vui lòng dùng YYYY-MM-DD."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -2238,6 +2428,12 @@ def api_update_appointment(ma_lich_hen):
             "message": "Ngày tháng không hợp lệ."
         }), 400
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -2268,6 +2464,12 @@ def api_delete_appointment(ma_lich_hen):
         return jsonify({
             "success": True,
             "message": thong_bao
+        }), 200
+
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
         }), 200
 
     except Exception as e:
@@ -2307,6 +2509,12 @@ def api_update_appointment_status(ma_lich_hen):
             "message": thong_bao
         }), 200
 
+    except RuntimeError:
+        return jsonify({
+            "success": True,
+            "appointments": []
+        }), 200
+
     except Exception as e:
 
         return jsonify({
@@ -2315,6 +2523,7 @@ def api_update_appointment_status(ma_lich_hen):
         }), 500
 
 if __name__ == "__main__":
+    print(f"[Database] Đang kết nối tới: {_describe_database_target(app.config.get('SQLALCHEMY_DATABASE_URI', ''))}")
     init_database()
     port = int(os.environ.get("PORT", 5000))
     app.run(

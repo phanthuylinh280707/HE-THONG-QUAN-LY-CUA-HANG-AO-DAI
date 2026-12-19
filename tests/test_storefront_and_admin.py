@@ -120,6 +120,7 @@ def test_multi_item_cart_checkout_and_lookup_and_cancel_restore(client):
 def test_role_permissions(client):
     login = client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
     assert login.status_code == 200
+    assert login.get_json().get("user", {}).get("username") == "staff"
 
     # Staff không có quyền xem tài khoản hay tạo sản phẩm
     assert client.get("/api/admin/users").status_code == 403
@@ -345,3 +346,67 @@ def test_product_image_upload_and_permissions(client, tmp_path):
         for p in uploaded_paths:
             if p.is_file():
                 p.unlink()
+
+
+def test_day4_storefront_ui_elements(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"heroSlider" in home.data
+    assert b"heroSlidesTrack" in home.data
+    assert b"heroSliderDots" in home.data
+    assert b"recentlyViewedSection" in home.data
+    assert b"recentlyViewedGrid" in home.data
+    assert b"scrollToTopBtn" in home.data
+    assert b"voucherStrip" in home.data
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b".hero-slider" in css_res.data
+    assert b".scroll-top-btn" in css_res.data
+    assert b"skeletonShimmer" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"initHeroSlider" in js_res.data
+    assert b"renderStoreSkeleton" in js_res.data
+    assert b"recordRecentlyViewed" in js_res.data
+    assert b"initScrollToTop" in js_res.data
+
+
+def test_day5_responsive_contrast_and_empty_state_assets(client):
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b"--primary" in css_res.data
+    assert b"--gold-text" in css_res.data
+    assert b".empty-state-card" in css_res.data
+    assert b":focus-visible" in css_res.data
+    assert b"@media (max-width: 768px)" in css_res.data
+    assert b"@media (max-width: 480px)" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"renderEmptyState" in js_res.data
+    assert b"resetStoreFilters" in js_res.data
+    assert b"empty-state-card" in js_res.data
+
+
+def test_cross_browser_layout_table_modal_fixes(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b'class="track-form"' in home.data
+    assert b'class="dashboard-charts-grid"' in home.data
+    assert b'class="field grid-span-2"' in home.data
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b".track-form" in css_res.data
+    assert b".dashboard-charts-grid" in css_res.data
+    assert b".admin-order-meta-grid" in css_res.data
+    assert b"minmax(0, 1fr)" in css_res.data
+    assert b"-webkit-backdrop-filter" in css_res.data
+    assert b"overflow-wrap: anywhere" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"kich_co: i.kich_co" in js_res.data
+    assert b"admin-order-meta-grid" in js_res.data

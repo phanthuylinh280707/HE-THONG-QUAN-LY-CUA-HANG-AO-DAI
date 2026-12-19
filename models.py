@@ -233,6 +233,13 @@ class Order(db.Model):
             "dia_chi_giao": self.dia_chi_giao,
             "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
             "trang_thai": self.trang_thai,
+            "lich_su_trang_thai": [
+                history.to_dict()
+                for history in sorted(
+                    self.lich_su_trang_thai,
+                    key=lambda x: x.thoi_gian
+                )
+            ],
             "goi_qua": bool(self.goi_qua),
             "loi_chuc_thiep": self.loi_chuc_thiep or "",
             "ghi_chu": self.ghi_chu or "",
