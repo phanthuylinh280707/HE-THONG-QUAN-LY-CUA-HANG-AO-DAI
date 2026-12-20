@@ -417,3 +417,11 @@ def test_restore_cancelled_pos_order_deducts_stock_again(client):
     assert stock_log is not None
     assert stock_log.so_luong_thay_doi == -quantity
     assert stock_log.ton_sau == stock_before - quantity
+    def test_get_nonexistent_order_returns_404(client):
+        login_admin(client)
+
+        response = client.get("/api/orders/999999")
+
+        assert response.status_code == 404
+        data = response.get_json()
+        assert data["success"] is False
