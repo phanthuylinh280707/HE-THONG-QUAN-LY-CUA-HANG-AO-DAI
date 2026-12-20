@@ -1691,10 +1691,7 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     }
   }
 
-  const subtotal = getCartSubtotal();
-  const shippingFee = getShippingFee(subtotal);
-  const discount = Math.min(appliedVoucher.discount || 0, subtotal);
-  const finalTotal = Math.max(0, subtotal - discount) + shippingFee;
+  const { subtotal, discount, shippingFee, vatAmount, grandTotal } = getCartPricing();
 
   pendingCheckoutPayload = {
     ho_ten: hoTen,
@@ -1706,6 +1703,8 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     loi_chuc_thiep: loiChucThiep,
     ghi_chu: ghiChu,
     ma_giam_gia: appliedVoucher.code || "",
+    apply_vat: true,
+    vat_rate: vatRatePercent,
     items: cart.map((i) => ({ product_id: i.product_id, so_luong: i.so_luong, kich_co: i.kich_co })),
   };
 
@@ -1717,7 +1716,7 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
       ${email ? `<div><strong>Email:</strong> ${escapeHtml(email)}</div>` : ""}
       <div><strong>Địa chỉ:</strong> ${escapeHtml(diaChi)}</div>
       <div><strong>Thanh toán:</strong> ${escapeHtml(phuongThucTt)}</div>
-      ${goiQua ? `<div><strong>🎁 Gói quà:</strong> Có${loiChucThiep ? ` — Thiệp: "${escapeHtml(loiChucThiep)}"` : ""}</div>` : ""}
+      ${goiQua ? `<div><strong>🎁 Hộp quà &amp; thiệp:</strong> Có${loiChucThiep ? ` — Lời chúc: "${escapeHtml(loiChucThiep)}"` : ""}</div>` : ""}
       ${ghiChu ? `<div><strong>Ghi chú:</strong> ${escapeHtml(ghiChu)}</div>` : ""}
     </div>
     <div class="confirm-items">
@@ -1734,9 +1733,10 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     </div>
     <div class="confirm-totals">
       <div><span>Tạm tính:</span><span>${fmtMoney(subtotal)}</span></div>
-      <div><span>Phí vận chuyển:</span><span>${shippingFee === 0 ? "Miễn phí" : fmtMoney(shippingFee)}</span></div>
       ${discount > 0 ? `<div style="color:var(--success);"><span>Giảm giá (${escapeHtml(appliedVoucher.code)}):</span><span>- ${fmtMoney(discount)}</span></div>` : ""}
-      <div class="confirm-grand"><span>Tổng thanh toán:</span><span>${fmtMoney(finalTotal)}</span></div>
+      <div><span>Phí vận chuyển:</span><span>${shippingFee === 0 ? "Miễn phí" : fmtMoney(shippingFee)}</span></div>
+      <div><span>Thuế VAT (${vatRatePercent}%):</span><span>${fmtMoney(vatAmount)}</span></div>
+      <div class="confirm-grand"><span>Tổng thanh toán:</span><span>${fmtMoney(grandTotal)}</span></div>
     </div>
   `;
 
@@ -1793,13 +1793,15 @@ async function confirmAndSubmitOrder() {
     document.getElementById("checkoutConfirmStep").style.display = "none";
     document.getElementById("checkoutFormWrapper").style.display = "block";
     document.getElementById("clearCartBtn").style.display = "none";
+    document.getElementById("checkoutTwoColGrid").style.display = "none";
     document.getElementById("checkoutSuccessBox").style.display = "block";
     document.getElementById("checkoutSuccessText").innerHTML = `
       Mã đơn hàng của bạn là <strong style="color:var(--crimson);">${escapeHtml(lastOrderCode)}</strong>
-      <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(lastOrderCode)}', 'mã đơn hàng')">Sao chép</button><br/>
-      Phí vận chuyển: <strong>${order.phi_ship > 0 ? fmtMoney(order.phi_ship) : "Miễn phí"}</strong><br/>
-      Tổng thanh toán: <strong style="color:var(--crimson);font-size:16px;">${fmtMoney(order.thanh_toan)}</strong><br/>
-      ${order.goi_qua ? `<span class="badge badge-ok" style="margin-top:6px;">🎁 Có gói quà & thiệp chúc mừng</span><br/>` : ""}
+      <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(lastOrderCode)}', 'mã đơn hàng')">📋 Sao chép mã</button><br/>
+      Phí vận chuyển: <strong>${order.phi_ship > 0 ? fmtMoney(order.phi_ship) : "Miễn phí"}</strong> •
+      Thuế VAT (${order.vat_rate || vatRatePercent}%): <strong>${fmtMoney(order.thue_vat || 0)}</strong><br/>
+      Tổng thanh toán: <strong style="color:var(--crimson);font-size:17px;">${fmtMoney(order.thanh_toan)}</strong><br/>
+      ${order.goi_qua ? `<span class="badge badge-ok" style="margin-top:6px;">🎁 ${data.auto_gift_bonus ? "Tặng kèm Hộp quà & Thiệp chúc (từ 5 áo dài)" : "Có Hộp quà & Thiệp chúc mừng"}</span><br/>` : ""}
       Cửa hàng sẽ sớm liên hệ xác nhận và giao hàng cho bạn!
     `;
 
@@ -1812,21 +1814,24 @@ async function confirmAndSubmitOrder() {
         </div>
         <div class="bank-transfer-grid">
           <div class="bank-transfer-details">
-            <div><span>Ngân hàng:</span> <strong>${escapeHtml(bankTransfer.bank_name)}</strong></div>
-            <div>
-              <span>Số TK:</span> <strong>${escapeHtml(bankTransfer.account_no)}</strong>
-              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.account_no)}', 'số tài khoản')">Sao chép</button>
+            <div class="bt-line"><span>Ngân hàng:</span> <strong>${escapeHtml(bankTransfer.bank_name)}</strong></div>
+            <div class="bt-line">
+              <span>Số tài khoản:</span> <strong>${escapeHtml(bankTransfer.account_no)}</strong>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.account_no)}', 'số tài khoản')">📋 Sao chép STK</button>
             </div>
-            <div><span>Chủ TK:</span> <strong>${escapeHtml(bankTransfer.account_name)}</strong></div>
-            <div><span>Số tiền:</span> <strong style="color:var(--crimson);">${fmtMoney(bankTransfer.amount)}</strong></div>
-            <div>
+            <div class="bt-line"><span>Chủ TK:</span> <strong>${escapeHtml(bankTransfer.account_name)}</strong></div>
+            <div class="bt-line">
+              <span>Số tiền CK:</span> <strong style="color:var(--crimson);">${fmtMoney(bankTransfer.amount)}</strong>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${Math.round(Number(bankTransfer.amount) || 0)}', 'số tiền chuyển khoản')">📋 Sao chép tiền</button>
+            </div>
+            <div class="bt-line">
               <span>Nội dung CK:</span> <strong>${escapeHtml(bankTransfer.transfer_content)}</strong>
-              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.transfer_content)}', 'nội dung chuyển khoản')">Sao chép</button>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.transfer_content)}', 'nội dung chuyển khoản')">📋 Sao chép ND</button>
             </div>
           </div>
           <div class="bank-qr-wrap">
             <img src="${escapeHtml(bankTransfer.qr_url)}" alt="VietQR ${escapeHtml(order.ma_don_hang)}" />
-            <small>Mã QR đã điền sẵn số tiền & mã đơn</small>
+            <small>Mã QR đã điền sẵn số tiền &amp; mã đơn</small>
           </div>
         </div>
       `;
@@ -1855,6 +1860,7 @@ async function confirmAndSubmitOrder() {
 
 function goTrackLastOrder() {
   closeCart();
+  closeCheckoutModal();
   switchView("track");
   document.getElementById("trackInput").value = lastOrderCode;
   document.getElementById("trackForm").requestSubmit();
