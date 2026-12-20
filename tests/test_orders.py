@@ -245,3 +245,42 @@ def test_customer_self_cancel_rejects_wrong_phone_and_non_pending(client):
         json={"so_dien_thoai": "0905111333"},
     )
     assert non_pending.status_code == 400
+def test_online_checkout_creates_order_and_deducts_stock(client):
+    products = client.get("/api/store/products").get_json()["products"]
+    p1 = products[0]
+
+    stock_before = p1["so_luong_ton"]
+    qty = 1
+    subtotal = p1["gia_ban"] * qty
+    expected_shipping = 0 if subtotal >= 1500000 else 30000
+
+    res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khach Online Test",
+            "so_dien_thoai": "0905111222",
+            "dia_chi_giao": "10 Tran Phu, Hue",
+            "items": [
+                {"product_id": p1["id"], "so_luong": qty}
+            ],
+        },
+    )
+
+    assert res.status_code == 201, res.get_json()
+
+    data = res.get_json()
+    assert data["success"] is True
+
+    order = data["order"]
+    assert order["kenh_ban"] == "Online"
+    assert order["tong_tien"] == subtotal
+    assert order["giam_gia"] == 0
+    assert order["phi_ship"] == expected_shipping
+    assert order["thanh_toan"] == subtotal + expected_shipping
+    assert order["trang_thai"] == "Chờ xác nhận"
+    assert len(order["items"]) == 1
+    assert order["items"][0]["so_luong"] == qty
+
+    with aodai_app.app.app_context():
+        product = db.session.get(AoDaiProduct, p1["id"])
+        assert product.so_luong_ton == stock_before - qty
