@@ -552,3 +552,36 @@ def test_store_order_lookup_requires_query(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
+def test_store_order_lookup_by_phone(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test tracking phone",
+            "so_dien_thoai_nhan": "0912345678",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.get(
+        "/api/store/orders/lookup",
+        query_string={"q": "0912345678"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert any(
+        item["ma_don_hang"] == order["ma_don_hang"]
+        for item in data["orders"]
+    )
