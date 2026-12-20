@@ -284,6 +284,8 @@ def test_online_checkout_creates_order_and_deducts_stock(client):
     with aodai_app.app.app_context():
         product = db.session.get(AoDaiProduct, p1["id"])
         assert product.so_luong_ton == stock_before - qty
+
+
 def test_pos_order_creates_stock_log(client):
     login_admin(client)
 
@@ -328,6 +330,8 @@ def test_pos_order_creates_stock_log(client):
     assert stock_log.so_luong_thay_doi == -quantity
     assert stock_log.ton_truoc == stock_before
     assert stock_log.ton_sau == stock_before - quantity
+
+
 def test_admin_cancel_pos_order_restores_stock_and_logs(client):
     login_admin(client)
 
@@ -370,6 +374,8 @@ def test_admin_cancel_pos_order_restores_stock_and_logs(client):
     assert stock_log is not None
     assert stock_log.so_luong_thay_doi == quantity
     assert stock_log.ton_sau == stock_before
+
+
 def test_restore_cancelled_pos_order_deducts_stock_again(client):
     login_admin(client)
 
@@ -417,11 +423,69 @@ def test_restore_cancelled_pos_order_deducts_stock_again(client):
     assert stock_log is not None
     assert stock_log.so_luong_thay_doi == -quantity
     assert stock_log.ton_sau == stock_before - quantity
+
+
 def test_get_nonexistent_order_returns_404(client):
     login_admin(client)
 
     response = client.get("/api/orders/999999")
 
+    assert response.status_code == 404
+    assert response.get_json()["success"] is False
+
+
+# ==================== KIEM THU CAP NHAT KHACH HANG ====================
+
+def tao_khach_hang_kiem_thu(ma_kh, ho_ten, so_dien_thoai):
+    with aodai_app.app.app_context():
+        khach_hang = Customer(
+            ma_kh=ma_kh,
+            ho_ten=ho_ten,
+            so_dien_thoai=so_dien_thoai,
+            email="test@example.com",
+            dia_chi="Hue"
+        )
+        db.session.add(khach_hang)
+        db.session.commit()
+        return khach_hang.id
+
+
+def test_update_customer_success(client):
+    login_admin(client)
+
+    customer_id = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_01",
+        "Nguyen Van An",
+        "0901111222"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id}",
+        json={
+            "ho_ten": "Nguyen Van B",
+            "so_dien_thoai": "0901111222",
+            "email": "vanb@example.com",
+            "dia_chi": "Da Nang"
+        }
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["customer"]["ho_ten"] == "Nguyen Van B"
+    assert data["customer"]["email"] == "vanb@example.com"
+    assert data["customer"]["dia_chi"] == "Da Nang"
+
+
+def test_update_customer_not_found(client):
+    login_admin(client)
+
+    response = client.put(
+        "/api/customers/999999",
+        json={
+            "ho_ten": "Khach hang khong ton tai"
+        }
+    )
     assert response.status_code == 404
     assert response.get_json()["success"] is False
 
@@ -445,6 +509,8 @@ def test_pos_order_rejects_discount_greater_than_total(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
+
+
 def test_get_orders_returns_list(client):
     login_admin(client)
 
@@ -484,6 +550,8 @@ def test_get_order_detail_returns_order_and_items(client):
     assert data["success"] is True
     assert data["order"]["id"] == order["id"]
     assert len(data["order"]["items"]) == 1
+
+
 def test_update_order_status_success(client):
     login_admin(client)
 
@@ -514,6 +582,8 @@ def test_update_order_status_success(client):
     data = response.get_json()
     assert data["success"] is True
     assert data["order"]["trang_thai"] == "Đã hủy"
+
+
 def test_store_order_lookup_by_order_code(client):
     login_admin(client)
 
@@ -552,6 +622,8 @@ def test_store_order_lookup_requires_query(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
+
+
 def test_store_order_lookup_by_phone(client):
     login_admin(client)
 
@@ -585,6 +657,8 @@ def test_store_order_lookup_by_phone(client):
         item["ma_don_hang"] == order["ma_don_hang"]
         for item in data["orders"]
     )
+
+
 def test_store_order_lookup_returns_empty_list_for_unknown_query(client):
     response = client.get(
         "/api/store/orders/lookup",
@@ -595,3 +669,55 @@ def test_store_order_lookup_returns_empty_list_for_unknown_query(client):
     data = response.get_json()
     assert data["success"] is True
     assert data["orders"] == []
+
+
+def test_update_customer_rejects_empty_name(client):
+    login_admin(client)
+
+    customer_id = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_02",
+        "Nguyen Van C",
+        "0902222333"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id}",
+        json={
+            "ho_ten": "   ",
+            "so_dien_thoai": "0902222333",
+            "email": "",
+            "dia_chi": ""
+        }
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+
+
+def test_update_customer_rejects_duplicate_phone(client):
+    login_admin(client)
+
+    customer_id_1 = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_03",
+        "Nguyen Van D",
+        "0903333444"
+    )
+
+    tao_khach_hang_kiem_thu(
+        "KH_UPDATE_04",
+        "Nguyen Van E",
+        "0904444555"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id_1}",
+        json={
+            "ho_ten": "Nguyen Van D",
+            "so_dien_thoai": "0904444555",
+            "email": "d@example.com",
+            "dia_chi": "Hue"
+        }
+    )
+
+    assert response.status_code == 409
+    assert response.get_json()["success"] is False
