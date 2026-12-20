@@ -530,6 +530,34 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     .title { font-weight: 700; font-size: 16px; }
     .meta { font-size: 12px; color: var(--muted); }
     .input-row { display: flex; gap: 6px; }
+    .drop-zone {
+        border: 2px dashed var(--gold);
+        border-radius: 10px;
+        padding: 14px;
+        text-align: center;
+        background: #fffdfb;
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+        transition: 0.2s;
+    }
+
+    .drop-zone.drag-over {
+        background: #fff1dc;
+        border-color: var(--crimson);
+    }
+
+    .drop-zone img {
+        width: 100%;
+        max-height: 150px;
+        object-fit: contain;
+        border-radius: 8px;
+        margin-top: 8px;
+    }
+
+    .drop-zone input {
+        display: none;
+    }
     input[type="url"], input[type="file"] {
       width: 100%;
       font-size: 12px;
@@ -642,9 +670,34 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
               <button class="btn btn-primary" onclick="saveUrl(${p.id})">Lưu link</button>
             </div>
 
+            <div class="drop-zone"
+                id="drop-${p.id}"
+                onclick="document.getElementById('file-${p.id}').click()"
+                ondragover="event.preventDefault(); this.classList.add('drag-over')"
+                ondragleave="this.classList.remove('drag-over')"
+                ondrop="handleImageDrop(event, ${p.id})">
+
+            <div id="drop-text-${p.id}">
+                📁 Nhấn hoặc kéo thả ảnh vào đây
+            </div>
+
+            <img id="drop-preview-${p.id}" style="display:none;" />
+
+            <input
+                id="file-${p.id}"
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
+                onclick="event.stopPropagation()"
+                onchange="previewSelectedImage(${p.id})"
+            />
+            </div>
+
             <div class="input-row">
-              <input id="file-${p.id}" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" />
-              <button class="btn btn-gold" onclick="uploadFile(${p.id})">Tải lên</button>
+            <button class="btn btn-gold"
+                    style="width:100%;"
+                    onclick="uploadFile(${p.id})">
+                Tải ảnh lên
+            </button>
             </div>
 
             ${p.has_image
@@ -668,17 +721,137 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
       loadList();
     }
 
-    async function uploadFile(id) {
-      const input = document.getElementById("file-" + id);
-      if (!input.files || !input.files[0]) return showToast("Vui lòng chọn file ảnh từ máy trước!", true);
-      const fd = new FormData();
-      fd.append("image", input.files[0]);
-      const res = await fetch(`/api/products/${id}/image`, { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) return showToast(data.message || "Lỗi tải ảnh", true);
-      showToast(data.message);
-      loadList();
+    async function compressImage(file) {
+    const maxBytes = 2 * 1024 * 1024;
+    const targetBytes = 1.8 * 1024 * 1024;
+    const allowedExt = /\\.(jpg|jpeg|png|webp|gif|svg)$/i;
+
+    if (!allowedExt.test(file.name) || file.size === 0) {
+     throw new Error("File ảnh không hợp lệ.");
     }
+
+    if (file.size <= targetBytes) return file;
+
+    const ext = file.name.split(".").pop().toLowerCase();
+
+    if (["gif", "svg"].includes(ext)) {
+        if (file.size <= maxBytes) return file;
+
+        throw new Error("Ảnh GIF và SVG không được vượt quá 2MB.");
+    }
+
+    const url = URL.createObjectURL(file);
+
+    try {
+        const img = new Image();
+
+        await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("Không thể đọc ảnh."));
+        img.src = url;
+        });
+
+        const canvas = document.createElement("canvas");
+        let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+        let result = null;
+
+        for (let i = 0; i < 8; i++) {
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        result = await new Promise(resolve =>
+            canvas.toBlob(resolve, "image/webp", 0.9 - i * 0.06)
+        );
+
+        if (result && result.size <= targetBytes) break;
+
+        scale *= 0.85;
+        }
+
+        if (!result || result.size > maxBytes) {
+        throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+        }
+
+        return new File(
+        [result],
+        file.name.replace(/\\.[^.]+$/, "") + ".webp",
+        { type: "image/webp" }
+        );
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+    }
+
+    function previewSelectedImage(id) {
+    const input = document.getElementById("file-" + id);
+    const file = input.files?.[0];
+
+    if (!file) return;
+
+    const preview = document.getElementById("drop-preview-" + id);
+    const text = document.getElementById("drop-text-" + id);
+
+    preview.src = URL.createObjectURL(file);
+    preview.style.display = "block";
+    text.textContent = `Đã chọn: ${file.name}`;
+    }
+
+    function handleImageDrop(event, id) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const zone = document.getElementById("drop-" + id);
+    zone.classList.remove("drag-over");
+
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+
+    const input = document.getElementById("file-" + id);
+
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+
+    previewSelectedImage(id);
+    }
+
+    async function uploadFile(id) {
+        const input = document.getElementById("file-" + id);
+        const file = input.files?.[0];
+
+        if (!file) {
+            return showToast("Vui lòng chọn ảnh trước!", true);
+        }
+
+        try {
+            showToast("Đang tối ưu dung lượng ảnh...");
+
+            const compressedFile = await compressImage(file);
+
+            const fd = new FormData();
+            fd.append("image", compressedFile);
+
+            const res = await fetch(`/api/products/${id}/image`, {
+                method: "POST",
+                body: fd
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                throw new Error(data.message || "Lỗi tải ảnh");
+            }
+
+            showToast(data.message || "Tải ảnh thành công!");
+            loadList();
+
+            } catch (err) {
+                showToast(err.message || "Không thể tải ảnh.", true);
+            }
+        }
 
     async function deleteImg(id) {
       if (!confirm("Bạn muốn xóa ảnh minh họa của bộ áo dài này?")) return;
