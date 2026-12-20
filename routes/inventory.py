@@ -34,7 +34,7 @@ IMAGE_MIME_MAP = {
     ".gif": "image/gif",
     ".svg": "image/svg+xml",
 }
-MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_CLOUD_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB cho lưu vĩnh viễn trong DB
 MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
 
@@ -71,7 +71,7 @@ def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
     if not content:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_IMAGE_UPLOAD_BYTES:
-        raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+        raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
 
     if _should_use_inline_db_images():
         if len(content) > MAX_CLOUD_INLINE_IMAGE_BYTES:
