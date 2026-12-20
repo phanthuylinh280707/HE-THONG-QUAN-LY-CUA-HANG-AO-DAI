@@ -154,7 +154,19 @@ class Customer(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def to_dict(self):
-        valid_orders = [o for o in self.don_hangs if o.trang_thai != "Đã hủy"]
+        valid_orders = [
+            order for order in self.don_hangs
+            if order.trang_thai != "Đã hủy"
+        ]
+
+        tong_chi_tieu = sum(
+            order.thanh_toan for order in valid_orders
+        )
+
+        hang_khach_hang = (
+            "VIP" if tong_chi_tieu >= 10_000_000 else "Thường"
+        )
+
         return {
             "id": self.id,
             "ma_kh": self.ma_kh,
@@ -163,7 +175,8 @@ class Customer(db.Model):
             "email": self.email or "",
             "dia_chi": self.dia_chi or "",
             "so_don_hang": len(self.don_hangs),
-            "tong_chi_tieu": sum(o.thanh_toan for o in valid_orders),
+            "tong_chi_tieu": tong_chi_tieu,
+            "hang_khach_hang": hang_khach_hang,
         }
 
 
@@ -224,6 +237,13 @@ class Order(db.Model):
             "dia_chi_giao": self.dia_chi_giao,
             "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
             "trang_thai": self.trang_thai,
+            "lich_su_trang_thai": [
+                history.to_dict()
+                for history in sorted(
+                    self.lich_su_trang_thai,
+                    key=lambda x: x.thoi_gian
+                )
+            ],
             "goi_qua": bool(self.goi_qua),
             "loi_chuc_thiep": self.loi_chuc_thiep or "",
             "ghi_chu": self.ghi_chu or "",
@@ -389,7 +409,7 @@ class Voucher(db.Model):
             "status_label": self.status_label,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }
-    
+
 class StockLog(db.Model):
     __tablename__ = "stock_log"
 
@@ -590,5 +610,3 @@ class RevenueSummary(db.Model):
             "total_discount": round(float(self.total_discount or 0.0), 2),
             "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
         }
-
-

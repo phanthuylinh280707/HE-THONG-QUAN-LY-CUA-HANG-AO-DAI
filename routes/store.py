@@ -362,6 +362,9 @@ def api_sync_cart():
     subtotal = 0.0
     total_qty = 0
     allocated_by_product = {}
+    warned_missing_pids = set()
+    warned_discontinued_pids = set()
+    warned_price_pids = set()
 
     for pid, chosen_size in ordered_keys:
         meta = seen_variants[(pid, chosen_size)]
@@ -370,12 +373,16 @@ def api_sync_cart():
         prod = db.session.get(AoDaiProduct, pid)
 
         if not prod:
-            warnings.append(f"Một sản phẩm (ID #{pid}) không còn tồn tại và đã được gỡ khỏi giỏ.")
+            if pid not in warned_missing_pids:
+                warned_missing_pids.add(pid)
+                warnings.append(f"Một sản phẩm (ID #{pid}) không còn tồn tại và đã được gỡ khỏi giỏ.")
             continue
 
         final_size = chosen_size or prod.kich_co
         if prod.trang_thai != "Đang kinh doanh":
-            warnings.append(f"'{prod.ten_sp}' đã ngừng kinh doanh — vui lòng xóa khỏi giỏ hàng.")
+            if pid not in warned_discontinued_pids:
+                warned_discontinued_pids.add(pid)
+                warnings.append(f"'{prod.ten_sp}' đã ngừng kinh doanh — vui lòng xóa khỏi giỏ hàng.")
             synced_items.append(
                 {
                     "product_id": prod.id,
@@ -399,7 +406,8 @@ def api_sync_cart():
             continue
 
         price_changed = old_price is not None and abs(float(prod.gia_ban) - float(old_price)) >= 1
-        if price_changed:
+        if price_changed and pid not in warned_price_pids:
+            warned_price_pids.add(pid)
             warnings.append(
                 f"Giá '{prod.ten_sp}' vừa cập nhật từ {int(old_price):,}đ sang {int(prod.gia_ban):,}đ.".replace(
                     ",", "."

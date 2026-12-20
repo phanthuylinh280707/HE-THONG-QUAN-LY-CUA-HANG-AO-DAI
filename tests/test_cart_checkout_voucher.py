@@ -390,3 +390,29 @@ def test_cart_sync_preserves_size_and_thumbnail_and_voucher_progress(client):
     assert v["status_label"] == "Sắp hết lượt"
     assert v["usage_percent"] == 0.0
 
+
+def test_cart_sync_preserves_custom_sizes_and_shares_stock(client):
+    with aodai_app.app.app_context():
+        p1 = AoDaiProduct.query.filter_by(ma_sp="AD001").first()
+        p1_id = p1.id
+        p1.so_luong_ton = 4
+        db.session.commit()
+
+    res = client.post(
+        "/api/store/cart/sync",
+        json={
+            "items": [
+                {"product_id": p1_id, "kich_co": "S", "so_luong": 2, "gia_ban": 1450000},
+                {"product_id": p1_id, "kich_co": "L", "so_luong": 3, "gia_ban": 1450000},
+            ]
+        },
+    )
+    assert res.status_code == 200
+    data = res.get_json()
+    items = data["items"]
+    assert len(items) == 2
+    assert items[0]["kich_co"] == "S"
+    assert items[0]["so_luong"] == 2
+    assert items[1]["kich_co"] == "L"
+    assert items[1]["so_luong"] == 2  # Tổng tồn chỉ còn 4 -> dòng 2 tự điều chỉnh xuống 2
+    assert items[1]["stock_adjusted"] is True

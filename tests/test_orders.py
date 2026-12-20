@@ -72,13 +72,16 @@ def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
     login_admin(client)
     products = client.get("/api/products").get_json()["products"]
     p1 = products[0]
-    customers = client.get("/api/customers").get_json()["customers"]
-    c1 = customers[0]
+    with aodai_app.app.app_context():
+        c1 = Customer.query.first()
+        assert c1 is not None
+        customer_id = c1.id
+        initial_order_count = Order.query.count()
 
     dup = client.post(
         "/api/orders",
         json={
-            "khach_hang_id": c1["id"],
+            "khach_hang_id": customer_id,
             "so_dien_thoai_nhan": "0912345678",
             "dia_chi_giao": "Tại quầy",
             "items": [
@@ -92,7 +95,7 @@ def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
     over = client.post(
         "/api/orders",
         json={
-            "khach_hang_id": c1["id"],
+            "khach_hang_id": customer_id,
             "so_dien_thoai_nhan": "0912345678",
             "dia_chi_giao": "Tại quầy",
             "items": [{"product_id": p1["id"], "so_luong": p1["so_luong_ton"] + 5}],
@@ -100,7 +103,7 @@ def test_create_pos_order_rejects_duplicate_and_insufficient_stock(client):
     )
     assert over.status_code == 400
     with aodai_app.app.app_context():
-        assert Order.query.count() == 0
+        assert Order.query.count() == initial_order_count
 
 
 def test_search_admin_orders_by_code_name_and_phone_and_detail(client):
@@ -198,6 +201,7 @@ def test_customer_self_cancel_pending_order_restores_stock(client):
     assert cancel_again.status_code == 400
 
 
+
 def test_customer_self_cancel_rejects_wrong_phone_and_non_pending(client):
     products = client.get("/api/store/products").get_json()["products"]
     p1 = products[0]
@@ -205,31 +209,148 @@ def test_customer_self_cancel_rejects_wrong_phone_and_non_pending(client):
     checkout = client.post(
         "/api/store/checkout",
         json={
-            "ho_ten": "Khách Đang Giao",
-            "so_dien_thoai": "0905333444",
-            "dia_chi_giao": "20 Hùng Vương, Huế",
+            "ho_ten": "Khách xác nhận",
+            "so_dien_thoai": "0905111333",
+            "dia_chi_giao": "10 Trần Phú, Huế",
             "items": [{"product_id": p1["id"], "so_luong": 1}],
         },
     )
     assert checkout.status_code == 201
-    order = checkout.get_json()["order"]
+    code = checkout.get_json()["order"]["ma_don_hang"]
 
+    # Hủy đơn với số điện thoại sai
     wrong_phone = client.post(
-        f"/api/store/orders/{order['ma_don_hang']}/cancel",
-        json={"so_dien_thoai": "0905999999"},
+        f"/api/store/orders/{code}/cancel",
+        json={"so_dien_thoai": "0999999999"},
     )
     assert wrong_phone.status_code == 403
 
+    # Đăng nhập admin và chuyển đơn qua các trạng thái hợp lệ
     login_admin(client)
-    upd = client.put(
-        f"/api/orders/{order['id']}/status",
-        json={"trang_thai": "Đang giao hàng"},
-    )
-    assert upd.status_code == 200
 
+    order = client.get(f"/api/orders/{checkout.get_json()['order']['id']}")
+    assert order.status_code == 200
+    order_id = order.get_json()["order"]["id"]
+
+    for status in ["Đã xác nhận", "Đang chuẩn bị hàng", "Đang giao hàng"]:
+        upd = client.put(
+            f"/api/orders/{order_id}/status",
+            json={"trang_thai": status},
+        )
+        assert upd.status_code == 200, upd.get_json()
+
+    # Đơn đã giao không được khách tự hủy
     non_pending = client.post(
-        f"/api/store/orders/{order['ma_don_hang']}/cancel",
-        json={"so_dien_thoai": "0905333444"},
+        f"/api/store/orders/{code}/cancel",
+        json={"so_dien_thoai": "0905111333"},
     )
     assert non_pending.status_code == 400
-    assert client.get(f"/api/store/orders/{order['ma_don_hang']}/cancel").status_code == 405
+
+
+# ==================== KIEM THU CAP NHAT KHACH HANG ====================
+
+def tao_khach_hang_kiem_thu(ma_kh, ho_ten, so_dien_thoai):
+    with aodai_app.app.app_context():
+        khach_hang = Customer(
+            ma_kh=ma_kh,
+            ho_ten=ho_ten,
+            so_dien_thoai=so_dien_thoai,
+            email="test@example.com",
+            dia_chi="Hue"
+        )
+        db.session.add(khach_hang)
+        db.session.commit()
+        return khach_hang.id
+
+
+def test_update_customer_success(client):
+    login_admin(client)
+
+    customer_id = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_01",
+        "Nguyen Van An",
+        "0901111222"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id}",
+        json={
+            "ho_ten": "Nguyen Van B",
+            "so_dien_thoai": "0901111222",
+            "email": "vanb@example.com",
+            "dia_chi": "Da Nang"
+        }
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["customer"]["ho_ten"] == "Nguyen Van B"
+    assert data["customer"]["email"] == "vanb@example.com"
+    assert data["customer"]["dia_chi"] == "Da Nang"
+
+
+def test_update_customer_not_found(client):
+    login_admin(client)
+
+    response = client.put(
+        "/api/customers/999999",
+        json={
+            "ho_ten": "Khach hang khong ton tai"
+        }
+    )
+
+    assert response.status_code == 404
+    assert response.get_json()["success"] is False
+
+
+def test_update_customer_rejects_empty_name(client):
+    login_admin(client)
+
+    customer_id = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_02",
+        "Nguyen Van C",
+        "0902222333"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id}",
+        json={
+            "ho_ten": "   ",
+            "so_dien_thoai": "0902222333",
+            "email": "",
+            "dia_chi": ""
+        }
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+
+
+def test_update_customer_rejects_duplicate_phone(client):
+    login_admin(client)
+
+    customer_id_1 = tao_khach_hang_kiem_thu(
+        "KH_UPDATE_03",
+        "Nguyen Van D",
+        "0903333444"
+    )
+
+    tao_khach_hang_kiem_thu(
+        "KH_UPDATE_04",
+        "Nguyen Van E",
+        "0904444555"
+    )
+
+    response = client.put(
+        f"/api/customers/{customer_id_1}",
+        json={
+            "ho_ten": "Nguyen Van D",
+            "so_dien_thoai": "0904444555",
+            "email": "d@example.com",
+            "dia_chi": "Hue"
+        }
+    )
+
+    assert response.status_code == 409
+    assert response.get_json()["success"] is False

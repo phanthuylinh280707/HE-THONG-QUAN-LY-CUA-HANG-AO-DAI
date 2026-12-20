@@ -82,7 +82,7 @@ async function printShippingLabel(orderId) {
       <html lang="vi">
       <head>
         <meta charset="UTF-8">
-        <title>Phiếu giao hàng ${escapeShippingLabel(order.ma_don_hang)}</title> 
+        <title>Phiếu giao hàng ${escapeShippingLabel(order.ma_don_hang)}</title>
       <link rel="stylesheet" href="${window.location.origin}/static/css/shipping-label.css">
       </head>
 
