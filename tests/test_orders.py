@@ -445,3 +445,12 @@ def test_pos_order_rejects_discount_greater_than_total(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
+    def test_get_orders_returns_list(client):
+        login_admin(client)
+
+        response = client.get("/api/orders")
+
+        assert response.status_code == 200
+        data = response.get_json()
+        assert "orders" in data
+        assert isinstance(data["orders"], list)
