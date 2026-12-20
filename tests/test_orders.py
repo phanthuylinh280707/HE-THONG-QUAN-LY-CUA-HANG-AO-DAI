@@ -445,12 +445,72 @@ def test_pos_order_rejects_discount_greater_than_total(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
-    def test_get_orders_returns_list(client):
-        login_admin(client)
+def test_get_orders_returns_list(client):
+    login_admin(client)
 
-        response = client.get("/api/orders")
+    response = client.get("/api/orders")
 
-        assert response.status_code == 200
-        data = response.get_json()
-        assert "orders" in data
-        assert isinstance(data["orders"], list)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "orders" in data
+    assert isinstance(data["orders"], list)
+
+
+def test_get_order_detail_returns_order_and_items(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test chi tiet",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.get(f"/api/orders/{order['id']}")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["order"]["id"] == order["id"]
+    assert len(data["order"]["items"]) == 1
+def test_update_order_status_success(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test cap nhat trang thai",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đã hủy"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["order"]["trang_thai"] == "Đã hủy"
