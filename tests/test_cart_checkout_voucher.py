@@ -317,3 +317,76 @@ def test_mid_checkout_out_of_stock_and_malformed_inputs_never_500(client):
     for path, raw_body, content_type in bad_requests:
         resp = client.post(path, data=raw_body, content_type=content_type)
         assert resp.status_code == 400, f"Expected 400 for {path} with {raw_body}, got {resp.status_code}"
+
+
+def test_checkout_vat_and_auto_gift_box_from_5_aodai(client):
+    prods = client.get("/api/store/products").get_json()["products"]
+    p1 = prods[0]
+
+    # Mua 5 áo dài kèm thuế VAT 8% (không tick goi_qua vẫn tự động tặng kèm hộp quà)
+    res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Nguyễn Thảo My",
+            "so_dien_thoai": "0905888777",
+            "dia_chi_giao": "22 Lê Lợi, Huế",
+            "phuong_thuc_tt": "Chuyển khoản ngân hàng",
+            "apply_vat": True,
+            "vat_rate": 8,
+            "goi_qua": False,
+            "ma_giam_gia": "CHAOBAO",
+            "items": [
+                {"product_id": p1["id"], "so_luong": 3, "kich_co": "M"},
+                {"product_id": p1["id"], "so_luong": 2, "kich_co": "L"},
+            ],
+        },
+    )
+    assert res.status_code == 201
+    body = res.get_json()
+    order = body["order"]
+    subtotal = p1["gia_ban"] * 5
+    taxable = subtotal - 50000
+    expected_vat = round(taxable * 0.08, 0)
+
+    assert body["auto_gift_bonus"] is True
+    assert order["goi_qua"] is True
+    assert order["vat_rate"] == 8.0
+    assert order["thue_vat"] == expected_vat
+    assert order["thanh_toan"] == taxable + expected_vat
+    assert body["bank_transfer"]["amount"] == order["thanh_toan"]
+
+
+def test_cart_sync_preserves_size_and_thumbnail_and_voucher_progress(client):
+    prods = client.get("/api/store/products").get_json()["products"]
+    p1 = prods[0]
+
+    sync = client.post(
+        "/api/store/cart/sync",
+        json={
+            "items": [
+                {"product_id": p1["id"], "kich_co": "S", "so_luong": 1, "gia_ban": p1["gia_ban"]},
+                {"product_id": p1["id"], "kich_co": "XL", "so_luong": 1, "gia_ban": p1["gia_ban"]},
+            ]
+        },
+    )
+    assert sync.status_code == 200
+    sdata = sync.get_json()
+    assert len(sdata["items"]) == 2
+    sizes = {it["kich_co"] for it in sdata["items"]}
+    assert sizes == {"S", "XL"}
+    assert "image_url" in sdata["items"][0]
+    assert sdata["vat_rate"] == 8.0
+    assert sdata["free_gift_qty_threshold"] == 5
+
+    # Kiểm tra thanh tiến độ & badge "Sắp hết lượt" trong Admin Voucher
+    _login_as(client, "admin", "Admin@123")
+    cr = client.post(
+        "/api/admin/vouchers",
+        json={"code": "NEAROUT", "discount_type": "fixed", "value": 30000, "usage_limit": 5},
+    )
+    assert cr.status_code == 201
+    v = cr.get_json()["voucher"]
+    assert v["status_code"] == "almost_exhausted"
+    assert v["status_label"] == "Sắp hết lượt"
+    assert v["usage_percent"] == 0.0
+
