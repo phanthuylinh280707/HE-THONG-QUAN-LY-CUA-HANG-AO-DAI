@@ -662,5 +662,58 @@ def test_product_card_lookbook_3_4_and_quick_actions(client):
         assert snippet in js_text
 
 
+def test_detail_modal_gallery_zoom_5meas_custom_and_sp_share(client):
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for snippet in (
+        ".detail-gallery-col",
+        ".detail-zoom-btn",
+        ".detail-gallery-thumbs",
+        ".custom-measure-box",
+        ".share-link-bar",
+        ".review-summary-box",
+    ):
+        assert snippet in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for snippet in (
+        "selectDetailGallerySlide",
+        "toggleDetailZoom",
+        "mHip",
+        "Vòng mông",
+        "customMeasureBox",
+        "STAR_LABELS",
+        "formatCustomMeasureSummary",
+        "?sp=",
+        'params.get("sp")',
+    ):
+        assert snippet in js_text
+
+    products_res = client.get("/api/store/products")
+    assert products_res.status_code == 200
+    product = products_res.get_json()["products"][0]
+
+    checkout_res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khách May Đo Test",
+            "so_dien_thoai": "0912345678",
+            "dia_chi_giao": "123 Lê Lợi, Huế",
+            "phuong_thuc_tt": "Thanh toán khi nhận hàng (COD)",
+            "ghi_chu": "Số đo riêng (AD001): Cao 160cm · Nặng 49kg · Ngực 84cm · Eo 65cm · Mông 90cm",
+            "items": [
+                {
+                    "product_id": product["id"],
+                    "so_luong": 1,
+                    "kich_co": "May đo",
+                }
+            ],
+        },
+    )
+    assert checkout_res.status_code == 201
+    order_data = checkout_res.get_json()["order"]
+    assert "Số đo riêng" in (order_data.get("ghi_chu") or "")
+    assert order_data["items"][0]["kich_co"] in ("MAY ĐO", "May đo")
+
+
 
 

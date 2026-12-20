@@ -49,12 +49,13 @@ let heroSlideTimer = null;
 let storeLoadSeq = 0;
 
 const AVAILABLE_SIZES = ["S", "M", "L", "XL", "May đo"];
+const customMeasurementsByProduct = {};
 
 const SIZE_GUIDE_ROWS = [
-  { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm" },
-  { size: "M", height: "1m56 – 1m63", weight: "49 – 54 kg", bust: "85 – 89 cm", waist: "67 – 71 cm" },
-  { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm" },
-  { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm" },
+  { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm", hip: "86 – 90 cm" },
+  { size: "M", height: "1m56 – 1m63", weight: "49 – 54 kg", bust: "85 – 89 cm", waist: "67 – 71 cm", hip: "91 – 95 cm" },
+  { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm", hip: "96 – 100 cm" },
+  { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm", hip: "101 – 106 cm" },
 ];
 
 function getSelectedSize(product) {
@@ -62,12 +63,64 @@ function getSelectedSize(product) {
   return selectedSizes[product.id] || product.kich_co || "M";
 }
 
+function getSizeDisplayLabel(sz) {
+  return sz === "May đo" ? "📏 Số đo riêng" : sz;
+}
+
+function formatCustomMeasureSummary(productId) {
+  const m = customMeasurementsByProduct[productId];
+  if (!m) return "";
+  const parts = [];
+  if (m.height) parts.push(`Cao ${m.height}cm`);
+  if (m.weight) parts.push(`Nặng ${m.weight}kg`);
+  const rounds = [m.bust ? `N${m.bust}` : "", m.waist ? `E${m.waist}` : "", m.hip ? `M${m.hip}` : ""].filter(Boolean);
+  if (rounds.length) parts.push(`3 vòng ${rounds.join("/")}`);
+  if (m.note) parts.push(m.note);
+  return parts.join(" • ");
+}
+
+function syncCustomMeasureInputs(productId) {
+  const height = (document.getElementById("cmHeight")?.value || "").trim();
+  const weight = (document.getElementById("cmWeight")?.value || "").trim();
+  const bust = (document.getElementById("cmBust")?.value || "").trim();
+  const waist = (document.getElementById("cmWaist")?.value || "").trim();
+  const hip = (document.getElementById("cmHip")?.value || "").trim();
+  const note = (document.getElementById("cmNote")?.value || "").trim();
+  customMeasurementsByProduct[productId] = { height, weight, bust, waist, hip, note };
+}
+
 function selectProductSize(productId, size, event) {
   if (event) event.stopPropagation();
   selectedSizes[productId] = size;
   renderStoreGrid();
   if (activeDetailProductId === productId) {
-    openProductDetail(productId);
+    document.querySelectorAll("#detailSizePicker .size-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.size === size);
+    });
+    document.querySelectorAll("#detailSizeTable tbody tr").forEach((tr) => {
+      const rowSize = tr.dataset.size;
+      const isMatch = rowSize === size;
+      tr.classList.toggle("size-row-active", isMatch);
+      const firstTd = tr.querySelector("td");
+      if (firstTd) firstTd.textContent = isMatch ? `${rowSize} ★` : rowSize;
+    });
+    const customBox = document.getElementById("customMeasureBox");
+    if (customBox) {
+      customBox.classList.toggle("open", size === "May đo");
+      if (size === "May đo") {
+        const copyVal = (srcId, dstId) => {
+          const src = document.getElementById(srcId);
+          const dst = document.getElementById(dstId);
+          if (src && dst && src.value && !dst.value) dst.value = src.value;
+        };
+        copyVal("mHeight", "cmHeight");
+        copyVal("mWeight", "cmWeight");
+        copyVal("mBust", "cmBust");
+        copyVal("mWaist", "cmWaist");
+        copyVal("mHip", "cmHip");
+        syncCustomMeasureInputs(productId);
+      }
+    }
   }
 }
 
@@ -76,14 +129,15 @@ function suggestSizeByMeasurements(productId) {
   const weight = Number(document.getElementById("mWeight")?.value || 0);
   const bust = Number(document.getElementById("mBust")?.value || 0);
   const waist = Number(document.getElementById("mWaist")?.value || 0);
+  const hip = Number(document.getElementById("mHip")?.value || 0);
   const resultEl = document.getElementById("measureResult");
 
-  if (!height && !weight && !bust && !waist) {
-    showToast("Vui lòng nhập ít nhất 1 thông số (chiều cao, cân nặng, ngực hoặc eo).", "error");
+  if (!height && !weight && !bust && !waist && !hip) {
+    showToast("Vui lòng nhập ít nhất 1 thông số (chiều cao, cân nặng, ngực, eo hoặc mông).", "error");
     return;
   }
 
-  // Tính điểm bậc size (1=S, 2=M, 3=L, 4=XL, 5=May đo) dựa trên các số đo đã nhập
+  // Tính điểm bậc size (1=S, 2=M, 3=L, 4=XL, 5=May đo) dựa trên 5 số đo đã nhập
   const scores = [];
   if (weight > 0) {
     if (weight < 42 || weight > 68) scores.push(5);
@@ -106,6 +160,13 @@ function suggestSizeByMeasurements(productId) {
     else if (waist <= 76) scores.push(3);
     else scores.push(4);
   }
+  if (hip > 0) {
+    if (hip < 84 || hip > 106) scores.push(5);
+    else if (hip <= 90) scores.push(1);
+    else if (hip <= 95) scores.push(2);
+    else if (hip <= 100) scores.push(3);
+    else scores.push(4);
+  }
   if (height > 0 && scores.length === 0) {
     if (height < 148 || height > 175) scores.push(5);
     else if (height <= 156) scores.push(1);
@@ -114,31 +175,18 @@ function suggestSizeByMeasurements(productId) {
     else scores.push(4);
   }
 
-  // Ưu tiên mức lớn nhất để áo dài mặc thoải mái, không bị chật ngực/eo
+  // Ưu tiên mức lớn nhất để áo dài mặc thoải mái, không bị chật ngực/eo/mông
   const level = Math.max(...scores);
   const mapSize = { 1: "S", 2: "M", 3: "L", 4: "XL", 5: "May đo" };
   const recommended = mapSize[level] || "M";
 
-  selectedSizes[productId] = recommended;
-  renderStoreGrid();
-
-  // Cập nhật trực tiếp nút size và bảng size trong modal mà không xóa ô số đo vừa nhập
-  document.querySelectorAll("#detailSizePicker .size-pill").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.size === recommended);
-  });
-  document.querySelectorAll("#detailSizeTable tbody tr").forEach((tr) => {
-    const rowSize = tr.dataset.size;
-    const isMatch = rowSize === recommended;
-    tr.classList.toggle("size-row-active", isMatch);
-    const firstTd = tr.querySelector("td");
-    if (firstTd) firstTd.textContent = isMatch ? `${rowSize} ★` : rowSize;
-  });
+  selectProductSize(productId, recommended);
 
   if (resultEl) {
     const desc =
       recommended === "May đo"
-        ? `Số đo của bạn nên chọn <strong>May đo riêng</strong> để lên phom áo dài chuẩn đẹp nhất (ghi chú số đo khi đặt hàng).`
-        : `Dựa trên số đo vừa nhập, hệ thống gợi ý và đã chọn sẵn <strong>Size ${recommended}</strong> cho bạn!`;
+        ? `Số đo của bạn nên chọn <strong>Số đo riêng (May đo)</strong> để lên phom áo dài chuẩn đẹp nhất (đã mở sẵn ô nhập số đo bên trên).`
+        : `Dựa trên 5 thông số vừa nhập, hệ thống gợi ý và đã chọn sẵn <strong>Size ${recommended}</strong> cho bạn!`;
     resultEl.innerHTML = `✅ ${desc}`;
     resultEl.classList.add("show");
   }
@@ -304,18 +352,24 @@ function onCategorySelectChange() {
   onFilterChanged();
 }
 
+function getProductShareUrl(product) {
+  if (!product) return window.location.href;
+  return `${window.location.origin}${window.location.pathname}?sp=${encodeURIComponent(product.ma_sp)}`;
+}
+
 function shareProduct(productId, event) {
   if (event) event.stopPropagation();
   const p =
     storeProducts.find((item) => item.id === productId) ||
-    featuredProducts.find((item) => item.id === productId);
+    featuredProducts.find((item) => item.id === productId) ||
+    recentlyViewed.find((item) => item.id === productId);
   if (!p) return;
 
-  const shareUrl = `${window.location.origin}${window.location.pathname}?product=${encodeURIComponent(p.ma_sp)}`;
+  const shareUrl = getProductShareUrl(p);
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard
       .writeText(shareUrl)
-      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}"!`))
+      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}" (?sp=${p.ma_sp})!`))
       .catch(() => prompt("Sao chép link sản phẩm:", shareUrl));
   } else {
     prompt("Sao chép link sản phẩm:", shareUrl);
@@ -819,7 +873,8 @@ async function loadStoreProducts() {
 
     if (!sharedProductHandled) {
       sharedProductHandled = true;
-      const sharedCode = new URLSearchParams(window.location.search).get("product");
+      const params = new URLSearchParams(window.location.search);
+      const sharedCode = params.get("sp") || params.get("product");
       if (sharedCode) {
         const matched = storeProducts.find(
           (item) => item.ma_sp.toLowerCase() === sharedCode.trim().toLowerCase()
@@ -1037,6 +1092,56 @@ function renderPagination(totalItems, totalPages, fromIdx, toIdx) {
   controlsEl.innerHTML = html;
 }
 
+function toggleDetailZoom(event) {
+  if (event) event.stopPropagation();
+  const media = document.getElementById("detailZoomStage");
+  const btn = document.getElementById("detailZoomToggleBtn");
+  if (!media) return;
+  const next = !media.classList.contains("is-zoomed");
+  media.classList.toggle("is-zoomed", next);
+  if (btn) btn.textContent = next ? "🔍 Thu gọn" : "🔍 Phóng to 2x";
+}
+
+function moveDetailZoomLens(event) {
+  const media = document.getElementById("detailZoomStage");
+  if (!media || !media.classList.contains("is-zoomed")) return;
+  const rect = media.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+  media.style.setProperty("--zoom-x", `${x.toFixed(1)}%`);
+  media.style.setProperty("--zoom-y", `${y.toFixed(1)}%`);
+}
+
+let activeDetailGallerySlides = [];
+
+function selectDetailGallerySlide(index) {
+  const slide = activeDetailGallerySlides[index];
+  const stage = document.getElementById("detailZoomStage");
+  const captionSub = document.getElementById("detailGallerySlideLabel");
+  if (!slide || !stage) return;
+
+  stage.classList.remove("is-zoomed");
+  const btn = document.getElementById("detailZoomToggleBtn");
+  if (btn) btn.textContent = "🔍 Phóng to 2x";
+
+  const img = stage.querySelector("img");
+  if (img) {
+    if (slide.showImage && slide.src) {
+      img.src = slide.src;
+      img.style.display = "block";
+      stage.style.setProperty("--img-pos", slide.pos || "center 15%");
+      stage.style.setProperty("--base-scale", String(slide.scale || 1));
+    } else {
+      img.style.display = "none";
+    }
+  }
+  if (captionSub) captionSub.textContent = slide.caption || "";
+  document.querySelectorAll("#detailGalleryThumbs .detail-thumb-btn").forEach((el, idx) => {
+    el.classList.toggle("active", idx === index);
+  });
+}
+
 function openProductDetail(productId) {
   const p =
     storeProducts.find((item) => item.id === productId) ||
@@ -1049,11 +1154,60 @@ function openProductDetail(productId) {
   const outOfStock = p.so_luong_ton <= 0;
   const liked = isWishlisted(p.id);
   const hex = escapeHtml(p.mau_hex || "#8b1e24");
-  const imgHtml = p.image_url
-    ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
+  const hasPhoto = Boolean(p.image_url);
+  const safeImg = escapeHtml(p.image_url || "");
+  const shareUrl = getProductShareUrl(p);
+
+  activeDetailGallerySlides = [
+    {
+      label: "Toàn dáng",
+      caption: `${p.ma_sp} • Toàn dáng 3:4`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 15%",
+      scale: 1,
+    },
+    {
+      label: "Cận cổ áo",
+      caption: `${p.ma_sp} • Cận họa tiết cổ & ngực`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 24%",
+      scale: 1.38,
+    },
+    {
+      label: "Tà & chất vải",
+      caption: `${p.chat_lieu || "Lụa tơ tằm"} • ${p.mau_sac || ""}`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 72%",
+      scale: 1.28,
+    },
+  ];
+
+  const imgHtml = hasPhoto
+    ? `<img src="${safeImg}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
     : "";
 
+  const thumbsHtml = activeDetailGallerySlides
+    .map(
+      (s, idx) => `
+      <button type="button" class="detail-thumb-btn ${idx === 0 ? "active" : ""}" onclick="selectDetailGallerySlide(${idx})">
+        <div class="detail-thumb-visual" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+          ${
+            s.showImage && safeImg
+              ? `<img src="${safeImg}" alt="${escapeHtml(s.label)}" style="object-position:${s.pos};transform:scale(${s.scale});" onerror="this.style.display='none'" />`
+              : `<span>${escapeHtml(p.ma_sp)}</span>`
+          }
+        </div>
+        <span class="detail-thumb-label">${escapeHtml(s.label)}</span>
+      </button>
+    `
+    )
+    .join("");
+
   const chosenSize = getSelectedSize(p);
+  const customMeasure = customMeasurementsByProduct[p.id] || {};
   const sizeRowsHtml = SIZE_GUIDE_ROWS.map((row) => {
     const isCurrent = row.size.toUpperCase() === chosenSize.toUpperCase();
     return `
@@ -1063,23 +1217,30 @@ function openProductDetail(productId) {
         <td>${row.weight}</td>
         <td>${row.bust}</td>
         <td>${row.waist}</td>
+        <td>${row.hip}</td>
       </tr>
     `;
   }).join("");
 
   const detailSizePillsHtml = AVAILABLE_SIZES.map((sz) => {
     const isSel = chosenSize === sz;
-    return `<button type="button" data-size="${sz}" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${sz}</button>`;
+    return `<button type="button" data-size="${sz}" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${getSizeDisplayLabel(sz)}</button>`;
   }).join("");
 
   document.getElementById("productDetailContent").innerHTML = `
     <div class="detail-layout">
-      <div class="detail-media" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
-        ${imgHtml}
-        <div class="product-visual-overlay"></div>
-        <div class="detail-media-caption">
-          <div style="font-size:12px;font-family:'Be Vietnam Pro',sans-serif;opacity:0.85;">${escapeHtml(p.ma_sp)} • ${escapeHtml(p.loai_sp)}</div>
-          <div>${escapeHtml(p.mau_sac)}</div>
+      <div class="detail-gallery-col">
+        <div id="detailZoomStage" class="detail-media" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);" onclick="toggleDetailZoom(event)" onmousemove="moveDetailZoomLens(event)" onmouseleave="if(this.classList.contains('is-zoomed')) toggleDetailZoom()">
+          <button id="detailZoomToggleBtn" type="button" class="detail-zoom-btn" onclick="toggleDetailZoom(event)">🔍 Phóng to 2x</button>
+          ${imgHtml}
+          <div class="product-visual-overlay"></div>
+          <div class="detail-media-caption">
+            <div id="detailGallerySlideLabel" style="font-size:12px;font-family:'Be Vietnam Pro',sans-serif;opacity:0.9;">${escapeHtml(p.ma_sp)} • Toàn dáng 3:4</div>
+            <div>${escapeHtml(p.mau_sac)}</div>
+          </div>
+        </div>
+        <div id="detailGalleryThumbs" class="detail-gallery-thumbs" aria-label="Bộ ảnh góc nhìn sản phẩm">
+          ${thumbsHtml}
         </div>
       </div>
       <div class="detail-info">
@@ -1095,7 +1256,7 @@ function openProductDetail(productId) {
         </div>
         <div class="detail-specs">
           <div><strong>Mã SP:</strong> ${escapeHtml(p.ma_sp)}</div>
-          <div><strong>Size mặc định:</strong> ${escapeHtml(p.kich_co)}</div>
+          <div><strong>Size chuẩn:</strong> ${escapeHtml(p.kich_co)}</div>
           <div><strong>Chất liệu:</strong> ${escapeHtml(p.chat_lieu)}</div>
           <div><strong>Màu sắc:</strong> ${escapeHtml(p.mau_sac)}</div>
         </div>
@@ -1104,12 +1265,39 @@ function openProductDetail(productId) {
         </p>
 
         <div id="detailSizePicker" class="size-picker-row" style="margin-bottom:2px;">
-          <span class="size-picker-label">Chọn size đặt mua:</span>
+          <span class="size-picker-label">Chọn size / may đo:</span>
           ${detailSizePillsHtml}
         </div>
 
+        <div id="customMeasureBox" class="custom-measure-box ${chosenSize === "May đo" ? "open" : ""}">
+          <div class="custom-measure-title">✂️ Nhập số đo riêng của bạn (đính kèm trực tiếp vào đơn hàng)</div>
+          <div class="measure-inputs" style="margin-bottom:6px;">
+            <div>
+              <label for="cmHeight">Cao (cm)</label>
+              <input id="cmHeight" type="number" min="130" max="200" placeholder="160" value="${escapeHtml(customMeasure.height || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmWeight">Nặng (kg)</label>
+              <input id="cmWeight" type="number" min="30" max="120" placeholder="52" value="${escapeHtml(customMeasure.weight || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmBust">Ngực (cm)</label>
+              <input id="cmBust" type="number" min="65" max="130" placeholder="86" value="${escapeHtml(customMeasure.bust || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmWaist">Eo (cm)</label>
+              <input id="cmWaist" type="number" min="50" max="115" placeholder="68" value="${escapeHtml(customMeasure.waist || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmHip">Mông (cm)</label>
+              <input id="cmHip" type="number" min="70" max="140" placeholder="92" value="${escapeHtml(customMeasure.hip || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+          </div>
+          <input id="cmNote" type="text" maxlength="160" placeholder="Ghi chú riêng (VD: tay lỡ 40cm, tà qua mắt cá...)" value="${escapeHtml(customMeasure.note || "")}" oninput="syncCustomMeasureInputs(${p.id})" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;font-family:inherit;font-size:12px;background:#fff;" />
+        </div>
+
         <div class="measure-advisor">
-          <div class="measure-advisor-title">✨ Gợi ý chọn size theo số đo của bạn</div>
+          <div class="measure-advisor-title">✨ Tư vấn chọn size theo số đo (Cao / Nặng / 3 vòng)</div>
           <div class="measure-inputs">
             <div>
               <label for="mHeight">Chiều cao (cm)</label>
@@ -1127,9 +1315,13 @@ function openProductDetail(productId) {
               <label for="mWaist">Vòng eo (cm)</label>
               <input id="mWaist" type="number" min="50" max="115" placeholder="68" />
             </div>
+            <div>
+              <label for="mHip">Vòng mông (cm)</label>
+              <input id="mHip" type="number" min="70" max="140" placeholder="92" />
+            </div>
           </div>
           <button type="button" class="btn btn-gold btn-sm" onclick="suggestSizeByMeasurements(${p.id})">
-            📏 Tư vấn & chọn size phù hợp
+            📏 Tư vấn &amp; chọn size phù hợp
           </button>
           <div id="measureResult" class="measure-result"></div>
         </div>
@@ -1145,18 +1337,26 @@ function openProductDetail(productId) {
                   <th>Cân nặng</th>
                   <th>Vòng ngực</th>
                   <th>Vòng eo</th>
+                  <th>Vòng mông</th>
                 </tr>
               </thead>
               <tbody>${sizeRowsHtml}</tbody>
             </table>
           </div>
         </div>
+
+        <div class="share-link-bar">
+          <span style="font-size:12px;font-weight:700;color:var(--crimson);white-space:nowrap;">🔗 Link chia sẻ:</span>
+          <input id="detailShareLinkInput" type="text" readonly value="${escapeHtml(shareUrl)}" aria-label="Link chia sẻ sản phẩm" onclick="this.select()" />
+          <button type="button" class="btn btn-outline btn-sm" onclick="shareProduct(${p.id})">Sao chép</button>
+        </div>
+
         <div class="detail-actions">
           <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
             ${liked ? "❤️ Đã thích" : "🤍 Yêu thích"}
           </button>
           <button type="button" class="btn btn-outline" onclick="shareProduct(${p.id})">
-            🔗 Chia sẻ
+            🔗 Chia sẻ (?sp=${escapeHtml(p.ma_sp)})
           </button>
           <button type="button" class="btn btn-outline" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
             + Thêm vào giỏ
@@ -1168,18 +1368,26 @@ function openProductDetail(productId) {
 
         <div class="reviews-section">
           <div class="reviews-head">
-            <h4>⭐ Đánh giá từ khách hàng</h4>
+            <h4>⭐ Đánh giá 1–5 sao từ khách hàng</h4>
             <span id="detailReviewSummary" style="font-size:12px;color:var(--muted);">Đang tải đánh giá...</span>
+          </div>
+          <div id="detailReviewBoxHero" class="review-summary-box" style="display:none;">
+            <span id="detailReviewScoreBig" class="review-score-big">5.0</span>
+            <div>
+              <div id="detailReviewStarsBig" class="review-stars">★★★★★</div>
+              <div id="detailReviewCountLabel" style="font-size:11.5px;color:var(--muted);"></div>
+            </div>
           </div>
           <form class="review-form" onsubmit="submitProductReview(event, ${p.id})">
             <div class="star-picker" id="reviewStarPicker">
-              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chọn sao:</span>
+              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chấm điểm:</span>
               ${[1, 2, 3, 4, 5]
                 .map(
                   (n) =>
-                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" onclick="setReviewStars(${n})">★</button>`
+                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" aria-label="Chấm ${n} sao" onclick="setReviewStars(${n})">★</button>`
                 )
                 .join("")}
+              <span id="reviewStarLabel" class="star-picker-label">Tuyệt vời (5/5)</span>
             </div>
             <div class="grid-2" style="margin-bottom:8px;">
               <input id="rvName" type="text" required placeholder="Tên của bạn *" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
@@ -1198,16 +1406,27 @@ function openProductDetail(productId) {
   loadProductReviews(p.id);
 }
 
+const STAR_LABELS = {
+  1: "Chưa hài lòng (1/5)",
+  2: "Tạm được (2/5)",
+  3: "Bình thường (3/5)",
+  4: "Hài lòng (4/5)",
+  5: "Tuyệt vời (5/5)",
+};
+
 function setReviewStars(starCount) {
   selectedReviewStars = starCount;
   document.querySelectorAll("#reviewStarPicker .star-btn").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.star) <= starCount);
   });
+  const labelEl = document.getElementById("reviewStarLabel");
+  if (labelEl) labelEl.textContent = STAR_LABELS[starCount] || `${starCount}/5`;
 }
 
 async function loadProductReviews(productId) {
   const summaryEl = document.getElementById("detailReviewSummary");
   const listEl = document.getElementById("detailReviewList");
+  const heroBox = document.getElementById("detailReviewBoxHero");
   if (!summaryEl || !listEl) return;
 
   try {
@@ -1217,6 +1436,20 @@ async function loadProductReviews(productId) {
       data.review_count > 0
         ? `<strong style="color:#b45309;">⭐ ${data.avg_rating}/5</strong> (${data.review_count} lượt đánh giá)`
         : "Chưa có đánh giá nào — hãy là người đầu tiên!";
+
+    if (heroBox) {
+      if (data.review_count > 0) {
+        heroBox.style.display = "flex";
+        const scoreEl = document.getElementById("detailReviewScoreBig");
+        const starsEl = document.getElementById("detailReviewStarsBig");
+        const countEl = document.getElementById("detailReviewCountLabel");
+        if (scoreEl) scoreEl.textContent = Number(data.avg_rating).toFixed(1);
+        if (starsEl) starsEl.textContent = renderStarsText(data.avg_rating);
+        if (countEl) countEl.textContent = `Dựa trên ${data.review_count} đánh giá thực tế`;
+      } else {
+        heroBox.style.display = "none";
+      }
+    }
 
     if (!reviews.length) {
       listEl.innerHTML = `<div class="empty-state-inline"><span>✨</span><span>Chưa có nhận xét nào cho mẫu áo dài này — hãy là người đầu tiên!</span></div>`;
@@ -1574,6 +1807,7 @@ function addToCart(productId, openImmediately = false) {
   }
 
   const chosenSize = getSelectedSize(prod);
+  const customMeasureText = chosenSize === "May đo" ? formatCustomMeasureSummary(prod.id) : "";
   const currentProductTotal = getCartProductTotalQty(productId);
   if (currentProductTotal >= prod.so_luong_ton) {
     showToast(`Bạn đã chọn tối đa số lượng tồn kho (${prod.so_luong_ton}) của mẫu này.`, "error");
@@ -1587,6 +1821,7 @@ function addToCart(productId, openImmediately = false) {
     existing.so_luong += 1;
     existing.max_stock = prod.so_luong_ton;
     existing.gia_ban = prod.gia_ban;
+    if (customMeasureText) existing.so_do_rieng = customMeasureText;
     existing.out_of_stock = false;
     existing.unavailable = false;
     existing.warning = "";
@@ -1596,6 +1831,7 @@ function addToCart(productId, openImmediately = false) {
       ma_sp: prod.ma_sp,
       ten_sp: prod.ten_sp,
       kich_co: chosenSize,
+      so_do_rieng: customMeasureText,
       mau_sac: prod.mau_sac,
       gia_ban: prod.gia_ban,
       so_luong: 1,
@@ -1853,6 +2089,7 @@ function renderCart() {
           <div>
             <div class="cart-item-title">${escapeHtml(item.ten_sp)}</div>
             <div class="cart-item-sub">${escapeHtml(item.ma_sp)} • Size ${escapeHtml(item.kich_co)} • ${escapeHtml(item.mau_sac)}</div>
+            ${item.so_do_rieng ? `<div style="font-size:11.5px;color:var(--crimson);margin-top:2px;">✂️ ${escapeHtml(item.so_do_rieng)}</div>` : ""}
             <div class="cart-item-price">${fmtMoney(item.gia_ban * item.so_luong)}</div>
             ${priceNote}
             ${stockNote}
@@ -1977,6 +2214,12 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
   const discount = Math.min(appliedVoucher.discount || 0, subtotal);
   const finalTotal = Math.max(0, subtotal - discount) + shippingFee;
 
+  const customMeasureNotes = cart
+    .filter((i) => i.so_do_rieng)
+    .map((i) => `[Số đo riêng ${i.ma_sp}: ${i.so_do_rieng}]`)
+    .join(" | ");
+  const combinedNote = [customMeasureNotes, ghiChu].filter(Boolean).join(" — ");
+
   pendingCheckoutPayload = {
     ho_ten: hoTen,
     so_dien_thoai: phoneNormalized,
@@ -1985,7 +2228,7 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     phuong_thuc_tt: phuongThucTt,
     goi_qua: goiQua,
     loi_chuc_thiep: loiChucThiep,
-    ghi_chu: ghiChu,
+    ghi_chu: combinedNote,
     ma_giam_gia: appliedVoucher.code || "",
     items: cart.map((i) => ({ product_id: i.product_id, so_luong: i.so_luong, kich_co: i.kich_co })),
   };
