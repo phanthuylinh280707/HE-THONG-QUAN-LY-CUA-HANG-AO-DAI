@@ -284,3 +284,47 @@ def test_online_checkout_creates_order_and_deducts_stock(client):
     with aodai_app.app.app_context():
         product = db.session.get(AoDaiProduct, p1["id"])
         assert product.so_luong_ton == stock_before - qty
+def test_pos_order_creates_stock_log(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+    stock_before = product["so_luong_ton"]
+    quantity = 2
+
+    response = client.post(
+        "/api/orders",
+        json={
+            "items": [
+                {
+                    "product_id": product["id"],
+                    "so_luong": quantity,
+                }
+            ],
+            "ten_khach_hang": "Khach kiem thu POS",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["success"] is True
+
+    order = data["order"]
+
+    updated_product = db.session.get(AoDaiProduct, product["id"])
+    assert updated_product.so_luong_ton == stock_before - quantity
+
+    stock_log = StockLog.query.filter_by(
+        ma_tham_chieu=order["ma_don_hang"],
+        loai_bien_dong="BAN_TAI_QUAY",
+    ).first()
+
+    assert stock_log is not None
+    assert stock_log.product_id == product["id"]
+    assert stock_log.so_luong_thay_doi == -quantity
+    assert stock_log.ton_truoc == stock_before
+    assert stock_log.ton_sau == stock_before - quantity
