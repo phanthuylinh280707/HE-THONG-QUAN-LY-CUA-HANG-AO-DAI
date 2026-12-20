@@ -2,7 +2,7 @@
 Công cụ & Blueprint quản lý, thêm ảnh minh họa cho từng bộ Áo Dài (1 file độc lập).
 
 Tính năng:
-  - Upload ảnh trực tiếp từ máy tính (.jpg, .jpeg, .png, .webp, .gif, .svg, tối đa 5MB)
+  - Upload ảnh trực tiếp từ máy tính (.jpg, .jpeg, .png, .webp, .gif, .svg, tối đa 2MB)
     vào thư mục `static/images/aodai/` và tự động lưu `image_url` vào DB.
   - Gán ảnh minh họa bằng đường dẫn URL (`http://`, `https://`, `/static/...`).
   - Tự động tạo ảnh minh họa SVG theo đúng màu sắc, chất liệu, mã SP cho các bộ áo dài chưa có ảnh.
@@ -43,7 +43,7 @@ from models import AoDaiProduct, db
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "static" / "images" / "aodai"
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 
 ao_dai_image_bp = Blueprint("ao_dai_image_manager", __name__)
 
@@ -108,7 +108,7 @@ def save_uploaded_file_for_product(product: AoDaiProduct, file_storage) -> str:
     if not content:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_UPLOAD_BYTES:
-        raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+        raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
 
     _ensure_upload_dir()
     ext = Path(filename).suffix.lower()
@@ -148,7 +148,7 @@ def assign_image_from_source(product: AoDaiProduct, source: str) -> str:
     if not _is_allowed_filename(local_path.name):
         raise ValueError("Chỉ hỗ trợ file ảnh .jpg, .jpeg, .png, .webp, .gif hoặc .svg.")
     if local_path.stat().st_size > MAX_UPLOAD_BYTES:
-        raise ValueError("Dung lượng file ảnh vượt quá 5MB.")
+        raise ValueError("Dung lượng file ảnh vượt quá 2MB.")
 
     _ensure_upload_dir()
     safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
