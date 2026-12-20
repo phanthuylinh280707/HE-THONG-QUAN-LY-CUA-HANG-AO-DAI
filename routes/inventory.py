@@ -24,7 +24,7 @@ inventory_bp = Blueprint("inventory", __name__)
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "static" / "images" / "aodai"
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
-MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
 
 
@@ -40,7 +40,7 @@ def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
     if not content:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_IMAGE_UPLOAD_BYTES:
-        raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+        raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (code_hint or "aodai")).lower() or "aodai"
