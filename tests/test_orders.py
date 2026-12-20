@@ -417,11 +417,31 @@ def test_restore_cancelled_pos_order_deducts_stock_again(client):
     assert stock_log is not None
     assert stock_log.so_luong_thay_doi == -quantity
     assert stock_log.ton_sau == stock_before - quantity
-    def test_get_nonexistent_order_returns_404(client):
-        login_admin(client)
+def test_get_nonexistent_order_returns_404(client):
+    login_admin(client)
 
-        response = client.get("/api/orders/999999")
+    response = client.get("/api/orders/999999")
 
-        assert response.status_code == 404
-        data = response.get_json()
-        assert data["success"] is False
+    assert response.status_code == 404
+    assert response.get_json()["success"] is False
+
+
+def test_pos_order_rejects_discount_greater_than_total(client):
+    login_admin(client)
+
+    product = client.get("/api/products").get_json()["products"][0]
+
+    response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test giam gia",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": product["gia_ban"] + 1000,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
