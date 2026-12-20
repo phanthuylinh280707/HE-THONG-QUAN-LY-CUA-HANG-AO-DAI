@@ -585,3 +585,13 @@ def test_store_order_lookup_by_phone(client):
         item["ma_don_hang"] == order["ma_don_hang"]
         for item in data["orders"]
     )
+def test_store_order_lookup_returns_empty_list_for_unknown_query(client):
+    response = client.get(
+        "/api/store/orders/lookup",
+        query_string={"q": "UNKNOWN_ORDER_999"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["orders"] == []
