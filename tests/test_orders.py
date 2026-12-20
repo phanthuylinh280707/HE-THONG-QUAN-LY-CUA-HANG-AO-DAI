@@ -370,4 +370,50 @@ def test_admin_cancel_pos_order_restores_stock_and_logs(client):
     assert stock_log is not None
     assert stock_log.so_luong_thay_doi == quantity
     assert stock_log.ton_sau == stock_before
-    
+def test_restore_cancelled_pos_order_deducts_stock_again(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+    stock_before = product["so_luong_ton"]
+    quantity = 2
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": quantity}],
+            "ten_khach_hang": "Khach khoi phuc POS",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đã hủy"},
+    )
+
+    restore_response = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Chờ xác nhận"},
+    )
+
+    assert restore_response.status_code == 200
+    assert restore_response.get_json()["success"] is True
+
+    product_after_restore = db.session.get(AoDaiProduct, product["id"])
+    assert product_after_restore.so_luong_ton == stock_before - quantity
+
+    stock_log = StockLog.query.filter_by(
+        ma_tham_chieu=order["ma_don_hang"],
+        loai_bien_dong="BAN_TAI_QUAY",
+    ).order_by(StockLog.id.desc()).first()
+
+    assert stock_log is not None
+    assert stock_log.so_luong_thay_doi == -quantity
+    assert stock_log.ton_sau == stock_before - quantity
