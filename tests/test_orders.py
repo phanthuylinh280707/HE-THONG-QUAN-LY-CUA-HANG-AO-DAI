@@ -445,3 +445,153 @@ def test_pos_order_rejects_discount_greater_than_total(client):
 
     assert response.status_code == 400
     assert response.get_json()["success"] is False
+def test_get_orders_returns_list(client):
+    login_admin(client)
+
+    response = client.get("/api/orders")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "orders" in data
+    assert isinstance(data["orders"], list)
+
+
+def test_get_order_detail_returns_order_and_items(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test chi tiet",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.get(f"/api/orders/{order['id']}")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["order"]["id"] == order["id"]
+    assert len(data["order"]["items"]) == 1
+def test_update_order_status_success(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test cap nhat trang thai",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đã hủy"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["order"]["trang_thai"] == "Đã hủy"
+def test_store_order_lookup_by_order_code(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test tracking",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.get(
+        "/api/store/orders/lookup",
+        query_string={"q": order["ma_don_hang"]},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert len(data["orders"]) >= 1
+    assert data["orders"][0]["ma_don_hang"] == order["ma_don_hang"]
+
+
+def test_store_order_lookup_requires_query(client):
+    response = client.get("/api/store/orders/lookup")
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+def test_store_order_lookup_by_phone(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test tracking phone",
+            "so_dien_thoai_nhan": "0912345678",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    response = client.get(
+        "/api/store/orders/lookup",
+        query_string={"q": "0912345678"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert any(
+        item["ma_don_hang"] == order["ma_don_hang"]
+        for item in data["orders"]
+    )
+def test_store_order_lookup_returns_empty_list_for_unknown_query(client):
+    response = client.get(
+        "/api/store/orders/lookup",
+        query_string={"q": "UNKNOWN_ORDER_999"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["orders"] == []
