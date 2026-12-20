@@ -3532,20 +3532,59 @@ async function loadAdminVouchers() {
     const data = await apiFetch("/api/admin/vouchers");
     adminVouchers = data.vouchers || [];
     const tbody = document.getElementById("adminVouchersBody");
+    const statsEl = document.getElementById("voucherAdminStats");
     if (!tbody) return;
+
+    if (statsEl) {
+      const cntActive = adminVouchers.filter((v) => v.status_code === "active").length;
+      const cntAlmost = adminVouchers.filter((v) => v.status_code === "almost_exhausted").length;
+      const cntExpired = adminVouchers.filter((v) => v.status_code === "expired" || v.status_code === "exhausted").length;
+      statsEl.innerHTML = `
+        <span class="badge badge-ok">Còn hiệu lực: ${cntActive}</span>
+        <span class="badge badge-warn">Sắp hết lượt: ${cntAlmost}</span>
+        <span class="badge badge-err">Hết hạn / Hết lượt: ${cntExpired}</span>
+      `;
+    }
+
     if (!adminVouchers.length) {
       tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Chưa có mã giảm giá nào.</td></tr>`;
       return;
     }
 
+    const badgeClassMap = {
+      active: "badge-ok",
+      almost_exhausted: "badge-warn",
+      exhausted: "badge-err",
+      expired: "badge-err",
+      inactive: "badge-err",
+    };
+
     tbody.innerHTML = adminVouchers
       .map((v) => {
-        let badge = `<span class="badge badge-ok">Đang hoạt động</span>`;
-        if (!v.is_active) badge = `<span class="badge badge-err">Tạm ngưng</span>`;
-        else if (v.is_expired) badge = `<span class="badge badge-warn">Đã hết hạn</span>`;
-        else if (v.is_exhausted) badge = `<span class="badge badge-warn">Đã hết lượt</span>`;
+        const statusCode = v.status_code || (!v.is_active ? "inactive" : v.is_expired ? "expired" : v.is_exhausted ? "exhausted" : v.is_almost_exhausted ? "almost_exhausted" : "active");
+        const statusLabel = v.status_label || (statusCode === "active" ? "Còn hiệu lực" : statusCode === "almost_exhausted" ? "Sắp hết lượt" : statusCode === "expired" ? "Hết hạn" : statusCode === "exhausted" ? "Hết lượt" : "Tạm ngưng");
+        const badge = `<span class="badge ${badgeClassMap[statusCode] || "badge-info"}">${escapeHtml(statusLabel)}</span>`;
 
-        const usageText = v.usage_limit != null ? `${v.used_count} / ${v.usage_limit}` : `${v.used_count} / ∞`;
+        const used = Number(v.usage_count ?? v.used_count ?? 0);
+        let usageHtml = "";
+        if (v.usage_limit != null && v.usage_limit > 0) {
+          const pct = Math.min(100, Math.round(Number(v.usage_percent ?? (used / v.usage_limit) * 100)));
+          const barState = pct >= 100 ? "full" : pct >= 80 || (v.remaining_uses != null && v.remaining_uses <= 5) ? "warn" : "ok";
+          usageHtml = `
+            <div class="voucher-progress-wrap">
+              <div class="voucher-progress-head">
+                <strong>${used} / ${v.usage_limit}</strong>
+                <span>${pct}%</span>
+              </div>
+              <div class="voucher-progress-track">
+                <div class="voucher-progress-fill ${barState}" style="width:${pct}%;"></div>
+              </div>
+            </div>
+          `;
+        } else {
+          usageHtml = `<div class="voucher-unlimited"><strong>${used}</strong> / ∞ <small>(Không giới hạn)</small></div>`;
+        }
+
         const expText = v.expires_date || "Không giới hạn";
         return `
           <tr>
@@ -3557,7 +3596,7 @@ async function loadAdminVouchers() {
                 ${v.min_order > 0 ? ` • Đơn từ ${fmtMoney(v.min_order)}` : ""}
               </small>
             </td>
-            <td>${usageText}</td>
+            <td>${usageHtml}</td>
             <td>${escapeHtml(expText)}</td>
             <td>${badge}</td>
             <td>
