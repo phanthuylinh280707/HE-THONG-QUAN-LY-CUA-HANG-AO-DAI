@@ -1365,6 +1365,10 @@ def _ensure_missing_columns():
                 with db.engine.begin() as conn:
                     if "phi_ship" not in order_cols:
                         conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
+                    if "vat_rate" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} vat_rate FLOAT NOT NULL DEFAULT 0"))
+                    if "thue_vat" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} thue_vat FLOAT NOT NULL DEFAULT 0"))
                     if "goi_qua" not in order_cols:
                         conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} goi_qua {bool_type} NOT NULL DEFAULT {bool_default}"))
                     if "loi_chuc_thiep" not in order_cols:

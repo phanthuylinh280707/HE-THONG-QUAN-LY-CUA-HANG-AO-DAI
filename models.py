@@ -177,6 +177,8 @@ class Order(db.Model):
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
     phi_ship = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    thue_vat = db.Column(db.Float, nullable=False, default=0.0)
     thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
     phuong_thuc_tt = db.Column(
         db.Unicode(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
@@ -214,6 +216,8 @@ class Order(db.Model):
             "giam_gia": self.giam_gia,
             "ma_giam_gia": self.ma_giam_gia or "",
             "phi_ship": float(self.phi_ship or 0.0),
+            "vat_rate": float(self.vat_rate or 0.0),
+            "thue_vat": float(self.thue_vat or 0.0),
             "thanh_toan": self.thanh_toan,
             "phuong_thuc_tt": self.phuong_thuc_tt,
             "kenh_ban": self.kenh_ban,
