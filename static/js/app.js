@@ -3022,37 +3022,124 @@ function updateProductModalImagePreview() {
   setProductModalPreviewSrc(urlVal);
 }
 
-function onProductModalFileChange(event) {
-  const file = event.target?.files?.[0];
+const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
+const TARGET_PRODUCT_IMAGE_BYTES = 1.8 * 1024 * 1024;
+
+async function compressProductImage(file) {
+  const rasterTypes = ["image/jpeg", "image/png", "image/webp"];
+
+  // GIF và SVG giữ nguyên định dạng.
+  if (!rasterTypes.includes(file.type)) {
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new Error("Ảnh GIF hoặc SVG không được vượt quá 2MB.");
+    }
+    return file;
+  }
+
+  if (file.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+    return file;
+  }
+
+  const imageUrl = URL.createObjectURL(file);
+
+  try {
+    const img = new Image();
+
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error("Không thể đọc ảnh đã chọn."));
+      img.src = imageUrl;
+    });
+
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+
+    let result = null;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      result = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/webp", 0.9 - attempt * 0.06);
+      });
+
+      if (result && result.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+        break;
+      }
+
+      scale *= 0.85;
+    }
+
+    if (!result || result.size > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+    }
+
+    const newName = file.name.replace(/\.[^.]+$/, "") + ".webp";
+
+    return new File([result], newName, {
+      type: "image/webp",
+      lastModified: Date.now()
+    });
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
+async function onProductModalFileChange(event) {
+  const input = event.target;
+  const file = input.files?.[0];
   const fileNameEl = document.getElementById("pmImageFileName");
+
   revokeModalPreviewUrl();
+
   if (!file) {
     pendingModalImageFile = null;
     if (fileNameEl) fileNameEl.textContent = "";
     updateProductModalImagePreview();
     return;
   }
+
   const allowedExt = /\.(jpg|jpeg|png|webp|gif|svg)$/i;
+
   if (!allowedExt.test(file.name)) {
-    showToast("Chỉ hỗ trợ ảnh .jpg, .jpeg, .png, .webp, .gif hoặc .svg.", "error");
-    event.target.value = "";
+    showToast("Chỉ hỗ trợ JPG, PNG, WEBP, GIF hoặc SVG.", "error");
+    input.value = "";
     pendingModalImageFile = null;
-    if (fileNameEl) fileNameEl.textContent = "";
-    updateProductModalImagePreview();
     return;
   }
-  if (file.size > 5 * 1024 * 1024) {
-    showToast("Dung lượng ảnh vượt quá giới hạn 5MB.", "error");
-    event.target.value = "";
+
+  try {
+    if (fileNameEl) {
+      fileNameEl.textContent = "Đang tối ưu dung lượng ảnh...";
+    }
+
+    pendingModalImageFile = await compressProductImage(file);
+
+    pendingModalPreviewUrl = URL.createObjectURL(pendingModalImageFile);
+
+    const originalSize = (file.size / 1024 / 1024).toFixed(2);
+    const finalSize = (pendingModalImageFile.size / 1024 / 1024).toFixed(2);
+
+    if (fileNameEl) {
+      fileNameEl.textContent =
+        `Đã chọn: ${pendingModalImageFile.name} (${originalSize}MB → ${finalSize}MB)`;
+    }
+
+    setProductModalPreviewSrc(pendingModalPreviewUrl);
+
+  } catch (err) {
     pendingModalImageFile = null;
+    input.value = "";
+
     if (fileNameEl) fileNameEl.textContent = "";
+
+    showToast(err.message || "Không thể xử lý ảnh.", "error");
     updateProductModalImagePreview();
-    return;
   }
-  pendingModalImageFile = file;
-  pendingModalPreviewUrl = URL.createObjectURL(file);
-  if (fileNameEl) fileNameEl.textContent = `Đã chọn: ${file.name}`;
-  setProductModalPreviewSrc(pendingModalPreviewUrl);
 }
 
 function clearProductModalImage() {
@@ -3334,7 +3421,7 @@ function handleFolderImagesSelected(event) {
 
   let skippedCount = 0;
   files.forEach((file, idx) => {
-    if (!allowedExt.test(file.name) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+    if (!allowedExt.test(file.name) || file.size === 0) {
       skippedCount += 1;
       return;
     }
@@ -3355,7 +3442,7 @@ function handleFolderImagesSelected(event) {
   if (summaryEl) {
     const matchedCount = folderImageRows.filter((r) => r.matchedProductId).length;
     summaryEl.textContent = folderImageRows.length
-      ? `Tìm thấy ${folderImageRows.length} ảnh hợp lệ (${matchedCount} khớp mã SP${skippedCount ? `, bỏ qua ${skippedCount} file khác/quá 5MB` : ""})`
+      ? `Tìm thấy ${folderImageRows.length} ảnh hợp lệ (${matchedCount} khớp mã SP${skippedCount ? `, bỏ qua ${skippedCount} file không hợp lệ` : ""})`
       : "Không tìm thấy file ảnh hợp lệ nào trong lựa chọn.";
   }
 
@@ -3450,13 +3537,17 @@ function toggleAllFolderImageRows(checked) {
 }
 
 async function uploadSelectedFolderImages() {
-  const targets = folderImageRows.filter((r) => r.selected && r.matchedProductId);
+  const targets = folderImageRows.filter(
+    (r) => r.selected && r.matchedProductId
+  );
+
   if (!targets.length) {
     showToast("Vui lòng chọn ít nhất 1 ảnh đã gán sản phẩm.", "error");
     return;
   }
 
   const uploadBtn = document.getElementById("btnUploadFolderImages");
+
   if (uploadBtn) {
     uploadBtn.disabled = true;
     uploadBtn.textContent = "⏳ Đang tải ảnh lên...";
@@ -3466,34 +3557,50 @@ async function uploadSelectedFolderImages() {
   let failCount = 0;
 
   for (const row of targets) {
-    const formData = new FormData();
-    formData.append("image", row.file);
     try {
-      const res = await fetch(`/api/products/${row.matchedProductId}/image`, {
-        method: "POST",
-        credentials: "same-origin",
-        body: formData,
-      });
+      // Nén ảnh trước khi tải lên
+      const compressedFile = await compressProductImage(row.file);
+
+      const formData = new FormData();
+      formData.append("image", compressedFile);
+
+      const res = await fetch(
+        `/api/products/${row.matchedProductId}/image`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          body: formData,
+        }
+      );
+
       const data = await res.json().catch(() => ({}));
+
       if (!res.ok || !data.success) {
         throw new Error(data.message || "Lỗi tải ảnh");
       }
+
       row.status = "done";
       row.statusText = "Đã cập nhật";
       row.selected = false;
-      okCount += 1;
+      okCount++;
+
     } catch (err) {
       row.status = "error";
-      row.statusText = "Lỗi tải lên";
-      failCount += 1;
+      row.statusText = err.message || "Lỗi tải lên";
+      failCount++;
     }
+
     renderFolderImageTable();
   }
 
   if (okCount > 0) {
-    showToast(`Đã cập nhật thành công ${okCount} ảnh sản phẩm!${failCount ? ` (${failCount} lỗi)` : ""}`);
+    showToast(
+      `Đã cập nhật thành công ${okCount} ảnh sản phẩm!${failCount ? ` (${failCount} lỗi)` : ""}`
+    );
+
     await refreshAdminData();
     await loadStoreProducts();
+
   } else if (failCount > 0) {
     showToast(`Không thể tải ${failCount} ảnh lên.`, "error");
   }
