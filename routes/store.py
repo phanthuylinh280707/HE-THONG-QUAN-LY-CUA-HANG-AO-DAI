@@ -483,8 +483,16 @@ def api_store_checkout():
     phuong_thuc_tt = _safe_str(data.get("phuong_thuc_tt")) or PAYMENT_METHODS[0]
     ghi_chu = _safe_str(data.get("ghi_chu"))
     voucher_code = _safe_str(data.get("ma_giam_gia"))
-    goi_qua = bool(data.get("goi_qua"))
-    loi_chuc_thiep = _safe_str(data.get("loi_chuc_thiep")) if goi_qua else ""
+    goi_qua_requested = bool(data.get("goi_qua"))
+    loi_chuc_thiep = _safe_str(data.get("loi_chuc_thiep"))
+    apply_vat = bool(data.get("apply_vat"))
+    raw_vat_rate = data.get("vat_rate")
+    vat_rate = 0.0
+    if apply_vat or raw_vat_rate is not None:
+        parsed_vat = _parse_float(raw_vat_rate, DEFAULT_VAT_RATE)
+        if parsed_vat is None or parsed_vat < 0 or parsed_vat > 20:
+            return jsonify({"success": False, "message": "Thuế suất VAT không hợp lệ (0% - 20%)."}), 400
+        vat_rate = parsed_vat if apply_vat or parsed_vat > 0 else 0.0
     raw_items = data.get("items")
 
     if not ho_ten or not raw_phone or not dia_chi_giao:
@@ -571,6 +579,12 @@ def api_store_checkout():
         subtotal += line_total
         order_items.append((prod, final_size, qty, line_total))
 
+    total_aodai_qty = sum(qty for _, _, qty, _ in order_items)
+    auto_gift_bonus = total_aodai_qty >= FREE_GIFT_QTY_THRESHOLD
+    goi_qua = goi_qua_requested or auto_gift_bonus
+    if not goi_qua:
+        loi_chuc_thiep = ""
+
     discount, applied_code, voucher_err, voucher_obj = calculate_voucher_discount(
         voucher_code, subtotal
     )
@@ -578,11 +592,14 @@ def api_store_checkout():
         return jsonify({"success": False, "message": voucher_err}), 400
 
     phi_ship = calculate_shipping_fee(subtotal)
-    thanh_toan = max(0.0, subtotal - discount) + phi_ship
+    taxable_amount = max(0.0, subtotal - discount)
+    thue_vat = calculate_vat_amount(taxable_amount, vat_rate) if vat_rate > 0 else 0.0
+    thanh_toan = taxable_amount + phi_ship + thue_vat
 
     full_note = ghi_chu
     if goi_qua:
-        gift_tag = f"[Gói quà & thiệp: {loi_chuc_thiep}]" if loi_chuc_thiep else "[Có gói quà & thiệp chúc mừng]"
+        prefix_gift = "Gói quà — Tặng kèm hộp quà & thiệp (đơn từ 5 áo dài)" if auto_gift_bonus else "Gói quà & thiệp"
+        gift_tag = f"[{prefix_gift}: {loi_chuc_thiep}]" if loi_chuc_thiep else f"[{prefix_gift}]"
         full_note = f"{gift_tag} {ghi_chu}".strip() if ghi_chu else gift_tag
 
     try:
@@ -610,6 +627,8 @@ def api_store_checkout():
             giam_gia=discount,
             ma_giam_gia=applied_code or None,
             phi_ship=phi_ship,
+            vat_rate=vat_rate,
+            thue_vat=thue_vat,
             thanh_toan=thanh_toan,
             phuong_thuc_tt=phuong_thuc_tt,
             kenh_ban="Online",
@@ -672,6 +691,7 @@ def api_store_checkout():
                 "success": True,
                 "message": f"Đặt hàng thành công! Mã đơn của bạn là {order.ma_don_hang}.",
                 "order": order.to_dict(),
+                "auto_gift_bonus": auto_gift_bonus,
                 "bank_transfer": bank_transfer,
             }
         ), 201
