@@ -638,4 +638,29 @@ def test_hero_banners_crud_upload_and_ui(client):
                 p.unlink()
 
 
+def test_product_card_lookbook_3_4_and_quick_actions(client):
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for snippet in (
+        "aspect-ratio: 3 / 4",
+        "object-fit: cover",
+        "transform: scale(1.06)",
+        ".tag-bestseller",
+        ".product-visual-quickbar",
+        ".card-quick-btn",
+    ):
+        assert snippet in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for snippet in (
+        "tag-bestseller",
+        "🔥 Bán chạy",
+        "wishlist-btn",
+        "product-visual-quickbar",
+        "Xem chi tiết",
+        "Thêm nhanh",
+    ):
+        assert snippet in js_text
+
+
+
 

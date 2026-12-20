@@ -923,15 +923,21 @@ function renderStoreGrid() {
   const startIdx = (currentPage - 1) * pageSize;
   const pageItems = displayList.slice(startIdx, startIdx + pageSize);
 
+  const featuredIdSet = new Set((featuredProducts || []).map((item) => item.id));
+
   grid.innerHTML = pageItems
     .map((p) => {
       const outOfStock = p.so_luong_ton <= 0;
       const liked = isWishlisted(p.id);
+      const isBestSeller = featuredIdSet.has(p.id) || Number(p.da_ban || 0) > 0;
       const stockBadge = outOfStock
         ? `<span class="badge badge-err">Hết hàng</span>`
         : p.can_canh_bao
         ? `<span class="badge badge-warn">Sắp hết (${p.so_luong_ton})</span>`
         : `<span class="badge badge-ok">Còn hàng (${p.so_luong_ton})</span>`;
+      const bestSellerTag = isBestSeller
+        ? `<span class="tag-bestseller">🔥 Bán chạy${Number(p.da_ban || 0) > 0 ? ` • ${p.da_ban}` : ""}</span>`
+        : "";
       const hex = escapeHtml(p.mau_hex || "#8b1e24");
       const imgHtml = p.image_url
         ? `<img class="product-visual-img" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
@@ -943,25 +949,37 @@ function renderStoreGrid() {
             ${imgHtml}
             <div class="product-visual-overlay"></div>
             <div class="product-visual-top">
-              <span class="product-code">${escapeHtml(p.ma_sp)}</span>
+              <div class="product-visual-left">
+                <div class="product-visual-badges-row">
+                  <span class="product-code">${escapeHtml(p.ma_sp)}</span>
+                  ${stockBadge}
+                </div>
+                ${bestSellerTag}
+              </div>
               <div class="product-visual-right">
-                ${stockBadge}
-                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" onclick="shareProduct(${p.id}, event)">
+                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" aria-label="Chia sẻ link ${escapeHtml(p.ten_sp)}" onclick="shareProduct(${p.id}, event)">
                   🔗
                 </button>
-                <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" onclick="toggleWishlist(${p.id}, event)">
+                <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" aria-label="${liked ? "Bỏ yêu thích" : "Yêu thích"} ${escapeHtml(p.ten_sp)}" aria-pressed="${liked ? "true" : "false"}" onclick="toggleWishlist(${p.id}, event)">
                   ${liked ? "❤️" : "🤍"}
                 </button>
               </div>
             </div>
             <div class="product-motif">
               <span>${escapeHtml(p.mau_sac)}</span>
-              <span class="view-detail-hint">Xem chi tiết</span>
+              <div class="product-visual-quickbar">
+                <button type="button" class="card-quick-btn" onclick="openProductDetail(${p.id}); event.stopPropagation();">
+                  👁️ Xem chi tiết
+                </button>
+                <button type="button" class="card-quick-btn quick-add" ${outOfStock ? "disabled" : ""} onclick="event.stopPropagation(); addToCart(${p.id}, false)">
+                  ⚡ Thêm nhanh
+                </button>
+              </div>
             </div>
           </div>
           <div class="product-body">
             <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
-            <h3 class="product-title" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
+            <h3 class="product-title" title="${escapeHtml(p.ten_sp)}" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
             <div class="card-rating">
               ${
                 p.review_count > 0
@@ -986,10 +1004,10 @@ function renderStoreGrid() {
               <span class="product-price">${fmtMoney(p.gia_ban)}</span>
             </div>
             <div class="product-actions">
-              <button class="btn btn-outline" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
+              <button type="button" class="btn btn-outline" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
                 + Thêm vào giỏ hàng
               </button>
-              <button class="btn btn-primary" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, true)">
+              <button type="button" class="btn btn-primary" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, true)">
                 Mua ngay
               </button>
             </div>
