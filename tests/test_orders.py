@@ -245,3 +245,203 @@ def test_customer_self_cancel_rejects_wrong_phone_and_non_pending(client):
         json={"so_dien_thoai": "0905111333"},
     )
     assert non_pending.status_code == 400
+def test_online_checkout_creates_order_and_deducts_stock(client):
+    products = client.get("/api/store/products").get_json()["products"]
+    p1 = products[0]
+
+    stock_before = p1["so_luong_ton"]
+    qty = 1
+    subtotal = p1["gia_ban"] * qty
+    expected_shipping = 0 if subtotal >= 1500000 else 30000
+
+    res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khach Online Test",
+            "so_dien_thoai": "0905111222",
+            "dia_chi_giao": "10 Tran Phu, Hue",
+            "items": [
+                {"product_id": p1["id"], "so_luong": qty}
+            ],
+        },
+    )
+
+    assert res.status_code == 201, res.get_json()
+
+    data = res.get_json()
+    assert data["success"] is True
+
+    order = data["order"]
+    assert order["kenh_ban"] == "Online"
+    assert order["tong_tien"] == subtotal
+    assert order["giam_gia"] == 0
+    assert order["phi_ship"] == expected_shipping
+    assert order["thanh_toan"] == subtotal + expected_shipping
+    assert order["trang_thai"] == "Chờ xác nhận"
+    assert len(order["items"]) == 1
+    assert order["items"][0]["so_luong"] == qty
+
+    with aodai_app.app.app_context():
+        product = db.session.get(AoDaiProduct, p1["id"])
+        assert product.so_luong_ton == stock_before - qty
+def test_pos_order_creates_stock_log(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+    stock_before = product["so_luong_ton"]
+    quantity = 2
+
+    response = client.post(
+        "/api/orders",
+        json={
+            "items": [
+                {
+                    "product_id": product["id"],
+                    "so_luong": quantity,
+                }
+            ],
+            "ten_khach_hang": "Khach kiem thu POS",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["success"] is True
+
+    order = data["order"]
+
+    updated_product = db.session.get(AoDaiProduct, product["id"])
+    assert updated_product.so_luong_ton == stock_before - quantity
+
+    stock_log = StockLog.query.filter_by(
+        ma_tham_chieu=order["ma_don_hang"],
+        loai_bien_dong="BAN_TAI_QUAY",
+    ).first()
+
+    assert stock_log is not None
+    assert stock_log.product_id == product["id"]
+    assert stock_log.so_luong_thay_doi == -quantity
+    assert stock_log.ton_truoc == stock_before
+    assert stock_log.ton_sau == stock_before - quantity
+def test_admin_cancel_pos_order_restores_stock_and_logs(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+    stock_before = product["so_luong_ton"]
+    quantity = 2
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": quantity}],
+            "ten_khach_hang": "Khach huy POS",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    cancel_response = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đã hủy"},
+    )
+
+    assert cancel_response.status_code == 200
+    assert cancel_response.get_json()["success"] is True
+
+    product_after_cancel = db.session.get(AoDaiProduct, product["id"])
+    assert product_after_cancel.so_luong_ton == stock_before
+
+    stock_log = StockLog.query.filter_by(
+        ma_tham_chieu=order["ma_don_hang"],
+        loai_bien_dong="HUY_DON",
+    ).first()
+
+    assert stock_log is not None
+    assert stock_log.so_luong_thay_doi == quantity
+    assert stock_log.ton_sau == stock_before
+def test_restore_cancelled_pos_order_deducts_stock_again(client):
+    login_admin(client)
+
+    products = client.get("/api/products").get_json()["products"]
+    product = products[0]
+    stock_before = product["so_luong_ton"]
+    quantity = 2
+
+    create_response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": quantity}],
+            "ten_khach_hang": "Khach khoi phuc POS",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tại cửa hàng",
+            "giam_gia": 0,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert create_response.status_code == 201
+    order = create_response.get_json()["order"]
+
+    client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Đã hủy"},
+    )
+
+    restore_response = client.put(
+        f"/api/orders/{order['id']}/status",
+        json={"trang_thai": "Chờ xác nhận"},
+    )
+
+    assert restore_response.status_code == 200
+    assert restore_response.get_json()["success"] is True
+
+    product_after_restore = db.session.get(AoDaiProduct, product["id"])
+    assert product_after_restore.so_luong_ton == stock_before - quantity
+
+    stock_log = StockLog.query.filter_by(
+        ma_tham_chieu=order["ma_don_hang"],
+        loai_bien_dong="BAN_TAI_QUAY",
+    ).order_by(StockLog.id.desc()).first()
+
+    assert stock_log is not None
+    assert stock_log.so_luong_thay_doi == -quantity
+    assert stock_log.ton_sau == stock_before - quantity
+def test_get_nonexistent_order_returns_404(client):
+    login_admin(client)
+
+    response = client.get("/api/orders/999999")
+
+    assert response.status_code == 404
+    assert response.get_json()["success"] is False
+
+
+def test_pos_order_rejects_discount_greater_than_total(client):
+    login_admin(client)
+
+    product = client.get("/api/products").get_json()["products"][0]
+
+    response = client.post(
+        "/api/orders",
+        json={
+            "items": [{"product_id": product["id"], "so_luong": 1}],
+            "ten_khach_hang": "Khach test giam gia",
+            "so_dien_thoai_nhan": "0901234567",
+            "dia_chi_giao": "Mua tai cua hang",
+            "giam_gia": product["gia_ban"] + 1000,
+            "phuong_thuc_tt": "Tien mat",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False

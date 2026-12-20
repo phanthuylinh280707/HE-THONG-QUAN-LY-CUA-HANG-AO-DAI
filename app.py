@@ -1186,6 +1186,12 @@ def api_update_order_status(order_id):
     new_status = (json_body().get("trang_thai") or "").strip()
     old_status = order.trang_thai
 
+    if old_status == "Đã hủy" and new_status != "Chờ xác nhận":
+        return jsonify({
+            "success": False,
+            "message": "Chỉ được khôi phục đơn về trạng thái Chờ xác nhận."
+        }), 400
+
     if new_status not in ORDER_STATUSES:
         return jsonify({
             "success": False,
@@ -1197,7 +1203,6 @@ def api_update_order_status(order_id):
             "success": True,
             "order": order.to_dict(),
         })
-
     # Hủy đơn: hoàn tồn kho
     if old_status != "Đã hủy" and new_status == "Đã hủy":
         for item in order.items:
