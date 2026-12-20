@@ -1,5 +1,44 @@
 import importlib.util
 import os
+import subprocess
+import sys
+
+
+def _ensure_project_venv() -> None:
+    """Tự động chuyển sang Python trong venv/.venv nếu chạy `python app.py` bằng Python hệ thống."""
+    if __name__ != "__main__" or os.environ.get("AODAI_SKIP_VENV_REEXEC") == "1":
+        return
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        return
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    rel_python = (
+        os.path.join("Scripts", "python.exe")
+        if os.name == "nt"
+        else os.path.join("bin", "python")
+    )
+    for venv_name in ("venv", ".venv"):
+        candidate = os.path.join(base_dir, venv_name, rel_python)
+        if os.path.isfile(candidate) and os.path.normcase(
+            os.path.abspath(candidate)
+        ) != os.path.normcase(os.path.abspath(sys.executable)):
+            print(
+                f"[Venv] Tự động dùng môi trường ảo dự án: {candidate}",
+                flush=True,
+            )
+            env = os.environ.copy()
+            env["AODAI_SKIP_VENV_REEXEC"] = "1"
+            try:
+                proc = subprocess.run(
+                    [candidate, os.path.abspath(__file__), *sys.argv[1:]],
+                    env=env,
+                )
+                raise SystemExit(proc.returncode)
+            except KeyboardInterrupt:
+                raise SystemExit(0)
+
+
+_ensure_project_venv()
+
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
@@ -139,13 +178,18 @@ def _sanitize_database_url(raw_url: str) -> str:
             (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
         )
 
-        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại
+        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại (tương thích SQLAlchemy 2.0/2.1)
         has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
         has_psycopg = importlib.util.find_spec("psycopg") is not None
-        if url.startswith("postgresql://") and not has_psycopg2 and has_psycopg:
-            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        if url.startswith("postgresql://"):
+            if has_psycopg:
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            elif has_psycopg2:
+                url = "postgresql+psycopg2://" + url[len("postgresql://"):]
         elif url.startswith("postgresql+psycopg://") and not has_psycopg and has_psycopg2:
-            url = "postgresql://" + url[len("postgresql+psycopg://"):]
+            url = "postgresql+psycopg2://" + url[len("postgresql+psycopg://"):]
+        elif url.startswith("postgresql+psycopg2://") and not has_psycopg2 and has_psycopg:
+            url = "postgresql+psycopg://" + url[len("postgresql+psycopg2://"):]
     return url
 
 
@@ -213,6 +257,18 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+_db_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+if (
+    _db_uri.startswith("postgresql")
+    and importlib.util.find_spec("psycopg") is None
+    and importlib.util.find_spec("psycopg2") is None
+):
+    raise RuntimeError(
+        "Thiếu driver PostgreSQL (psycopg / psycopg2). "
+        "Hãy chạy bằng môi trường ảo `.\\venv\\Scripts\\python.exe app.py` "
+        "hoặc cài thư viện bằng `pip install -r requirements.txt`."
+    )
 
 db.init_app(app)
 def _get_security_db_conn():
