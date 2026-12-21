@@ -1,10 +1,13 @@
 import os
 import pyodbc
 
+from dotenv import load_dotenv
 from contextlib import closing
 from customer import KhachHang
 
+load_dotenv()
 
+# Lop xu ly du lieu khach hang
 class KhoKhachHang:
 
     def __init__(self):
@@ -13,7 +16,11 @@ class KhoKhachHang:
             "ODBC Driver 18 for SQL Server"
         )
 
-        ten_server = os.getenv("DB_SERVER", "localhost")
+        ten_server = os.getenv(
+            "DB_SERVER",
+            r".\SQLEXPRESS"
+        )
+
         ten_database = os.getenv(
             "DB_NAME",
             "QuanLyCuaHangAoDai"
@@ -31,17 +38,60 @@ class KhoKhachHang:
     def ket_noi(self):
         return pyodbc.connect(self.chuoi_ket_noi)
 
-    # Them thong tin khach hang
-    def them_khach_hang(self, khach_hang):
+    # Kiem tra khach hang co thong tin so do hay khong
+    def co_so_do(self, khach_hang):
+        return any(
+            gia_tri is not None
+            for gia_tri in (
+                khach_hang.chieu_cao,
+                khach_hang.vong_nguc,
+                khach_hang.vong_eo,
+                khach_hang.vong_mong,
+                khach_hang.dai_ao
+            )
+        )
+
+    # Them so do khach hang
+    def them_so_do(self, con_tro, khach_hang):
+        if not self.co_so_do(khach_hang):
+            return
 
         cau_lenh = """
-            INSERT INTO dbo.KHACH_HANG
+            INSERT INTO dbo.SO_DO_KHACH_HANG
                 (
-                    MaKH, HoTen, SoDienThoai, Email, DiaChi,
-                    ChieuCao, VongNguc, VongEo, VongMong,
-                    DaiAo, HangKhachHang
+                    MaKH,
+                    ChieuCao,
+                    VongNguc,
+                    VongEo,
+                    VongMong,
+                    DaiAo
                 )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """
+
+        con_tro.execute(
+            cau_lenh,
+            khach_hang.ma_kh,
+            khach_hang.chieu_cao,
+            khach_hang.vong_nguc,
+            khach_hang.vong_eo,
+            khach_hang.vong_mong,
+            khach_hang.dai_ao
+        )
+
+    # Them thong tin khach hang
+    def them_khach_hang(self, khach_hang):
+        cau_lenh = """
+            INSERT INTO dbo.khach_hang
+                (
+                    ma_kh,
+                    ho_ten,
+                    so_dien_thoai,
+                    email,
+                    dia_chi,
+                    created_at
+                )
+            VALUES (?, ?, ?, ?, ?, GETDATE())
         """
 
         with closing(self.ket_noi()) as ket_noi:
@@ -54,14 +104,10 @@ class KhoKhachHang:
                     khach_hang.ho_ten,
                     khach_hang.so_dien_thoai,
                     khach_hang.email,
-                    khach_hang.dia_chi,
-                    khach_hang.chieu_cao,
-                    khach_hang.vong_nguc,
-                    khach_hang.vong_eo,
-                    khach_hang.vong_mong,
-                    khach_hang.dai_ao,
-                    khach_hang.hang_khach_hang
+                    khach_hang.dia_chi
                 )
+
+                self.them_so_do(con_tro, khach_hang)
 
                 ket_noi.commit()
                 con_tro.close()
@@ -74,20 +120,27 @@ class KhoKhachHang:
 
     # Tim khach hang theo ma
     def tim_khach_hang_theo_ma(self, ma_kh):
-
         cau_lenh = """
             SELECT
-                MaKH, HoTen, SoDienThoai, Email, DiaChi,
-                ChieuCao, VongNguc, VongEo, VongMong,
-                DaiAo, HangKhachHang
-            FROM dbo.KHACH_HANG
-            WHERE MaKH = ?
+                kh.ma_kh,
+                kh.ho_ten,
+                kh.so_dien_thoai,
+                kh.email,
+                kh.dia_chi,
+                sd.ChieuCao,
+                sd.VongNguc,
+                sd.VongEo,
+                sd.VongMong,
+                sd.DaiAo
+            FROM dbo.khach_hang AS kh
+            LEFT JOIN dbo.SO_DO_KHACH_HANG AS sd
+                ON kh.ma_kh = sd.MaKH
+            WHERE kh.ma_kh = ?
         """
 
         with closing(self.ket_noi()) as ket_noi:
             con_tro = ket_noi.cursor()
             con_tro.execute(cau_lenh, ma_kh)
-
             dong_du_lieu = con_tro.fetchone()
             con_tro.close()
 
@@ -100,30 +153,38 @@ class KhoKhachHang:
                 so_dien_thoai=dong_du_lieu[2],
                 email=dong_du_lieu[3],
                 dia_chi=dong_du_lieu[4],
-                chieu_cao=dong_du_lieu[5],
-                vong_nguc=dong_du_lieu[6],
-                vong_eo=dong_du_lieu[7],
-                vong_mong=dong_du_lieu[8],
-                dai_ao=dong_du_lieu[9],
-                hang_khach_hang=dong_du_lieu[10]
+                chieu_cao=(
+                    float(dong_du_lieu[5])
+                    if dong_du_lieu[5] is not None else None
+                ),
+                vong_nguc=(
+                    float(dong_du_lieu[6])
+                    if dong_du_lieu[6] is not None else None
+                ),
+                vong_eo=(
+                    float(dong_du_lieu[7])
+                    if dong_du_lieu[7] is not None else None
+                ),
+                vong_mong=(
+                    float(dong_du_lieu[8])
+                    if dong_du_lieu[8] is not None else None
+                ),
+                dai_ao=(
+                    float(dong_du_lieu[9])
+                    if dong_du_lieu[9] is not None else None
+                )
             )
 
-    # Chinh sua thong tin khach hang
+    # Chinh sua thong tin co ban cua khach hang
     def cap_nhat_khach_hang(self, khach_hang):
-
         cau_lenh = """
-            UPDATE dbo.KHACH_HANG
-            SET HoTen = ?,
-                SoDienThoai = ?,
-                Email = ?,
-                DiaChi = ?,
-                ChieuCao = ?,
-                VongNguc = ?,
-                VongEo = ?,
-                VongMong = ?,
-                DaiAo = ?,
-                HangKhachHang = ?
-            WHERE MaKH = ?
+            UPDATE dbo.khach_hang
+            SET
+                ho_ten = ?,
+                so_dien_thoai = ?,
+                email = ?,
+                dia_chi = ?
+            WHERE ma_kh = ?
         """
 
         with closing(self.ket_noi()) as ket_noi:
@@ -136,21 +197,82 @@ class KhoKhachHang:
                     khach_hang.so_dien_thoai,
                     khach_hang.email,
                     khach_hang.dia_chi,
+                    khach_hang.ma_kh
+                )
+
+                so_dong_cap_nhat = con_tro.rowcount
+                ket_noi.commit()
+                con_tro.close()
+
+                return so_dong_cap_nhat > 0
+
+            except Exception:
+                ket_noi.rollback()
+                raise
+
+    # Them hoac cap nhat so do khach hang
+    def cap_nhat_so_do_khach_hang(self, khach_hang):
+        if not self.co_so_do(khach_hang):
+            return False
+
+        cau_lenh = """
+            IF EXISTS (
+                SELECT 1
+                FROM dbo.SO_DO_KHACH_HANG
+                    WITH (UPDLOCK, HOLDLOCK)
+                WHERE MaKH = ?
+            )
+            BEGIN
+                UPDATE dbo.SO_DO_KHACH_HANG
+                SET
+                    ChieuCao = COALESCE(?, ChieuCao),
+                    VongNguc = COALESCE(?, VongNguc),
+                    VongEo = COALESCE(?, VongEo),
+                    VongMong = COALESCE(?, VongMong),
+                    DaiAo = COALESCE(?, DaiAo),
+                    NgayCapNhat = SYSDATETIME()
+                WHERE MaKH = ?
+            END
+            ELSE
+            BEGIN
+                INSERT INTO dbo.SO_DO_KHACH_HANG
+                    (
+                        MaKH,
+                        ChieuCao,
+                        VongNguc,
+                        VongEo,
+                        VongMong,
+                        DaiAo
+                    )
+                VALUES (?, ?, ?, ?, ?, ?)
+            END
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+            try:
+                con_tro = ket_noi.cursor()
+
+                con_tro.execute(
+                    cau_lenh,
+                    khach_hang.ma_kh,
                     khach_hang.chieu_cao,
                     khach_hang.vong_nguc,
                     khach_hang.vong_eo,
                     khach_hang.vong_mong,
                     khach_hang.dai_ao,
-                    khach_hang.hang_khach_hang,
-                    khach_hang.ma_kh
+                    khach_hang.ma_kh,
+                    khach_hang.ma_kh,
+                    khach_hang.chieu_cao,
+                    khach_hang.vong_nguc,
+                    khach_hang.vong_eo,
+                    khach_hang.vong_mong,
+                    khach_hang.dai_ao
                 )
-
-                so_dong_cap_nhat = con_tro.rowcount
 
                 ket_noi.commit()
                 con_tro.close()
 
-                return so_dong_cap_nhat > 0
+                return True
 
             except Exception:
                 ket_noi.rollback()
