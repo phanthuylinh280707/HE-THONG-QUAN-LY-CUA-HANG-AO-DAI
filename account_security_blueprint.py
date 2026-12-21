@@ -1,100 +1,74 @@
 from flask import Blueprint, jsonify, request, session
-from werkzeug.security import generate_password_hash
-
-from last_login_tracker import format_last_login_label, record_user_login
-from role_switch_service import ALLOWED_ROLES, can_manage_roles, switch_user_role
-from self_password_service import change_own_password
-
-account_security_bp = Blueprint("account_security_v2", __name__, url_prefix="/api/v2/security")
-
-_USERS = {
-    "admin": {
-        "username": "admin",
-        "fullname": "Quản Trị Viên",
-        "role": "admin",
-        "password_hash": generate_password_hash("Admin@123"),
-        "last_login": None,
-    },
-    "manager": {
-        "username": "manager",
-        "fullname": "Quản Lý Cửa Hàng",
-        "role": "manager",
-        "password_hash": generate_password_hash("Manager@123"),
-        "last_login": None,
-    },
-    "employee": {
-        "username": "employee",
-        "fullname": "Nhân Viên Bán Hàng",
-        "role": "employee",
-        "password_hash": generate_password_hash("Employee@123"),
-        "last_login": None,
-    },
-}
+from security.last_login_tracker import LastLoginTracker
+from security.role_switch_service import RoleSwitchService
+from self_password_service import SelfPasswordService
 
 
-def _active_username() -> str | None:
-    if session.get("security_user"):
-        return str(session["security_user"]).strip().lower()
-    hdr = (request.headers.get("X-Security-User") or "").strip().lower()
-    return hdr if hdr in _USERS else None
+def create_account_security_blueprint(get_db_connection) -> Blueprint:
+    bp = Blueprint("account_security", __name__, url_prefix="/api/security")
 
+    login_tracker = LastLoginTracker(get_db_connection)
+    password_service = SelfPasswordService(get_db_connection)
+    role_service = RoleSwitchService(get_db_connection)
 
-@account_security_bp.post("/login")
-def api_login():
-    data = request.get_json(silent=True) or request.form or {}
-    uname = (data.get("username") or "").strip().lower()
-    user = _USERS.get(uname)
-    if not user:
-        return jsonify({"success": False, "message": "Không tìm thấy tài khoản."}), 404
+    @bp.route("/status", methods=["GET"])
+    def security_status():
+        user_id = session.get("user_id")
+        if not user_id:
+            return jsonify({"authenticated": False, "message": "Chưa đăng nhập"}), 401
 
-    stamp = record_user_login(user)
-    session["security_user"] = uname
-    return jsonify({
-        "success": True,
-        "username": uname,
-        "role": user["role"],
-        "last_login": stamp,
-        "last_login_label": format_last_login_label(stamp),
-    }), 200
+        info = login_tracker.get_last_login(user_id)
+        return jsonify(
+            {
+                "authenticated": True,
+                "user_id": user_id,
+                "username": session.get("username") or info.get("username"),
+                "role": session.get("role") or info.get("role"),
+                "last_login": info.get("last_login"),
+            }
+        )
 
+    @bp.route("/change-password", methods=["POST"])
+    def api_change_password():
+        user_id = session.get("user_id")
+        if not user_id:
+            return jsonify({"success": False, "message": "Vui lòng đăng nhập lại."}), 401
 
-@account_security_bp.post("/change-password")
-def api_change_password():
-    uname = _active_username()
-    if not uname or uname not in _USERS:
-        return jsonify({"success": False, "message": "Chưa đăng nhập."}), 401
+        data = request.get_json(silent=True) or {}
+        ok, msg = password_service.change_password(
+            user_id=user_id,
+            current_password=data.get("current_password", ""),
+            new_password=data.get("new_password", ""),
+            confirm_password=data.get("confirm_password", ""),
+        )
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
 
-    data = request.get_json(silent=True) or request.form or {}
-    ok, msg = change_own_password(
-        _USERS[uname],
-        data.get("current_password", ""),
-        data.get("new_password", ""),
-        data.get("confirm_password"),
-    )
-    return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+    @bp.route("/accounts", methods=["GET"])
+    def api_list_accounts():
+        actor_role = session.get("role", "employee")
+        if actor_role not in ("admin", "manager"):
+            return jsonify({"success": False, "message": "Không đủ quyền truy cập."}), 403
 
+        return jsonify({"success": True, "accounts": role_service.list_accounts()})
 
-@account_security_bp.patch("/users/<target_username>/role")
-def api_switch_role(target_username: str):
-    actor = _active_username()
-    if not actor or actor not in _USERS:
-        return jsonify({"success": False, "message": "Chưa đăng nhập."}), 401
+    @bp.route("/switch-role", methods=["POST"])
+    def api_switch_role():
+        actor_role = session.get("role", "employee")
+        data = request.get_json(silent=True) or {}
+        target_user_id = data.get("user_id")
+        new_role = data.get("role")
 
-    actor_role = _USERS[actor]["role"]
-    if not can_manage_roles(actor_role):
-        return jsonify({"success": False, "message": "Không có quyền đổi vai trò."}), 403
+        if not target_user_id:
+            return jsonify({"success": False, "message": "Thiếu user_id cần đổi vai trò."}), 400
 
-    clean_target = (target_username or "").strip().lower()
-    target = _USERS.get(clean_target)
-    if not target:
-        return jsonify({"success": False, "message": "Không tìm thấy tài khoản đích."}), 404
+        ok, msg = role_service.switch_role(
+            actor_role=actor_role,
+            target_user_id=int(target_user_id),
+            new_role=new_role,
+        )
+        if ok and int(target_user_id) == session.get("user_id"):
+            session["role"] = new_role.strip().lower()
 
-    data = request.get_json(silent=True) or request.form or {}
-    ok, msg = switch_user_role(actor, actor_role, clean_target, target, data.get("role", ""))
-    return jsonify({
-        "success": ok,
-        "message": msg,
-        "username": clean_target,
-        "role": target["role"],
-        "roles": list(ALLOWED_ROLES),
-    }), (200 if ok else 400)
+        return jsonify({"success": ok, "message": msg}), (200 if ok else 400)
+
+    return bp
