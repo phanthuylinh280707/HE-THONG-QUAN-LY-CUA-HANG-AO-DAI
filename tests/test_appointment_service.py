@@ -18,9 +18,19 @@ class TestDichVuLichHen(unittest.TestCase):
             ma_kh="KH001",
             ngay_thu_do=date(2026, 12, 13),
             ngay_hen_giao_ao=date(2026, 12, 20),
-            trang_thai="Moi",
+            trang_thai="Đã đặt",
             ghi_chu="Thu do ao dai"
         )
+
+    # Kiem tra trang thai mac dinh cua lich hen
+    def test_trang_thai_mac_dinh(self):
+        lich_hen_moi = LichHen(
+            ma_lich_hen="LH002",
+            ma_kh="KH001",
+            ngay_thu_do=date(2026, 12, 21)
+        )
+
+        self.assertEqual(lich_hen_moi.trang_thai, "Đã đặt")
 
     # Kiem tra them lich hen
     def test_them_lich_hen_thanh_cong(self):
