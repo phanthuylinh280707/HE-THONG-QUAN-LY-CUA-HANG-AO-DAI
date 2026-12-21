@@ -26,11 +26,12 @@ class LastLoginTracker:
     def record_login(self, user_id: int) -> str:
         self.ensure_column_exists()
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        now_iso = now_utc.strftime("%Y-%m-%d %H:%M:%S")
         sql = "UPDATE users SET last_login = ? WHERE id = ?"
         try:
             with self.get_db_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(sql, (now_utc, user_id))
+                cursor.execute(sql, (now_iso, user_id))
                 conn.commit()
         except Exception:
             pass

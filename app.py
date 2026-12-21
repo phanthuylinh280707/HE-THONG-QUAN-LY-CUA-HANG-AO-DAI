@@ -1,11 +1,47 @@
-import base64
 import importlib.util
 import os
-import uuid
+import subprocess
+import sys
+
+
+def _ensure_project_venv() -> None:
+    """Tự động chuyển sang Python trong venv/.venv nếu chạy `python app.py` bằng Python hệ thống."""
+    if __name__ != "__main__" or os.environ.get("AODAI_SKIP_VENV_REEXEC") == "1":
+        return
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        return
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    rel_python = (
+        os.path.join("Scripts", "python.exe")
+        if os.name == "nt"
+        else os.path.join("bin", "python")
+    )
+    for venv_name in ("venv", ".venv"):
+        candidate = os.path.join(base_dir, venv_name, rel_python)
+        if os.path.isfile(candidate) and os.path.normcase(
+            os.path.abspath(candidate)
+        ) != os.path.normcase(os.path.abspath(sys.executable)):
+            print(
+                f"[Venv] Tự động dùng môi trường ảo dự án: {candidate}",
+                flush=True,
+            )
+            env = os.environ.copy()
+            env["AODAI_SKIP_VENV_REEXEC"] = "1"
+            try:
+                proc = subprocess.run(
+                    [candidate, os.path.abspath(__file__), *sys.argv[1:]],
+                    env=env,
+                )
+                raise SystemExit(proc.returncode)
+            except KeyboardInterrupt:
+                raise SystemExit(0)
+
+
+_ensure_project_venv()
+
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
-from werkzeug.utils import secure_filename
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
@@ -20,6 +56,7 @@ from revenue_service import (
 from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
+from routes.banners import banners_bp, seed_default_banners
 
 try:
     from dotenv import load_dotenv
@@ -27,7 +64,7 @@ try:
 except ImportError:
     pass
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, session
 from flask_login import (
     LoginManager,
     current_user,
@@ -141,13 +178,18 @@ def _sanitize_database_url(raw_url: str) -> str:
             (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
         )
 
-        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại
+        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại (tương thích SQLAlchemy 2.0/2.1)
         has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
         has_psycopg = importlib.util.find_spec("psycopg") is not None
-        if url.startswith("postgresql://") and not has_psycopg2 and has_psycopg:
-            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        if url.startswith("postgresql://"):
+            if has_psycopg:
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            elif has_psycopg2:
+                url = "postgresql+psycopg2://" + url[len("postgresql://"):]
         elif url.startswith("postgresql+psycopg://") and not has_psycopg and has_psycopg2:
-            url = "postgresql://" + url[len("postgresql+psycopg://"):]
+            url = "postgresql+psycopg2://" + url[len("postgresql+psycopg://"):]
+        elif url.startswith("postgresql+psycopg2://") and not has_psycopg2 and has_psycopg:
+            url = "postgresql+psycopg://" + url[len("postgresql+psycopg2://"):]
     return url
 
 
@@ -216,6 +258,18 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
+_db_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+if (
+    _db_uri.startswith("postgresql")
+    and importlib.util.find_spec("psycopg") is None
+    and importlib.util.find_spec("psycopg2") is None
+):
+    raise RuntimeError(
+        "Thiếu driver PostgreSQL (psycopg / psycopg2). "
+        "Hãy chạy bằng môi trường ảo `.\\venv\\Scripts\\python.exe app.py` "
+        "hoặc cài thư viện bằng `pip install -r requirements.txt`."
+    )
+
 db.init_app(app)
 def _get_security_db_conn():
     return db.engine.raw_connection()
@@ -227,6 +281,7 @@ login_manager.init_app(app)
 
 app.register_blueprint(store_bp)
 app.register_blueprint(inventory_bp)
+app.register_blueprint(banners_bp)
 
 # Khoi tao dich vu quan ly lich hen
 kho_lich_hen = KhoLichHen()
@@ -372,88 +427,6 @@ def index():
 @app.get("/api/health")
 def api_health():
     return jsonify({"success": True, "status": "ok"})
-
-
-ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
-IMAGE_MIME_MAP = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-    "gif": "image/gif",
-}
-MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
-MAX_CLOUD_INLINE_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB cho lưu vĩnh viễn trong DB
-
-
-@app.post("/api/products/upload-image")
-@permission_required("manage_products")
-def api_upload_product_image():
-    if "image" not in request.files:
-        return jsonify({"success": False, "message": "Vui lòng chọn một file ảnh."}), 400
-
-    file = request.files["image"]
-    if not file or not file.filename:
-        return jsonify({"success": False, "message": "Chưa có file ảnh nào được chọn."}), 400
-
-    original_name = secure_filename(file.filename)
-    ext = original_name.rsplit(".", 1)[-1].lower() if "." in original_name else ""
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        return jsonify(
-            {
-                "success": False,
-                "message": "Định dạng ảnh không hợp lệ (chỉ hỗ trợ PNG, JPG, JPEG, WEBP, GIF).",
-            }
-        ), 400
-
-    file_bytes = file.read()
-    if not file_bytes:
-        return jsonify({"success": False, "message": "File ảnh bị trống."}), 400
-    if len(file_bytes) > MAX_IMAGE_SIZE_BYTES:
-        return jsonify(
-            {"success": False, "message": "Kích thước ảnh vượt quá giới hạn 5 MB."}
-        ), 400
-
-    unique_name = f"aodai_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.{ext}"
-
-    # Trên Cloud/Render (Linux hoặc có DATABASE_URL Postgres), lưu dạng Data URL vào DB
-    # để ảnh không bao giờ bị mất khi Render khởi động lại ổ đĩa tạm!
-    use_inline_db = (os.name != "nt" or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))) and not app.config.get("TESTING")
-    if use_inline_db:
-        if len(file_bytes) > MAX_CLOUD_INLINE_IMAGE_BYTES:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "Ảnh tải lên web online cần dưới 2 MB để lưu vĩnh viễn trong cơ sở dữ liệu.",
-                }
-            ), 400
-        mime = IMAGE_MIME_MAP.get(ext, "image/jpeg")
-        b64 = base64.b64encode(file_bytes).decode("ascii")
-        image_url = f"data:{mime};base64,{b64}"
-        return jsonify(
-            {
-                "success": True,
-                "message": "Tải ảnh áo dài thành công (sẽ lưu vĩnh viễn cùng sản phẩm)!",
-                "image_url": image_url,
-                "filename": unique_name,
-            }
-        ), 201
-
-    upload_dir = os.path.join(app.root_path, "static", "uploads", "products")
-    os.makedirs(upload_dir, exist_ok=True)
-    save_path = os.path.join(upload_dir, unique_name)
-    with open(save_path, "wb") as f:
-        f.write(file_bytes)
-
-    image_url = f"/static/uploads/products/{unique_name}"
-    return jsonify(
-        {
-            "success": True,
-            "message": "Tải ảnh áo dài lên thành công!",
-            "image_url": image_url,
-            "filename": unique_name,
-        }
-    ), 201
 
 
 # =========================================================
@@ -814,10 +787,11 @@ def api_login():
         return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
     login_user(user)
-    try:
-        LastLoginTracker(_get_security_db_conn).record_login(user.id)
-    except Exception:
-        pass
+    user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.session.commit()
+    session["user_id"] = user.id
+    session["username"] = user.username
+    session["role"] = user.role
     return jsonify({"success": True, "message": "Đăng nhập thành công!", "user": user.to_dict()})
 
 
@@ -825,6 +799,9 @@ def api_login():
 @login_required
 def api_logout():
     logout_user()
+    session.pop("user_id", None)
+    session.pop("username", None)
+    session.pop("role", None)
     return jsonify({"success": True, "message": "Đã đăng xuất."})
 
 
@@ -1280,27 +1257,9 @@ def api_update_order_status(order_id):
             }), 200
 
         return jsonify({
-            "success": False,
-            "message": "Đơn hàng đang ở trạng thái này."
-        }), 400
-    allowed_transitions = {
-        "Chờ xác nhận": ["Đã xác nhận", "Đã hủy"],
-        "Đã xác nhận": ["Đang chuẩn bị hàng", "Đã hủy"],
-        "Đang chuẩn bị hàng": ["Đang giao hàng", "Đã hủy"],
-        "Đang giao hàng": ["Hoàn thành"],
-        "Hoàn thành": [],
-        "Đã hủy": ["Đã xác nhận", "Đang chuẩn bị hàng"],
-    }
-
-    if new_status not in allowed_transitions.get(old_status, []):
-        return jsonify({
-            "success": False,
-            "message": (
-                f"Không thể chuyển đơn từ '{old_status}' "
-                f"sang '{new_status}'."
-            )
-        }), 400
-
+            "success": True,
+            "order": order.to_dict(),
+        })
     # Hủy đơn: hoàn tồn kho
     if old_status != "Đã hủy" and new_status == "Đã hủy":
         for item in order.items:
@@ -1383,6 +1342,176 @@ def api_update_order_status(order_id):
 # CUSTOMERS (KHÁCH HÀNG)
 # =========================================================
 
+@app.get("/api/customers")
+@permission_required("manage_customers")
+def api_get_customers():
+    q = (request.args.get("q") or "").strip()
+    hang_khach_hang = (request.args.get("hang") or "").strip()
+    query = Customer.query
+    if q:
+        pattern = f"%{q}%"
+        query = query.filter(
+            or_(
+                Customer.ma_kh.ilike(pattern),
+                Customer.ho_ten.ilike(pattern),
+                Customer.so_dien_thoai.ilike(pattern),
+            )
+        )
+    rows = query.order_by(Customer.id.desc()).all()
+    customers = [c.to_dict() for c in rows]
+    if hang_khach_hang in ("VIP", "Thường"):
+        customers = [
+            c for c in customers if c.get("hang_khach_hang") == hang_khach_hang
+        ]
+    return jsonify({"success": True, "customers": customers})
+
+
+@app.post("/api/customers")
+@permission_required("manage_customers")
+def api_create_customer():
+    data = json_body()
+    ma_kh = (data.get("ma_kh") or "").strip().upper() or generate_code("KH", Customer, "ma_kh")
+    ho_ten = (data.get("ho_ten") or "").strip()
+    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
+    email = (data.get("email") or "").strip()
+    dia_chi = (data.get("dia_chi") or "").strip()
+
+    if not ho_ten:
+        return jsonify({"success": False, "message": "Họ tên khách hàng không được để trống."}), 400
+    if len(ho_ten) > 120:
+        return jsonify({"success": False, "message": "Họ tên không được vượt quá 120 ký tự."}), 400
+    if len(so_dien_thoai) > 20:
+        return jsonify({"success": False, "message": "Số điện thoại không được vượt quá 20 ký tự."}), 400
+    if len(email) > 120:
+        return jsonify({"success": False, "message": "Email không được vượt quá 120 ký tự."}), 400
+    if len(dia_chi) > 255:
+        return jsonify({"success": False, "message": "Địa chỉ không được vượt quá 255 ký tự."}), 400
+    if Customer.query.filter_by(ma_kh=ma_kh).first():
+        return jsonify({"success": False, "message": f"Mã khách hàng '{ma_kh}' đã tồn tại."}), 409
+    if so_dien_thoai and Customer.query.filter_by(so_dien_thoai=so_dien_thoai).first():
+        return jsonify({"success": False, "message": "Số điện thoại này đã được đăng ký."}), 409
+
+    cust = Customer(
+        ma_kh=ma_kh,
+        ho_ten=ho_ten,
+        so_dien_thoai=so_dien_thoai or None,
+        email=email or None,
+        dia_chi=dia_chi or None,
+    )
+    try:
+        db.session.add(cust)
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": "Thêm khách hàng thành công.",
+            "customer": cust.to_dict(),
+        }), 201
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Không thể thêm khách hàng do dữ liệu bị trùng.",
+        }), 409
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            "success": False,
+            "message": "Đã xảy ra lỗi khi thêm khách hàng.",
+        }), 500
+
+
+@app.put("/api/customers/<int:customer_id>")
+@permission_required("manage_customers")
+def api_update_customer(customer_id):
+    khach_hang = db.session.get(Customer, customer_id)
+
+    if khach_hang is None:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy khách hàng cần cập nhật."
+        }), 404
+
+    data = json_body()
+
+    ho_ten = (data.get("ho_ten") or "").strip()
+    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
+    email = (data.get("email") or "").strip()
+    dia_chi = (data.get("dia_chi") or "").strip()
+
+    if not ho_ten:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên khách hàng không được để trống."
+        }), 400
+
+    if len(ho_ten) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(so_dien_thoai) > 20:
+        return jsonify({
+            "success": False,
+            "message": "Số điện thoại không được vượt quá 20 ký tự."
+        }), 400
+
+    if len(email) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Email không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(dia_chi) > 255:
+        return jsonify({
+            "success": False,
+            "message": "Địa chỉ không được vượt quá 255 ký tự."
+        }), 400
+
+    if so_dien_thoai:
+        khach_hang_trung = Customer.query.filter(
+            Customer.so_dien_thoai == so_dien_thoai,
+            Customer.id != customer_id
+        ).first()
+
+        if khach_hang_trung:
+            return jsonify({
+                "success": False,
+                "message": "Số điện thoại này đã được đăng ký bởi khách hàng khác."
+            }), 409
+
+    try:
+        khach_hang.ho_ten = ho_ten
+        khach_hang.so_dien_thoai = so_dien_thoai or None
+        khach_hang.email = email or None
+        khach_hang.dia_chi = dia_chi or None
+
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Cập nhật thông tin khách hàng thành công.",
+            "customer": khach_hang.to_dict()
+        }), 200
+
+    except IntegrityError:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Không thể cập nhật khách hàng do dữ liệu bị trùng."
+        }), 409
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Đã xảy ra lỗi khi cập nhật khách hàng."
+        }), 500
+
+
+# =========================================================
 # ADMIN ACCOUNT MANAGEMENT
 # =========================================================
 
@@ -1694,6 +1823,7 @@ def seed_data():
         )
 
     seed_default_vouchers()
+    seed_default_banners()
     db.session.flush()
 
     if not Order.query.first():
@@ -1820,220 +1950,6 @@ TRANG_THAI_LICH_HEN = [
 ]
 
 
-# ==================== CUSTOMERS API ====================
-
-# Lay danh sach khach hang
-@app.get("/api/customers")
-@permission_required("manage_customers")
-def api_get_customers():
-    q = (request.args.get("q") or "").strip()
-    hang_khach_hang = (request.args.get("hang") or "").strip()
-
-    query = Customer.query
-
-    if q:
-        pattern = f"%{q}%"
-        query = query.filter(
-            or_(
-                Customer.ma_kh.ilike(pattern),
-                Customer.ho_ten.ilike(pattern),
-                Customer.so_dien_thoai.ilike(pattern),
-            )
-        )
-
-    customers = query.order_by(Customer.id.asc()).all()
-
-    danh_sach_khach_hang = [
-        customer.to_dict() for customer in customers
-    ]
-
-    if hang_khach_hang in ("VIP", "Thường"):
-        danh_sach_khach_hang = [
-            customer for customer in danh_sach_khach_hang
-            if customer["hang_khach_hang"] == hang_khach_hang
-        ]
-
-    return jsonify({
-        "success": True,
-        "customers": danh_sach_khach_hang
-    }), 200
-
-
-# Them khach hang moi
-@app.post("/api/customers")
-@permission_required("manage_customers")
-def api_create_customer():
-    data = json_body()
-
-    ho_ten = (data.get("ho_ten") or "").strip()
-    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
-    email = (data.get("email") or "").strip()
-    dia_chi = (data.get("dia_chi") or "").strip()
-
-    if not ho_ten:
-        return jsonify({
-            "success": False,
-            "message": "Họ tên khách hàng không được để trống."
-        }), 400
-
-    if len(ho_ten) > 120:
-        return jsonify({
-            "success": False,
-            "message": "Họ tên không được vượt quá 120 ký tự."
-        }), 400
-
-    if len(so_dien_thoai) > 20:
-        return jsonify({
-            "success": False,
-            "message": "Số điện thoại không được vượt quá 20 ký tự."
-        }), 400
-
-    if len(email) > 120:
-        return jsonify({
-            "success": False,
-            "message": "Email không được vượt quá 120 ký tự."
-        }), 400
-
-    if len(dia_chi) > 255:
-        return jsonify({
-            "success": False,
-            "message": "Địa chỉ không được vượt quá 255 ký tự."
-        }), 400
-
-    if so_dien_thoai:
-        khach_hang_trung = Customer.query.filter_by(
-            so_dien_thoai=so_dien_thoai
-        ).first()
-
-        if khach_hang_trung:
-            return jsonify({
-                "success": False,
-                "message": "Số điện thoại này đã được đăng ký."
-            }), 409
-
-    khach_hang = Customer(
-        ma_kh=generate_code("KH", Customer, "ma_kh"),
-        ho_ten=ho_ten,
-        so_dien_thoai=so_dien_thoai or None,
-        email=email or None,
-        dia_chi=dia_chi or None,
-    )
-
-    try:
-        db.session.add(khach_hang)
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Thêm khách hàng thành công.",
-            "customer": khach_hang.to_dict()
-        }), 201
-
-    except IntegrityError:
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể thêm khách hàng do dữ liệu bị trùng."
-        }), 409
-
-    except Exception:
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Đã xảy ra lỗi khi thêm khách hàng."
-        }), 500
-# Cap nhat thong tin khach hang
-@app.put("/api/customers/<int:customer_id>")
-@permission_required("manage_customers")
-def api_update_customer(customer_id):
-    khach_hang = Customer.query.get(customer_id)
-
-    if khach_hang is None:
-        return jsonify({
-            "success": False,
-            "message": "Không tìm thấy khách hàng cần cập nhật."
-        }), 404
-
-    data = json_body()
-
-    ho_ten = (data.get("ho_ten") or "").strip()
-    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
-    email = (data.get("email") or "").strip()
-    dia_chi = (data.get("dia_chi") or "").strip()
-
-    if not ho_ten:
-        return jsonify({
-            "success": False,
-            "message": "Họ tên khách hàng không được để trống."
-        }), 400
-
-    if len(ho_ten) > 120:
-        return jsonify({
-            "success": False,
-            "message": "Họ tên không được vượt quá 120 ký tự."
-        }), 400
-
-    if len(so_dien_thoai) > 20:
-        return jsonify({
-            "success": False,
-            "message": "Số điện thoại không được vượt quá 20 ký tự."
-        }), 400
-
-    if len(email) > 120:
-        return jsonify({
-            "success": False,
-            "message": "Email không được vượt quá 120 ký tự."
-        }), 400
-
-    if len(dia_chi) > 255:
-        return jsonify({
-            "success": False,
-            "message": "Địa chỉ không được vượt quá 255 ký tự."
-        }), 400
-
-    if so_dien_thoai:
-        khach_hang_trung = Customer.query.filter(
-            Customer.so_dien_thoai == so_dien_thoai,
-            Customer.id != customer_id
-        ).first()
-
-        if khach_hang_trung:
-            return jsonify({
-                "success": False,
-                "message": "Số điện thoại này đã được đăng ký bởi khách hàng khác."
-            }), 409
-
-    try:
-        khach_hang.ho_ten = ho_ten
-        khach_hang.so_dien_thoai = so_dien_thoai or None
-        khach_hang.email = email or None
-        khach_hang.dia_chi = dia_chi or None
-
-        db.session.commit()
-
-        return jsonify({
-            "success": True,
-            "message": "Cập nhật thông tin khách hàng thành công.",
-            "customer": khach_hang.to_dict()
-        }), 200
-
-    except IntegrityError:
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Không thể cập nhật khách hàng do dữ liệu bị trùng."
-        }), 409
-
-    except Exception:
-        db.session.rollback()
-
-        return jsonify({
-            "success": False,
-            "message": "Đã xảy ra lỗi khi cập nhật khách hàng."
-        }), 500
 # Chuyen doi doi tuong lich hen thanh JSON
 def lich_hen_to_dict(lich_hen):
 

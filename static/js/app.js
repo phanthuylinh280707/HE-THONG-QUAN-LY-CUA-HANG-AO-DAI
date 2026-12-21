@@ -52,12 +52,13 @@ let heroSlideTimer = null;
 let storeLoadSeq = 0;
 
 const AVAILABLE_SIZES = ["S", "M", "L", "XL", "May đo"];
+const customMeasurementsByProduct = {};
 
 const SIZE_GUIDE_ROWS = [
-  { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm" },
-  { size: "M", height: "1m56 – 1m63", weight: "49 – 54 kg", bust: "85 – 89 cm", waist: "67 – 71 cm" },
-  { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm" },
-  { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm" },
+  { size: "S", height: "1m50 – 1m58", weight: "42 – 48 kg", bust: "80 – 84 cm", waist: "62 – 66 cm", hip: "86 – 90 cm" },
+  { size: "M", height: "1m56 – 1m63", weight: "49 – 54 kg", bust: "85 – 89 cm", waist: "67 – 71 cm", hip: "91 – 95 cm" },
+  { size: "L", height: "1m60 – 1m67", weight: "55 – 61 kg", bust: "90 – 94 cm", waist: "72 – 76 cm", hip: "96 – 100 cm" },
+  { size: "XL", height: "1m64 – 1m72", weight: "62 – 68 kg", bust: "95 – 100 cm", waist: "77 – 82 cm", hip: "101 – 106 cm" },
 ];
 
 function getSelectedSize(product) {
@@ -65,12 +66,64 @@ function getSelectedSize(product) {
   return selectedSizes[product.id] || product.kich_co || "M";
 }
 
+function getSizeDisplayLabel(sz) {
+  return sz === "May đo" ? "📏 Số đo riêng" : sz;
+}
+
+function formatCustomMeasureSummary(productId) {
+  const m = customMeasurementsByProduct[productId];
+  if (!m) return "";
+  const parts = [];
+  if (m.height) parts.push(`Cao ${m.height}cm`);
+  if (m.weight) parts.push(`Nặng ${m.weight}kg`);
+  const rounds = [m.bust ? `N${m.bust}` : "", m.waist ? `E${m.waist}` : "", m.hip ? `M${m.hip}` : ""].filter(Boolean);
+  if (rounds.length) parts.push(`3 vòng ${rounds.join("/")}`);
+  if (m.note) parts.push(m.note);
+  return parts.join(" • ");
+}
+
+function syncCustomMeasureInputs(productId) {
+  const height = (document.getElementById("cmHeight")?.value || "").trim();
+  const weight = (document.getElementById("cmWeight")?.value || "").trim();
+  const bust = (document.getElementById("cmBust")?.value || "").trim();
+  const waist = (document.getElementById("cmWaist")?.value || "").trim();
+  const hip = (document.getElementById("cmHip")?.value || "").trim();
+  const note = (document.getElementById("cmNote")?.value || "").trim();
+  customMeasurementsByProduct[productId] = { height, weight, bust, waist, hip, note };
+}
+
 function selectProductSize(productId, size, event) {
   if (event) event.stopPropagation();
   selectedSizes[productId] = size;
   renderStoreGrid();
   if (activeDetailProductId === productId) {
-    openProductDetail(productId);
+    document.querySelectorAll("#detailSizePicker .size-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.size === size);
+    });
+    document.querySelectorAll("#detailSizeTable tbody tr").forEach((tr) => {
+      const rowSize = tr.dataset.size;
+      const isMatch = rowSize === size;
+      tr.classList.toggle("size-row-active", isMatch);
+      const firstTd = tr.querySelector("td");
+      if (firstTd) firstTd.textContent = isMatch ? `${rowSize} ★` : rowSize;
+    });
+    const customBox = document.getElementById("customMeasureBox");
+    if (customBox) {
+      customBox.classList.toggle("open", size === "May đo");
+      if (size === "May đo") {
+        const copyVal = (srcId, dstId) => {
+          const src = document.getElementById(srcId);
+          const dst = document.getElementById(dstId);
+          if (src && dst && src.value && !dst.value) dst.value = src.value;
+        };
+        copyVal("mHeight", "cmHeight");
+        copyVal("mWeight", "cmWeight");
+        copyVal("mBust", "cmBust");
+        copyVal("mWaist", "cmWaist");
+        copyVal("mHip", "cmHip");
+        syncCustomMeasureInputs(productId);
+      }
+    }
   }
 }
 
@@ -79,14 +132,15 @@ function suggestSizeByMeasurements(productId) {
   const weight = Number(document.getElementById("mWeight")?.value || 0);
   const bust = Number(document.getElementById("mBust")?.value || 0);
   const waist = Number(document.getElementById("mWaist")?.value || 0);
+  const hip = Number(document.getElementById("mHip")?.value || 0);
   const resultEl = document.getElementById("measureResult");
 
-  if (!height && !weight && !bust && !waist) {
-    showToast("Vui lòng nhập ít nhất 1 thông số (chiều cao, cân nặng, ngực hoặc eo).", "error");
+  if (!height && !weight && !bust && !waist && !hip) {
+    showToast("Vui lòng nhập ít nhất 1 thông số (chiều cao, cân nặng, ngực, eo hoặc mông).", "error");
     return;
   }
 
-  // Tính điểm bậc size (1=S, 2=M, 3=L, 4=XL, 5=May đo) dựa trên các số đo đã nhập
+  // Tính điểm bậc size (1=S, 2=M, 3=L, 4=XL, 5=May đo) dựa trên 5 số đo đã nhập
   const scores = [];
   if (weight > 0) {
     if (weight < 42 || weight > 68) scores.push(5);
@@ -109,6 +163,13 @@ function suggestSizeByMeasurements(productId) {
     else if (waist <= 76) scores.push(3);
     else scores.push(4);
   }
+  if (hip > 0) {
+    if (hip < 84 || hip > 106) scores.push(5);
+    else if (hip <= 90) scores.push(1);
+    else if (hip <= 95) scores.push(2);
+    else if (hip <= 100) scores.push(3);
+    else scores.push(4);
+  }
   if (height > 0 && scores.length === 0) {
     if (height < 148 || height > 175) scores.push(5);
     else if (height <= 156) scores.push(1);
@@ -117,31 +178,18 @@ function suggestSizeByMeasurements(productId) {
     else scores.push(4);
   }
 
-  // Ưu tiên mức lớn nhất để áo dài mặc thoải mái, không bị chật ngực/eo
+  // Ưu tiên mức lớn nhất để áo dài mặc thoải mái, không bị chật ngực/eo/mông
   const level = Math.max(...scores);
   const mapSize = { 1: "S", 2: "M", 3: "L", 4: "XL", 5: "May đo" };
   const recommended = mapSize[level] || "M";
 
-  selectedSizes[productId] = recommended;
-  renderStoreGrid();
-
-  // Cập nhật trực tiếp nút size và bảng size trong modal mà không xóa ô số đo vừa nhập
-  document.querySelectorAll("#detailSizePicker .size-pill").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.size === recommended);
-  });
-  document.querySelectorAll("#detailSizeTable tbody tr").forEach((tr) => {
-    const rowSize = tr.dataset.size;
-    const isMatch = rowSize === recommended;
-    tr.classList.toggle("size-row-active", isMatch);
-    const firstTd = tr.querySelector("td");
-    if (firstTd) firstTd.textContent = isMatch ? `${rowSize} ★` : rowSize;
-  });
+  selectProductSize(productId, recommended);
 
   if (resultEl) {
     const desc =
       recommended === "May đo"
-        ? `Số đo của bạn nên chọn <strong>May đo riêng</strong> để lên phom áo dài chuẩn đẹp nhất (ghi chú số đo khi đặt hàng).`
-        : `Dựa trên số đo vừa nhập, hệ thống gợi ý và đã chọn sẵn <strong>Size ${recommended}</strong> cho bạn!`;
+        ? `Số đo của bạn nên chọn <strong>Số đo riêng (May đo)</strong> để lên phom áo dài chuẩn đẹp nhất (đã mở sẵn ô nhập số đo bên trên).`
+        : `Dựa trên 5 thông số vừa nhập, hệ thống gợi ý và đã chọn sẵn <strong>Size ${recommended}</strong> cho bạn!`;
     resultEl.innerHTML = `✅ ${desc}`;
     resultEl.classList.add("show");
   }
@@ -307,18 +355,24 @@ function onCategorySelectChange() {
   onFilterChanged();
 }
 
+function getProductShareUrl(product) {
+  if (!product) return window.location.href;
+  return `${window.location.origin}${window.location.pathname}?sp=${encodeURIComponent(product.ma_sp)}`;
+}
+
 function shareProduct(productId, event) {
   if (event) event.stopPropagation();
   const p =
     storeProducts.find((item) => item.id === productId) ||
-    featuredProducts.find((item) => item.id === productId);
+    featuredProducts.find((item) => item.id === productId) ||
+    recentlyViewed.find((item) => item.id === productId);
   if (!p) return;
 
-  const shareUrl = `${window.location.origin}${window.location.pathname}?product=${encodeURIComponent(p.ma_sp)}`;
+  const shareUrl = getProductShareUrl(p);
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard
       .writeText(shareUrl)
-      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}"!`))
+      .then(() => showToast(`Đã sao chép link chia sẻ "${p.ten_sp}" (?sp=${p.ma_sp})!`))
       .catch(() => prompt("Sao chép link sản phẩm:", shareUrl));
   } else {
     prompt("Sao chép link sản phẩm:", shareUrl);
@@ -389,11 +443,79 @@ function exploreCollection(category) {
   }
 }
 
+function scrollToAppointmentForm() {
+  switchView("store");
+  const sec = document.getElementById("publicAppointmentSection") || document.getElementById("publicAppointmentForm");
+  if (sec) {
+    sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function renderHeroSlides(banners) {
+  const track = document.getElementById("heroSlidesTrack");
+  const dotsWrap = document.getElementById("heroSliderDots");
+  if (!track || !dotsWrap || !Array.isArray(banners) || !banners.length) return;
+
+  const allowedThemes = new Set(["theme-tet", "theme-wedding", "theme-heritage"]);
+  track.innerHTML = banners
+    .map((b, idx) => {
+      const theme = allowedThemes.has(b.theme) ? b.theme : "theme-tet";
+      const safeImg = sanitizeImageUrl(b.image_url || "");
+      const catEsc = escapeHtml(b.cta_category || "");
+      return `
+        <div class="hero-slide ${theme} ${idx === 0 ? "active" : ""}" data-slide-index="${idx}">
+          ${
+            safeImg
+              ? `<img class="hero-slide-bg" src="${escapeHtml(safeImg)}" alt="${escapeHtml(b.title || "Áo Dài Di Sản")}" loading="${idx === 0 ? "eager" : "lazy"}" />`
+              : ""
+          }
+          <div class="hero-slide-scrim"></div>
+          <div class="hero-slide-content">
+            <span class="hero-badge">${escapeHtml(b.badge || "✨ Bộ Sưu Tập")}</span>
+            <h2>${escapeHtml(b.title || "Bộ Sưu Tập Áo Dài")}</h2>
+            <p>${escapeHtml(b.description || "")}</p>
+            <div class="hero-actions">
+              <button type="button" class="btn-hero-primary" data-category="${catEsc}" onclick="exploreCollection(this.dataset.category || '')">
+                ${escapeHtml(b.cta_label || "Khám phá ngay →")}
+              </button>
+              <button type="button" class="btn-hero-secondary" onclick="scrollToAppointmentForm()">
+                📅 Đặt lịch thử áo dài
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  dotsWrap.innerHTML = banners
+    .map(
+      (b, idx) => `
+        <button type="button" class="hero-dot ${idx === 0 ? "active" : ""}" data-slide="${idx}" aria-label="${escapeHtml(b.title || `Cảnh ${idx + 1}`)}"></button>
+      `
+    )
+    .join("");
+
+  goToHeroSlide(0);
+  startHeroAutoSlide();
+}
+
+async function loadStoreBanners() {
+  try {
+    const data = await apiFetch("/api/store/banners");
+    if (Array.isArray(data.banners) && data.banners.length) {
+      renderHeroSlides(data.banners);
+    }
+  } catch (_) {
+    // Giữ nguyên 3 cảnh mặc định trong HTML nếu API chưa sẵn sàng
+  }
+}
+
 function initHeroSlider() {
   const slider = document.getElementById("heroSlider");
   const prevBtn = document.getElementById("heroPrevBtn");
   const nextBtn = document.getElementById("heroNextBtn");
-  const dots = document.querySelectorAll("#heroSliderDots .hero-dot");
+  const dotsWrap = document.getElementById("heroSliderDots");
   if (!slider) return;
 
   if (prevBtn) {
@@ -408,13 +530,15 @@ function initHeroSlider() {
       startHeroAutoSlide();
     });
   }
-  dots.forEach((dot) => {
-    dot.addEventListener("click", () => {
+  if (dotsWrap) {
+    dotsWrap.addEventListener("click", (e) => {
+      const dot = e.target.closest(".hero-dot");
+      if (!dot) return;
       const idx = parseInt(dot.dataset.slide || "0", 10);
       goToHeroSlide(idx);
       startHeroAutoSlide();
     });
-  });
+  }
 
   slider.addEventListener("mouseenter", stopHeroAutoSlide);
   slider.addEventListener("mouseleave", startHeroAutoSlide);
@@ -752,7 +876,8 @@ async function loadStoreProducts() {
 
     if (!sharedProductHandled) {
       sharedProductHandled = true;
-      const sharedCode = new URLSearchParams(window.location.search).get("product");
+      const params = new URLSearchParams(window.location.search);
+      const sharedCode = params.get("sp") || params.get("product");
       if (sharedCode) {
         const matched = storeProducts.find(
           (item) => item.ma_sp.toLowerCase() === sharedCode.trim().toLowerCase()
@@ -856,15 +981,21 @@ function renderStoreGrid() {
   const startIdx = (currentPage - 1) * pageSize;
   const pageItems = displayList.slice(startIdx, startIdx + pageSize);
 
+  const featuredIdSet = new Set((featuredProducts || []).map((item) => item.id));
+
   grid.innerHTML = pageItems
     .map((p) => {
       const outOfStock = p.so_luong_ton <= 0;
       const liked = isWishlisted(p.id);
+      const isBestSeller = featuredIdSet.has(p.id) || Number(p.da_ban || 0) > 0;
       const stockBadge = outOfStock
         ? `<span class="badge badge-err">Hết hàng</span>`
         : p.can_canh_bao
         ? `<span class="badge badge-warn">Sắp hết (${p.so_luong_ton})</span>`
         : `<span class="badge badge-ok">Còn hàng (${p.so_luong_ton})</span>`;
+      const bestSellerTag = isBestSeller
+        ? `<span class="tag-bestseller">🔥 Bán chạy${Number(p.da_ban || 0) > 0 ? ` • ${p.da_ban}` : ""}</span>`
+        : "";
       const hex = escapeHtml(p.mau_hex || "#8b1e24");
       const imgHtml = p.image_url
         ? `<img class="product-visual-img" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" />`
@@ -876,25 +1007,37 @@ function renderStoreGrid() {
             ${imgHtml}
             <div class="product-visual-overlay"></div>
             <div class="product-visual-top">
-              <span class="product-code">${escapeHtml(p.ma_sp)}</span>
+              <div class="product-visual-left">
+                <div class="product-visual-badges-row">
+                  <span class="product-code">${escapeHtml(p.ma_sp)}</span>
+                  ${stockBadge}
+                </div>
+                ${bestSellerTag}
+              </div>
               <div class="product-visual-right">
-                ${stockBadge}
-                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" onclick="shareProduct(${p.id}, event)">
+                <button type="button" class="share-icon-btn" title="Chia sẻ link sản phẩm" aria-label="Chia sẻ link ${escapeHtml(p.ten_sp)}" onclick="shareProduct(${p.id}, event)">
                   🔗
                 </button>
-                <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" onclick="toggleWishlist(${p.id}, event)">
+                <button type="button" class="wishlist-btn ${liked ? "active" : ""}" title="${liked ? "Bỏ yêu thích" : "Thêm vào yêu thích"}" aria-label="${liked ? "Bỏ yêu thích" : "Yêu thích"} ${escapeHtml(p.ten_sp)}" aria-pressed="${liked ? "true" : "false"}" onclick="toggleWishlist(${p.id}, event)">
                   ${liked ? "❤️" : "🤍"}
                 </button>
               </div>
             </div>
             <div class="product-motif">
               <span>${escapeHtml(p.mau_sac)}</span>
-              <span class="view-detail-hint">Xem chi tiết</span>
+              <div class="product-visual-quickbar">
+                <button type="button" class="card-quick-btn" onclick="openProductDetail(${p.id}); event.stopPropagation();">
+                  👁️ Xem chi tiết
+                </button>
+                <button type="button" class="card-quick-btn quick-add" ${outOfStock ? "disabled" : ""} onclick="event.stopPropagation(); addToCart(${p.id}, false)">
+                  ⚡ Thêm nhanh
+                </button>
+              </div>
             </div>
           </div>
           <div class="product-body">
             <div class="product-cat">${escapeHtml(p.loai_sp)}</div>
-            <h3 class="product-title" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
+            <h3 class="product-title" title="${escapeHtml(p.ten_sp)}" onclick="openProductDetail(${p.id})">${escapeHtml(p.ten_sp)}</h3>
             <div class="card-rating">
               ${
                 p.review_count > 0
@@ -919,10 +1062,10 @@ function renderStoreGrid() {
               <span class="product-price">${fmtMoney(p.gia_ban)}</span>
             </div>
             <div class="product-actions">
-              <button class="btn btn-outline" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
+              <button type="button" class="btn btn-outline" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
                 + Thêm vào giỏ hàng
               </button>
-              <button class="btn btn-primary" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, true)">
+              <button type="button" class="btn btn-primary" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, true)">
                 Mua ngay
               </button>
             </div>
@@ -952,6 +1095,56 @@ function renderPagination(totalItems, totalPages, fromIdx, toIdx) {
   controlsEl.innerHTML = html;
 }
 
+function toggleDetailZoom(event) {
+  if (event) event.stopPropagation();
+  const media = document.getElementById("detailZoomStage");
+  const btn = document.getElementById("detailZoomToggleBtn");
+  if (!media) return;
+  const next = !media.classList.contains("is-zoomed");
+  media.classList.toggle("is-zoomed", next);
+  if (btn) btn.textContent = next ? "🔍 Thu gọn" : "🔍 Phóng to 2x";
+}
+
+function moveDetailZoomLens(event) {
+  const media = document.getElementById("detailZoomStage");
+  if (!media || !media.classList.contains("is-zoomed")) return;
+  const rect = media.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+  const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+  media.style.setProperty("--zoom-x", `${x.toFixed(1)}%`);
+  media.style.setProperty("--zoom-y", `${y.toFixed(1)}%`);
+}
+
+let activeDetailGallerySlides = [];
+
+function selectDetailGallerySlide(index) {
+  const slide = activeDetailGallerySlides[index];
+  const stage = document.getElementById("detailZoomStage");
+  const captionSub = document.getElementById("detailGallerySlideLabel");
+  if (!slide || !stage) return;
+
+  stage.classList.remove("is-zoomed");
+  const btn = document.getElementById("detailZoomToggleBtn");
+  if (btn) btn.textContent = "🔍 Phóng to 2x";
+
+  const img = stage.querySelector("img");
+  if (img) {
+    if (slide.showImage && slide.src) {
+      img.src = slide.src;
+      img.style.display = "block";
+      stage.style.setProperty("--img-pos", slide.pos || "center 15%");
+      stage.style.setProperty("--base-scale", String(slide.scale || 1));
+    } else {
+      img.style.display = "none";
+    }
+  }
+  if (captionSub) captionSub.textContent = slide.caption || "";
+  document.querySelectorAll("#detailGalleryThumbs .detail-thumb-btn").forEach((el, idx) => {
+    el.classList.toggle("active", idx === index);
+  });
+}
+
 function openProductDetail(productId) {
   const p =
     storeProducts.find((item) => item.id === productId) ||
@@ -964,11 +1157,60 @@ function openProductDetail(productId) {
   const outOfStock = p.so_luong_ton <= 0;
   const liked = isWishlisted(p.id);
   const hex = escapeHtml(p.mau_hex || "#8b1e24");
-  const imgHtml = p.image_url
-    ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
+  const hasPhoto = Boolean(p.image_url);
+  const safeImg = escapeHtml(p.image_url || "");
+  const shareUrl = getProductShareUrl(p);
+
+  activeDetailGallerySlides = [
+    {
+      label: "Toàn dáng",
+      caption: `${p.ma_sp} • Toàn dáng 3:4`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 15%",
+      scale: 1,
+    },
+    {
+      label: "Cận cổ áo",
+      caption: `${p.ma_sp} • Cận họa tiết cổ & ngực`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 24%",
+      scale: 1.38,
+    },
+    {
+      label: "Tà & chất vải",
+      caption: `${p.chat_lieu || "Lụa tơ tằm"} • ${p.mau_sac || ""}`,
+      src: p.image_url || "",
+      showImage: hasPhoto,
+      pos: "center 72%",
+      scale: 1.28,
+    },
+  ];
+
+  const imgHtml = hasPhoto
+    ? `<img src="${safeImg}" alt="${escapeHtml(p.ten_sp)}" onerror="this.style.display='none'" />`
     : "";
 
+  const thumbsHtml = activeDetailGallerySlides
+    .map(
+      (s, idx) => `
+      <button type="button" class="detail-thumb-btn ${idx === 0 ? "active" : ""}" onclick="selectDetailGallerySlide(${idx})">
+        <div class="detail-thumb-visual" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+          ${
+            s.showImage && safeImg
+              ? `<img src="${safeImg}" alt="${escapeHtml(s.label)}" style="object-position:${s.pos};transform:scale(${s.scale});" onerror="this.style.display='none'" />`
+              : `<span>${escapeHtml(p.ma_sp)}</span>`
+          }
+        </div>
+        <span class="detail-thumb-label">${escapeHtml(s.label)}</span>
+      </button>
+    `
+    )
+    .join("");
+
   const chosenSize = getSelectedSize(p);
+  const customMeasure = customMeasurementsByProduct[p.id] || {};
   const sizeRowsHtml = SIZE_GUIDE_ROWS.map((row) => {
     const isCurrent = row.size.toUpperCase() === chosenSize.toUpperCase();
     return `
@@ -978,23 +1220,30 @@ function openProductDetail(productId) {
         <td>${row.weight}</td>
         <td>${row.bust}</td>
         <td>${row.waist}</td>
+        <td>${row.hip}</td>
       </tr>
     `;
   }).join("");
 
   const detailSizePillsHtml = AVAILABLE_SIZES.map((sz) => {
     const isSel = chosenSize === sz;
-    return `<button type="button" data-size="${sz}" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${sz}</button>`;
+    return `<button type="button" data-size="${sz}" class="size-pill ${isSel ? "active" : ""}" onclick="selectProductSize(${p.id}, '${sz}', event)">${getSizeDisplayLabel(sz)}</button>`;
   }).join("");
 
   document.getElementById("productDetailContent").innerHTML = `
     <div class="detail-layout">
-      <div class="detail-media" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
-        ${imgHtml}
-        <div class="product-visual-overlay"></div>
-        <div class="detail-media-caption">
-          <div style="font-size:12px;font-family:'Be Vietnam Pro',sans-serif;opacity:0.85;">${escapeHtml(p.ma_sp)} • ${escapeHtml(p.loai_sp)}</div>
-          <div>${escapeHtml(p.mau_sac)}</div>
+      <div class="detail-gallery-col">
+        <div id="detailZoomStage" class="detail-media" style="background: linear-gradient(135deg, ${hex} 0%, #2b1817 100%);" onclick="toggleDetailZoom(event)" onmousemove="moveDetailZoomLens(event)" onmouseleave="if(this.classList.contains('is-zoomed')) toggleDetailZoom()">
+          <button id="detailZoomToggleBtn" type="button" class="detail-zoom-btn" onclick="toggleDetailZoom(event)">🔍 Phóng to 2x</button>
+          ${imgHtml}
+          <div class="product-visual-overlay"></div>
+          <div class="detail-media-caption">
+            <div id="detailGallerySlideLabel" style="font-size:12px;font-family:'Be Vietnam Pro',sans-serif;opacity:0.9;">${escapeHtml(p.ma_sp)} • Toàn dáng 3:4</div>
+            <div>${escapeHtml(p.mau_sac)}</div>
+          </div>
+        </div>
+        <div id="detailGalleryThumbs" class="detail-gallery-thumbs" aria-label="Bộ ảnh góc nhìn sản phẩm">
+          ${thumbsHtml}
         </div>
       </div>
       <div class="detail-info">
@@ -1010,7 +1259,7 @@ function openProductDetail(productId) {
         </div>
         <div class="detail-specs">
           <div><strong>Mã SP:</strong> ${escapeHtml(p.ma_sp)}</div>
-          <div><strong>Size mặc định:</strong> ${escapeHtml(p.kich_co)}</div>
+          <div><strong>Size chuẩn:</strong> ${escapeHtml(p.kich_co)}</div>
           <div><strong>Chất liệu:</strong> ${escapeHtml(p.chat_lieu)}</div>
           <div><strong>Màu sắc:</strong> ${escapeHtml(p.mau_sac)}</div>
         </div>
@@ -1019,12 +1268,39 @@ function openProductDetail(productId) {
         </p>
 
         <div id="detailSizePicker" class="size-picker-row" style="margin-bottom:2px;">
-          <span class="size-picker-label">Chọn size đặt mua:</span>
+          <span class="size-picker-label">Chọn size / may đo:</span>
           ${detailSizePillsHtml}
         </div>
 
+        <div id="customMeasureBox" class="custom-measure-box ${chosenSize === "May đo" ? "open" : ""}">
+          <div class="custom-measure-title">✂️ Nhập số đo riêng của bạn (đính kèm trực tiếp vào đơn hàng)</div>
+          <div class="measure-inputs" style="margin-bottom:6px;">
+            <div>
+              <label for="cmHeight">Cao (cm)</label>
+              <input id="cmHeight" type="number" min="130" max="200" placeholder="160" value="${escapeHtml(customMeasure.height || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmWeight">Nặng (kg)</label>
+              <input id="cmWeight" type="number" min="30" max="120" placeholder="52" value="${escapeHtml(customMeasure.weight || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmBust">Ngực (cm)</label>
+              <input id="cmBust" type="number" min="65" max="130" placeholder="86" value="${escapeHtml(customMeasure.bust || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmWaist">Eo (cm)</label>
+              <input id="cmWaist" type="number" min="50" max="115" placeholder="68" value="${escapeHtml(customMeasure.waist || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+            <div>
+              <label for="cmHip">Mông (cm)</label>
+              <input id="cmHip" type="number" min="70" max="140" placeholder="92" value="${escapeHtml(customMeasure.hip || "")}" oninput="syncCustomMeasureInputs(${p.id})" />
+            </div>
+          </div>
+          <input id="cmNote" type="text" maxlength="160" placeholder="Ghi chú riêng (VD: tay lỡ 40cm, tà qua mắt cá...)" value="${escapeHtml(customMeasure.note || "")}" oninput="syncCustomMeasureInputs(${p.id})" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;font-family:inherit;font-size:12px;background:#fff;" />
+        </div>
+
         <div class="measure-advisor">
-          <div class="measure-advisor-title">✨ Gợi ý chọn size theo số đo của bạn</div>
+          <div class="measure-advisor-title">✨ Tư vấn chọn size theo số đo (Cao / Nặng / 3 vòng)</div>
           <div class="measure-inputs">
             <div>
               <label for="mHeight">Chiều cao (cm)</label>
@@ -1042,9 +1318,13 @@ function openProductDetail(productId) {
               <label for="mWaist">Vòng eo (cm)</label>
               <input id="mWaist" type="number" min="50" max="115" placeholder="68" />
             </div>
+            <div>
+              <label for="mHip">Vòng mông (cm)</label>
+              <input id="mHip" type="number" min="70" max="140" placeholder="92" />
+            </div>
           </div>
           <button type="button" class="btn btn-gold btn-sm" onclick="suggestSizeByMeasurements(${p.id})">
-            📏 Tư vấn & chọn size phù hợp
+            📏 Tư vấn &amp; chọn size phù hợp
           </button>
           <div id="measureResult" class="measure-result"></div>
         </div>
@@ -1060,18 +1340,26 @@ function openProductDetail(productId) {
                   <th>Cân nặng</th>
                   <th>Vòng ngực</th>
                   <th>Vòng eo</th>
+                  <th>Vòng mông</th>
                 </tr>
               </thead>
               <tbody>${sizeRowsHtml}</tbody>
             </table>
           </div>
         </div>
+
+        <div class="share-link-bar">
+          <span style="font-size:12px;font-weight:700;color:var(--crimson);white-space:nowrap;">🔗 Link chia sẻ:</span>
+          <input id="detailShareLinkInput" type="text" readonly value="${escapeHtml(shareUrl)}" aria-label="Link chia sẻ sản phẩm" onclick="this.select()" />
+          <button type="button" class="btn btn-outline btn-sm" onclick="shareProduct(${p.id})">Sao chép</button>
+        </div>
+
         <div class="detail-actions">
           <button type="button" class="btn btn-outline ${liked ? "wishlist-filter-btn active" : ""}" onclick="toggleWishlist(${p.id})">
             ${liked ? "❤️ Đã thích" : "🤍 Yêu thích"}
           </button>
           <button type="button" class="btn btn-outline" onclick="shareProduct(${p.id})">
-            🔗 Chia sẻ
+            🔗 Chia sẻ (?sp=${escapeHtml(p.ma_sp)})
           </button>
           <button type="button" class="btn btn-outline" style="flex:1;" ${outOfStock ? "disabled" : ""} onclick="addToCart(${p.id}, false)">
             + Thêm vào giỏ
@@ -1083,18 +1371,26 @@ function openProductDetail(productId) {
 
         <div class="reviews-section">
           <div class="reviews-head">
-            <h4>⭐ Đánh giá từ khách hàng</h4>
+            <h4>⭐ Đánh giá 1–5 sao từ khách hàng</h4>
             <span id="detailReviewSummary" style="font-size:12px;color:var(--muted);">Đang tải đánh giá...</span>
+          </div>
+          <div id="detailReviewBoxHero" class="review-summary-box" style="display:none;">
+            <span id="detailReviewScoreBig" class="review-score-big">5.0</span>
+            <div>
+              <div id="detailReviewStarsBig" class="review-stars">★★★★★</div>
+              <div id="detailReviewCountLabel" style="font-size:11.5px;color:var(--muted);"></div>
+            </div>
           </div>
           <form class="review-form" onsubmit="submitProductReview(event, ${p.id})">
             <div class="star-picker" id="reviewStarPicker">
-              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chọn sao:</span>
+              <span style="font-size:12px;color:var(--muted);margin-right:4px;">Chấm điểm:</span>
               ${[1, 2, 3, 4, 5]
                 .map(
                   (n) =>
-                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" onclick="setReviewStars(${n})">★</button>`
+                    `<button type="button" class="star-btn ${n <= 5 ? "active" : ""}" data-star="${n}" aria-label="Chấm ${n} sao" onclick="setReviewStars(${n})">★</button>`
                 )
                 .join("")}
+              <span id="reviewStarLabel" class="star-picker-label">Tuyệt vời (5/5)</span>
             </div>
             <div class="grid-2" style="margin-bottom:8px;">
               <input id="rvName" type="text" required placeholder="Tên của bạn *" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;" />
@@ -1113,16 +1409,27 @@ function openProductDetail(productId) {
   loadProductReviews(p.id);
 }
 
+const STAR_LABELS = {
+  1: "Chưa hài lòng (1/5)",
+  2: "Tạm được (2/5)",
+  3: "Bình thường (3/5)",
+  4: "Hài lòng (4/5)",
+  5: "Tuyệt vời (5/5)",
+};
+
 function setReviewStars(starCount) {
   selectedReviewStars = starCount;
   document.querySelectorAll("#reviewStarPicker .star-btn").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.star) <= starCount);
   });
+  const labelEl = document.getElementById("reviewStarLabel");
+  if (labelEl) labelEl.textContent = STAR_LABELS[starCount] || `${starCount}/5`;
 }
 
 async function loadProductReviews(productId) {
   const summaryEl = document.getElementById("detailReviewSummary");
   const listEl = document.getElementById("detailReviewList");
+  const heroBox = document.getElementById("detailReviewBoxHero");
   if (!summaryEl || !listEl) return;
 
   try {
@@ -1132,6 +1439,20 @@ async function loadProductReviews(productId) {
       data.review_count > 0
         ? `<strong style="color:#b45309;">⭐ ${data.avg_rating}/5</strong> (${data.review_count} lượt đánh giá)`
         : "Chưa có đánh giá nào — hãy là người đầu tiên!";
+
+    if (heroBox) {
+      if (data.review_count > 0) {
+        heroBox.style.display = "flex";
+        const scoreEl = document.getElementById("detailReviewScoreBig");
+        const starsEl = document.getElementById("detailReviewStarsBig");
+        const countEl = document.getElementById("detailReviewCountLabel");
+        if (scoreEl) scoreEl.textContent = Number(data.avg_rating).toFixed(1);
+        if (starsEl) starsEl.textContent = renderStarsText(data.avg_rating);
+        if (countEl) countEl.textContent = `Dựa trên ${data.review_count} đánh giá thực tế`;
+      } else {
+        heroBox.style.display = "none";
+      }
+    }
 
     if (!reviews.length) {
       listEl.innerHTML = `<div class="empty-state-inline"><span>✨</span><span>Chưa có nhận xét nào cho mẫu áo dài này — hãy là người đầu tiên!</span></div>`;
@@ -1509,6 +1830,7 @@ function addToCart(productId, openImmediately = false) {
   }
 
   const chosenSize = getSelectedSize(prod);
+  const customMeasureText = chosenSize === "May đo" ? formatCustomMeasureSummary(prod.id) : "";
   const currentProductTotal = getCartProductTotalQty(productId);
   if (currentProductTotal >= prod.so_luong_ton) {
     showToast(`Bạn đã chọn tối đa số lượng tồn kho (${prod.so_luong_ton}) của mẫu này.`, "error");
@@ -1522,6 +1844,7 @@ function addToCart(productId, openImmediately = false) {
     existing.so_luong += 1;
     existing.max_stock = prod.so_luong_ton;
     existing.gia_ban = prod.gia_ban;
+    if (customMeasureText) existing.so_do_rieng = customMeasureText;
     existing.image_url = prod.image_url || existing.image_url || "";
     existing.mau_hex = prod.mau_hex || existing.mau_hex || "#8b1e24";
     existing.out_of_stock = false;
@@ -1533,6 +1856,7 @@ function addToCart(productId, openImmediately = false) {
       ma_sp: prod.ma_sp,
       ten_sp: prod.ten_sp,
       kich_co: chosenSize,
+      so_do_rieng: customMeasureText,
       mau_sac: prod.mau_sac,
       mau_hex: prod.mau_hex || "#8b1e24",
       image_url: prod.image_url || "",
@@ -1874,6 +2198,7 @@ function renderCart() {
           <div class="cart-item-main">
             <div class="cart-item-title">${escapeHtml(item.ten_sp)}</div>
             <div class="cart-item-sub">${escapeHtml(item.ma_sp)} • ${escapeHtml(item.mau_sac)}</div>
+            ${item.so_do_rieng ? `<div style="font-size:11.5px;color:var(--crimson);margin-top:2px;">✂️ ${escapeHtml(item.so_do_rieng)}</div>` : ""}
             <div class="cart-item-controls-inline">
               <label class="cart-size-select-wrap">
                 <span>Size:</span>
@@ -2088,6 +2413,12 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
 
   const { subtotal, discount, shippingFee, vatAmount, grandTotal } = getCartPricing();
 
+  const customMeasureNotes = cart
+    .filter((i) => i.so_do_rieng)
+    .map((i) => `[Số đo riêng ${i.ma_sp}: ${i.so_do_rieng}]`)
+    .join(" | ");
+  const combinedNote = [customMeasureNotes, ghiChu].filter(Boolean).join(" — ");
+
   pendingCheckoutPayload = {
     ho_ten: hoTen,
     so_dien_thoai: phoneNormalized,
@@ -2096,7 +2427,7 @@ document.getElementById("checkoutForm").addEventListener("submit", async (e) => 
     phuong_thuc_tt: phuongThucTt,
     goi_qua: goiQua,
     loi_chuc_thiep: loiChucThiep,
-    ghi_chu: ghiChu,
+    ghi_chu: combinedNote,
     ma_giam_gia: appliedVoucher.code || "",
     apply_vat: true,
     vat_rate: vatRatePercent,
@@ -2657,6 +2988,7 @@ function canAccessAdminTab(tab) {
   if (tab === "dashboard") return true;
   if (tab === "products") return true;
   if (tab === "add-aodai") return hasPerm("manage_products");
+  if (tab === "banners") return hasPerm("manage_products");
   if (tab === "receipts") return hasPerm("manage_inventory");
   if (tab === "stock-logs") return hasPerm("manage_inventory");
   if (tab === "orders") return hasPerm("manage_orders");
@@ -2701,6 +3033,7 @@ function showAdminApp() {
   };
   setDisplay("tabProductsBtn", true);
   setDisplay("tabAddAoDaiBtn", canProducts);
+  setDisplay("tabBannersBtn", canProducts);
   setDisplay("tabReceiptsBtn", canInventory);
   setDisplay("tabStockLogsBtn", canInventory);
   setDisplay("tabOrdersBtn", canOrders);
@@ -2711,6 +3044,10 @@ function showAdminApp() {
 
   setDisplay("btnOpenAddProduct", canProducts);
   setDisplay("receiptFormPanel", canInventory, "block");
+
+  if (typeof window.loadAccountSecurityStatus === "function") {
+    window.loadAccountSecurityStatus(currentUser);
+  }
 
   // Luôn reset về tab hợp lệ khi đăng nhập hoặc đổi chức vụ
   switchAdminTab("dashboard");
@@ -2742,6 +3079,7 @@ async function refreshAdminData() {
     hasPerm("manage_orders") ? loadAdminOrders() : Promise.resolve(),
     hasPerm("manage_customers") ? loadCustomers() : Promise.resolve(),
     hasPerm("manage_products") ? loadAdminAoDaiImages() : Promise.resolve(),
+    hasPerm("manage_products") ? loadAdminBanners() : Promise.resolve(),
     hasPerm("manage_products") ? loadAdminVouchers() : Promise.resolve(),
     hasPerm("manage_accounts") ? loadUsers() : Promise.resolve(),
     hasPerm("manage_inventory") ? loadStockLogs() : Promise.resolve(),
@@ -3387,82 +3725,14 @@ function openProductModal(prodId = null) {
     document.getElementById("pmStatus").value = p.trang_thai;
     document.getElementById("pmDesc").value = p.mo_ta || "";
     updateProductModalImagePreview();
-    updateProductImagePreview(p.image_url || "");
   } else {
     document.getElementById("prodModalTitle").textContent = "Thêm sản phẩm Áo Dài mới";
     codeInput.disabled = false;
-    updateProductImagePreview("");
+    updateProductModalImagePreview();
   }
-  const uploadStatus = document.getElementById("pmImageUploadStatus");
-  if (uploadStatus) uploadStatus.textContent = "";
   const fileInput = document.getElementById("pmImageFile");
   if (fileInput) fileInput.value = "";
   document.getElementById("productModal").classList.add("open");
-}
-
-function updateProductImagePreview(url) {
-  const wrap = document.getElementById("pmImagePreviewWrap");
-  const img = document.getElementById("pmImagePreview");
-  if (!wrap || !img) return;
-  const cleanUrl = (url || "").trim();
-  if (cleanUrl) {
-    img.src = cleanUrl;
-    wrap.style.display = "flex";
-  } else {
-    img.src = "";
-    wrap.style.display = "none";
-  }
-}
-
-function clearProductImage() {
-  document.getElementById("pmImageUrl").value = "";
-  const fileInput = document.getElementById("pmImageFile");
-  if (fileInput) fileInput.value = "";
-  const uploadStatus = document.getElementById("pmImageUploadStatus");
-  if (uploadStatus) uploadStatus.textContent = "";
-  updateProductImagePreview("");
-}
-
-async function handleProductImageUpload(input) {
-  const file = input && input.files && input.files[0];
-  if (!file) return;
-
-  const statusEl = document.getElementById("pmImageUploadStatus");
-  if (statusEl) {
-    statusEl.style.color = "var(--muted)";
-    statusEl.textContent = `⏳ Đang tải ảnh "${file.name}" lên máy chủ...`;
-  }
-
-  const formData = new FormData();
-  formData.append("image", file);
-
-  try {
-    const res = await fetch("/api/products/upload-image", {
-      method: "POST",
-      credentials: "same-origin",
-      body: formData,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.message || "Không thể tải ảnh lên.");
-    }
-
-    document.getElementById("pmImageUrl").value = data.image_url;
-    updateProductImagePreview(data.image_url);
-    if (statusEl) {
-      statusEl.style.color = "var(--success)";
-      statusEl.textContent = `✅ Đã tải lên thành công: ${data.filename}`;
-    }
-    showToast("Tải ảnh áo dài từ thư mục thành công!");
-  } catch (err) {
-    if (statusEl) {
-      statusEl.style.color = "var(--danger)";
-      statusEl.textContent = `❌ ${err.message}`;
-    }
-    showToast(err.message, "error");
-  } finally {
-    input.value = "";
-  }
 }
 
 function closeProductModal() {
@@ -4035,12 +4305,13 @@ async function loadAdminOrders() {
     if (fromDate) params.set("from_date", fromDate);
     if (toDate) params.set("to_date", toDate);
     const data = await apiFetch(`/api/orders?${params.toString()}`);
-    const badge = document.getElementById("pendingOrdersBadge");
-
-    if (badge) {
-      badge.textContent = data.pending_count || 0;
-      badge.style.display = Number(data.pending_count) > 0 ? "inline-block" : "none";
-    }
+    ["pendingOrdersBadge", "pendingOrdersTabBadge"].forEach((badgeId) => {
+      const badge = document.getElementById(badgeId);
+      if (badge) {
+        badge.textContent = data.pending_count || 0;
+        badge.style.display = Number(data.pending_count) > 0 ? "inline-block" : "none";
+      }
+    });
   const rows = data.orders || [];
     adminOrdersCache = rows;
     const tbody = document.getElementById("adminOrdersBody");
@@ -5501,8 +5772,291 @@ loadWishlist();
 loadSavedCustomerInfo();
 loadRecentlyViewed();
 initHeroSlider();
+loadStoreBanners();
 initScrollToTop();
 loadStoreProducts();
+
+// ==================== ADMIN HERO BANNER SCENES & IMAGES ====================
+let adminBannersCache = [];
+let pendingBannerFile = null;
+let pendingBannerPreviewUrl = null;
+
+function revokeBannerPreviewUrl() {
+  if (pendingBannerPreviewUrl) {
+    URL.revokeObjectURL(pendingBannerPreviewUrl);
+    pendingBannerPreviewUrl = null;
+  }
+}
+
+function updateBannerLivePreview() {
+  const frame = document.getElementById("bnLivePreview");
+  const img = document.getElementById("bnLivePreviewImg");
+  if (!frame || !img) return;
+
+  const theme = document.getElementById("bnTheme")?.value || "theme-tet";
+  frame.className = `banner-preview-frame hero-slide ${theme} active`;
+
+  const badgeEl = document.getElementById("bnPreviewBadge");
+  const titleEl = document.getElementById("bnPreviewTitle");
+  const descEl = document.getElementById("bnPreviewDesc");
+  const ctaEl = document.getElementById("bnPreviewCta");
+
+  if (badgeEl) badgeEl.textContent = (document.getElementById("bnBadge")?.value || "").trim() || "✨ Bộ Sưu Tập Mới";
+  if (titleEl) titleEl.textContent = (document.getElementById("bnTitle")?.value || "").trim() || "Áo Dài Lụa Tơ Tằm Cao Cấp";
+  if (descEl) descEl.textContent = (document.getElementById("bnDesc")?.value || "").trim() || "Chất liệu lụa mềm mại kết hợp họa tiết thêu tay tinh xảo tôn nét duyên dáng Việt.";
+  if (ctaEl) ctaEl.textContent = (document.getElementById("bnCtaLabel")?.value || "").trim() || "Khám phá ngay →";
+
+  const manualUrl = sanitizeImageUrl(document.getElementById("bnImageUrl")?.value || "");
+  const src = pendingBannerPreviewUrl || manualUrl || "/static/images/banners/hero_tet.jpg";
+  img.style.display = src ? "block" : "none";
+  img.src = src;
+}
+
+function onBannerFileSelect(event) {
+  const file = event?.target?.files?.[0] || null;
+  revokeBannerPreviewUrl();
+  pendingBannerFile = file;
+  if (file) {
+    pendingBannerPreviewUrl = URL.createObjectURL(file);
+  }
+  updateBannerLivePreview();
+}
+
+function resetBannerForm() {
+  revokeBannerPreviewUrl();
+  pendingBannerFile = null;
+  const form = document.getElementById("bannerSlideForm");
+  if (form) form.reset();
+  const idEl = document.getElementById("bnId");
+  if (idEl) idEl.value = "";
+  const badgeEl = document.getElementById("bnBadge");
+  if (badgeEl) badgeEl.value = "✨ Bộ Sưu Tập Mới";
+  const ctaEl = document.getElementById("bnCtaLabel");
+  if (ctaEl) ctaEl.value = "Khám phá ngay →";
+  const sortEl = document.getElementById("bnSortOrder");
+  if (sortEl) sortEl.value = String((adminBannersCache.length || 3) + 1);
+  const activeEl = document.getElementById("bnIsActive");
+  if (activeEl) activeEl.checked = true;
+  const heading = document.getElementById("bnFormHeading");
+  if (heading) heading.textContent = "✨ Thêm cảnh mới cho Hero Banner";
+  const submitBtn = document.getElementById("bnSubmitBtn");
+  if (submitBtn) submitBtn.textContent = "✅ Thêm cảnh vào Banner";
+  const cancelBtn = document.getElementById("bnCancelEditBtn");
+  if (cancelBtn) cancelBtn.style.display = "none";
+  updateBannerLivePreview();
+}
+
+function editBannerSlide(slideId) {
+  const b = adminBannersCache.find((x) => x.id === slideId);
+  if (!b) return;
+  revokeBannerPreviewUrl();
+  pendingBannerFile = null;
+  const fileIn = document.getElementById("bnImageFile");
+  if (fileIn) fileIn.value = "";
+
+  document.getElementById("bnId").value = String(b.id);
+  document.getElementById("bnBadge").value = b.badge || "";
+  document.getElementById("bnTitle").value = b.title || "";
+  document.getElementById("bnDesc").value = b.description || "";
+  document.getElementById("bnCtaLabel").value = b.cta_label || "";
+  document.getElementById("bnCtaCategory").value = b.cta_category || "";
+  document.getElementById("bnTheme").value = b.theme || "theme-tet";
+  document.getElementById("bnSortOrder").value = String(b.sort_order || 1);
+  document.getElementById("bnIsActive").checked = Boolean(b.is_active);
+  document.getElementById("bnImageUrl").value = b.image_url || "";
+
+  document.getElementById("bnFormHeading").textContent = `✏️ Chỉnh sửa cảnh Banner #${b.id}`;
+  document.getElementById("bnSubmitBtn").textContent = "💾 Lưu thay đổi cảnh";
+  document.getElementById("bnCancelEditBtn").style.display = "inline-block";
+  updateBannerLivePreview();
+  document.getElementById("admin-tab-banners")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function uploadBannerImageFile(file) {
+  const fd = new FormData();
+  fd.append("image", file);
+  const res = await fetch("/api/banners/upload-image", {
+    method: "POST",
+    credentials: "same-origin",
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Không thể tải ảnh banner lên.");
+  return data.image_url;
+}
+
+async function quickUploadBannerSlideImage(slideId, input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("image", file);
+  try {
+    const res = await fetch(`/api/banners/${slideId}/image`, {
+      method: "POST",
+      credentials: "same-origin",
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "Không thể cập nhật ảnh banner.");
+    showToast(data.message || "Đã đổi ảnh cho cảnh banner!");
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    input.value = "";
+  }
+}
+
+async function toggleBannerActive(slideId, nextActive) {
+  try {
+    const data = await apiFetch(`/api/banners/${slideId}`, {
+      method: "PUT",
+      body: JSON.stringify({ is_active: nextActive }),
+    });
+    showToast(data.message || "Đã cập nhật trạng thái cảnh banner.");
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteBannerSlide(slideId) {
+  if (!confirm("Bạn có chắc muốn xóa cảnh banner này khỏi trang chủ?")) return;
+  try {
+    const data = await apiFetch(`/api/banners/${slideId}`, { method: "DELETE" });
+    showToast(data.message || "Đã xóa cảnh banner.");
+    if (document.getElementById("bnId")?.value === String(slideId)) {
+      resetBannerForm();
+    }
+    await loadAdminBanners();
+    await loadStoreBanners();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function renderAdminBannersList() {
+  const box = document.getElementById("adminBannersList");
+  const countEl = document.getElementById("adminBannersCount");
+  if (!box) return;
+
+  const activeCount = adminBannersCache.filter((b) => b.is_active).length;
+  if (countEl) {
+    countEl.textContent = `Tổng ${adminBannersCache.length} cảnh banner (${activeCount} cảnh đang hiển thị ngoài trang chủ)`;
+  }
+
+  if (!adminBannersCache.length) {
+    box.innerHTML = `<div class="empty-state">Chưa có cảnh banner nào. Hãy thêm cảnh mới ở form phía trên.</div>`;
+    return;
+  }
+
+  box.innerHTML = adminBannersCache
+    .map((b) => {
+      const safeImg = sanitizeImageUrl(b.image_url || "");
+      return `
+        <div class="banner-admin-card">
+          <div class="banner-admin-thumb">
+            ${
+              safeImg
+                ? `<img src="${escapeHtml(safeImg)}" alt="${escapeHtml(b.title)}" />`
+                : `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#f3d79e;font-size:13px;">Chưa gắn ảnh nền</div>`
+            }
+          </div>
+          <div class="banner-admin-body">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${b.is_active ? "badge-ok" : "badge-warn"}">
+                ${b.is_active ? "✅ Đang hiển thị" : "⏸️ Đang ẩn"}
+              </span>
+              <small style="color:var(--muted);">Thứ tự #${b.sort_order}</small>
+            </div>
+            <div style="font-size:12px;color:var(--crimson);font-weight:700;">${escapeHtml(b.badge)}</div>
+            <strong style="font-family:'Playfair Display',Georgia,serif;font-size:16px;color:var(--text);">
+              ${escapeHtml(b.title)}
+            </strong>
+            <p style="font-size:12px;color:var(--muted);line-height:1.45;margin:0;">${escapeHtml(b.description || "")}</p>
+            <div style="font-size:11px;color:var(--muted);">
+              CTA: <strong>${escapeHtml(b.cta_label)}</strong> • Lọc: <em>${escapeHtml(b.cta_category || "Tất cả")}</em>
+            </div>
+            <div class="banner-admin-actions">
+              <label class="btn btn-gold btn-sm" style="margin:0;cursor:pointer;">
+                🖼️ Đổi ảnh
+                <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" onchange="quickUploadBannerSlideImage(${b.id}, this)" style="display:none;" />
+              </label>
+              <button type="button" class="btn btn-outline btn-sm" onclick="editBannerSlide(${b.id})">✏️ Sửa cảnh</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleBannerActive(${b.id}, ${b.is_active ? "false" : "true"})">
+                ${b.is_active ? "Ẩn" : "Hiện"}
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerSlide(${b.id})">Xóa</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadAdminBanners() {
+  try {
+    const data = await apiFetch("/api/banners");
+    adminBannersCache = data.banners || [];
+    renderAdminBannersList();
+  } catch (_) {
+    // Bỏ qua nếu role không có quyền manage_products
+  }
+}
+
+const bannerSlideFormEl = document.getElementById("bannerSlideForm");
+if (bannerSlideFormEl) {
+  bannerSlideFormEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("bnSubmitBtn");
+    if (btn) btn.disabled = true;
+
+    try {
+      let imageUrl = (document.getElementById("bnImageUrl")?.value || "").trim();
+      if (pendingBannerFile) {
+        imageUrl = await uploadBannerImageFile(pendingBannerFile);
+      }
+
+      const payload = {
+        badge: (document.getElementById("bnBadge")?.value || "").trim(),
+        title: (document.getElementById("bnTitle")?.value || "").trim(),
+        description: (document.getElementById("bnDesc")?.value || "").trim(),
+        cta_label: (document.getElementById("bnCtaLabel")?.value || "").trim(),
+        cta_category: (document.getElementById("bnCtaCategory")?.value || "").trim(),
+        theme: document.getElementById("bnTheme")?.value || "theme-tet",
+        sort_order: Number(document.getElementById("bnSortOrder")?.value || 1),
+        is_active: Boolean(document.getElementById("bnIsActive")?.checked),
+        image_url: imageUrl,
+      };
+
+      const editId = (document.getElementById("bnId")?.value || "").trim();
+      if (editId) {
+        const res = await apiFetch(`/api/banners/${editId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        showToast(res.message || "Đã cập nhật cảnh banner!");
+      } else {
+        const res = await apiFetch("/api/banners", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast(res.message || "Đã thêm cảnh mới cho Hero Banner!");
+      }
+
+      resetBannerForm();
+      await loadAdminBanners();
+      await loadStoreBanners();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
 
 
 // ==========================================
