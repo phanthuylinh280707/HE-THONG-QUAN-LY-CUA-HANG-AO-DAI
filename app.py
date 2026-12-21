@@ -1,4 +1,4 @@
-import os
+﻿import os
 from datetime import datetime, timedelta, date 
 from functools import wraps
 from urllib.parse import quote_plus
@@ -7,12 +7,8 @@ from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
-<<<<<<< HEAD
 from account_security_blueprint import create_account_security_blueprint
 from last_login_tracker import LastLoginTracker
-=======
-from routes.inventory import inventory_bp
->>>>>>> origin/main
 
 try:
     from dotenv import load_dotenv
@@ -1699,3 +1695,4 @@ if __name__ == "__main__":
         port=port,
         debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true",
     )
+
