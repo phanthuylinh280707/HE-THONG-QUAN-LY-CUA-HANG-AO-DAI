@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from typing import Optional
 
-
 # Lop luu tru thong tin khach hang
 @dataclass
 class KhachHang:
@@ -17,6 +16,3 @@ class KhachHang:
     vong_eo: Optional[float] = None
     vong_mong: Optional[float] = None
     dai_ao: Optional[float] = None
-
-    # Phan hang khach hang
-    hang_khach_hang: str = "Mới"
