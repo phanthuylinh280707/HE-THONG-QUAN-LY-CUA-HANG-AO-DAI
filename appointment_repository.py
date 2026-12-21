@@ -1,8 +1,11 @@
 import os
 import pyodbc
 
+from dotenv import load_dotenv
 from contextlib import closing
 from appointment import LichHen
+
+load_dotenv()
 
 
 # Lop xu ly du lieu lich hen thu do
@@ -14,9 +17,10 @@ class KhoLichHen:
             "DB_DRIVER",
             "ODBC Driver 18 for SQL Server"
         )
+
         ten_server = os.getenv(
             "DB_SERVER",
-            r"DESKTOP-L361G4N\SQLEXPRESS"
+            r".\SQLEXPRESS"
         )
 
         ten_database = os.getenv(
@@ -30,7 +34,7 @@ class KhoLichHen:
             f"DATABASE={ten_database};"
             "Trusted_Connection=yes;"
             "TrustServerCertificate=yes;"
-            )
+        )
 
     # Ket noi voi SQL Server
     def ket_noi(self):
