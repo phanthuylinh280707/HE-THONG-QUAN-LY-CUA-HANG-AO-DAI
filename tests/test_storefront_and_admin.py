@@ -120,6 +120,7 @@ def test_multi_item_cart_checkout_and_lookup_and_cancel_restore(client):
 def test_role_permissions(client):
     login = client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
     assert login.status_code == 200
+    assert login.get_json().get("user", {}).get("username") == "staff"
 
     # Staff không có quyền xem tài khoản hay tạo sản phẩm
     assert client.get("/api/admin/users").status_code == 403
@@ -215,3 +216,533 @@ def test_product_reviews_and_material_color_filters(client):
     rv_list = client.get(f"/api/store/products/{p1['id']}/reviews").get_json()
     assert rv_list["review_count"] == 2
     assert len(rv_list["reviews"]) == 2
+
+
+def test_admin_products_filter_stock_and_sort(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    # Tao 1 san pham het hang (ton = 0) de test day du cac nhom ton kho
+    res_out = client.post(
+        "/api/products",
+        json={
+            "ma_sp": "AD098",
+            "ten_sp": "Áo Dài Hết Hàng Test",
+            "gia_ban": 500000,
+            "so_luong_ton": 0,
+            "nguong_toi_thieu": 5,
+        },
+    )
+    assert res_out.status_code == 201
+
+    all_res = client.get("/api/products").get_json()
+    assert all_res["success"] is True
+    summary = all_res["summary"]
+    assert summary["out_of_stock"] >= 1
+    assert summary["low_stock"] >= 1
+    assert summary["in_stock"] >= 1
+    assert summary["low_or_out"] == summary["low_stock"] + summary["out_of_stock"]
+
+    # Loc het hang
+    out_items = client.get("/api/products?stock_status=out_of_stock").get_json()["products"]
+    assert len(out_items) == summary["out_of_stock"]
+    assert all(p["so_luong_ton"] <= 0 for p in out_items)
+
+    # Loc sap het hang
+    low_items = client.get("/api/products?stock_status=low_stock").get_json()["products"]
+    assert len(low_items) == summary["low_stock"]
+    assert all(0 < p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_items)
+
+    # Loc sap het hoac het hang
+    low_or_out_items = client.get("/api/products?stock_status=low_or_out").get_json()["products"]
+    assert len(low_or_out_items) == summary["low_or_out"]
+    assert all(p["so_luong_ton"] <= p["nguong_toi_thieu"] for p in low_or_out_items)
+
+    # Loc con hang on dinh
+    in_items = client.get("/api/products?stock_status=in_stock").get_json()["products"]
+    assert len(in_items) == summary["in_stock"]
+    assert all(p["so_luong_ton"] > p["nguong_toi_thieu"] for p in in_items)
+
+    # Sap xep theo gia tang / giam
+    price_asc = client.get("/api/products?sort=price_asc").get_json()["products"]
+    prices_asc = [p["gia_ban"] for p in price_asc]
+    assert prices_asc == sorted(prices_asc)
+
+    price_desc = client.get("/api/products?sort=price_desc").get_json()["products"]
+    prices_desc = [p["gia_ban"] for p in price_desc]
+    assert prices_desc == sorted(prices_desc, reverse=True)
+
+    # Sap xep theo ton kho tang / giam
+    stock_asc = client.get("/api/products?sort=stock_asc").get_json()["products"]
+    stocks_asc = [p["so_luong_ton"] for p in stock_asc]
+    assert stocks_asc == sorted(stocks_asc)
+
+    stock_desc = client.get("/api/products?sort=stock_desc").get_json()["products"]
+    stocks_desc = [p["so_luong_ton"] for p in stock_desc]
+    assert stocks_desc == sorted(stocks_desc, reverse=True)
+
+
+def test_product_image_upload_and_permissions(client, tmp_path):
+    import io
+    from pathlib import Path
+
+    # Nhan vien khong co quyen upload anh
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbidden = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"<svg></svg>"), "test.svg")},
+        content_type="multipart/form-data",
+    )
+    assert forbidden.status_code == 403
+
+    # Dang nhap admin
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+
+    # Tu choi dinh dang khong hop le
+    bad_ext = client.post(
+        "/api/products/upload-image",
+        data={"image": (io.BytesIO(b"hello"), "malware.exe")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+
+    # Upload anh hop le va gan cho san pham
+    uploaded_paths = []
+    try:
+        up_res = client.post(
+            "/api/products/upload-image",
+            data={"ma_sp": "AD097", "image": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "ad097.png")},
+            content_type="multipart/form-data",
+        )
+        assert up_res.status_code == 201
+        image_url = up_res.get_json()["image_url"]
+        assert image_url.startswith("/static/images/aodai/ad097_")
+        assert image_url.endswith(".png")
+        uploaded_paths.append(Path(aodai_app.app.root_path) / image_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Upload truc tiep len san pham da co (mo phong nap anh tu thu muc)
+        p1 = client.get("/api/products").get_json()["products"][0]
+        set_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"), "AD001.svg")},
+            content_type="multipart/form-data",
+        )
+        assert set_res.status_code == 200
+        assigned_url = set_res.get_json()["image_url"]
+        assert assigned_url.startswith("/static/images/aodai/")
+        assert set_res.get_json()["product"]["image_url"] == assigned_url
+        uploaded_paths.append(Path(aodai_app.app.root_path) / assigned_url.lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # Kiem tra HTML co cac thanh phan UI moi
+        home = client.get("/")
+        assert home.status_code == 200
+        assert b"adminProdStockFilter" in home.data
+        assert b"adminProdSort" in home.data
+        assert b"folderImageModal" in home.data
+        assert b"pmImageFile" in home.data
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
+
+
+def test_day4_storefront_ui_elements(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"heroSlider" in home.data
+    assert b"heroSlidesTrack" in home.data
+    assert b"heroSliderDots" in home.data
+    assert b"recentlyViewedSection" in home.data
+    assert b"recentlyViewedGrid" in home.data
+    assert b"scrollToTopBtn" in home.data
+    assert b"voucherStrip" in home.data
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b".hero-slider" in css_res.data
+    assert b".scroll-top-btn" in css_res.data
+    assert b"skeletonShimmer" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"initHeroSlider" in js_res.data
+    assert b"renderStoreSkeleton" in js_res.data
+    assert b"recordRecentlyViewed" in js_res.data
+    assert b"initScrollToTop" in js_res.data
+
+
+def test_day5_responsive_contrast_and_empty_state_assets(client):
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b"--primary" in css_res.data
+    assert b"--gold-text" in css_res.data
+    assert b".empty-state-card" in css_res.data
+    assert b":focus-visible" in css_res.data
+    assert b"@media (max-width: 768px)" in css_res.data
+    assert b"@media (max-width: 480px)" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"renderEmptyState" in js_res.data
+    assert b"resetStoreFilters" in js_res.data
+    assert b"empty-state-card" in js_res.data
+
+
+def test_cross_browser_layout_table_modal_fixes(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b'class="track-form"' in home.data
+    assert b'class="dashboard-charts-grid"' in home.data
+    assert b'class="field grid-span-2"' in home.data
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    assert b".track-form" in css_res.data
+    assert b".dashboard-charts-grid" in css_res.data
+    assert b".admin-order-meta-grid" in css_res.data
+    assert b"minmax(0, 1fr)" in css_res.data
+    assert b"-webkit-backdrop-filter" in css_res.data
+    assert b"overflow-wrap: anywhere" in css_res.data
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    assert b"kich_co: i.kich_co" in js_res.data
+    assert b"admin-order-meta-grid" in js_res.data
+
+
+def test_restored_admin_dashboard_add_aodai_and_customer_ui(client):
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    for expected_id in (
+        'id="heroSlider"',
+        'id="recentlyViewedSection"',
+        'id="scrollToTopBtn"',
+        'id="adminRoleScope"',
+        'id="tabAddAoDaiBtn"',
+        'id="revenueDashboardSection"',
+        'id="staffDashboardSection"',
+        'id="btnChartGroupDay"',
+        'id="btnChartGroupMonth"',
+        'id="revenueHistoryTableBody"',
+        'id="admin-tab-add-aodai"',
+        'id="adminAddAoDaiForm"',
+        'id="adminImagesGrid"',
+        'id="customerSearch"',
+        'id="customerTierFilter"',
+    ):
+        assert expected_id in html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True).replace("\r\n", "\n")
+    assert "async function generateMissingAoDaiImages() {" in js_text
+    idx = js_text.index("async function generateMissingAoDaiImages()")
+    snippet = js_text[idx:idx + 500]
+    assert 'showToast(err.message, "error");\n  }\n}' in snippet
+
+
+def test_customers_api_merged_filter_and_validation(client):
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    empty_name = client.post("/api/customers", json={"ho_ten": "   ", "so_dien_thoai": "0901000111"})
+    assert empty_name.status_code == 400
+
+    created = client.post(
+        "/api/customers",
+        json={
+            "ho_ten": "Phạm Bảo Châu",
+            "so_dien_thoai": "0901000111",
+            "email": "chau@example.com",
+            "dia_chi": "Huế",
+        },
+    )
+    assert created.status_code == 201
+    cust = created.get_json()["customer"]
+    assert cust["ho_ten"] == "Phạm Bảo Châu"
+
+    dup_phone = client.post(
+        "/api/customers",
+        json={"ho_ten": "Người Trùng Số", "so_dien_thoai": "0901000111"},
+    )
+    assert dup_phone.status_code == 409
+
+    search_res = client.get("/api/customers?q=0901000111&hang=Th%C6%B0%E1%BB%9Dng")
+    assert search_res.status_code == 200
+    found = search_res.get_json()["customers"]
+    assert len(found) == 1
+    assert found[0]["id"] == cust["id"]
+
+    vip_res = client.get("/api/customers?hang=VIP")
+    assert vip_res.status_code == 200
+    assert all(c["hang_khach_hang"] == "VIP" for c in vip_res.get_json()["customers"])
+
+
+def test_no_duplicate_flask_routes_and_clean_security_panel():
+    seen = {}
+    dups = []
+    for rule in aodai_app.app.url_map.iter_rules():
+        for method in sorted(m for m in rule.methods if m not in ("HEAD", "OPTIONS")):
+            key = (rule.rule, method)
+            if key in seen:
+                dups.append((key, seen[key], rule.endpoint))
+            seen[key] = rule.endpoint
+    assert dups == []
+
+
+def test_appointment_booking_sqlite_flow_and_ui(client):
+    from datetime import date, timedelta
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    assert 'id="publicAppointmentSection"' in html
+    assert 'id="publicAppointmentForm"' in html
+    assert 'class="modal fade"' not in html
+    assert html.count('id="pendingOrdersBadge"') == 1
+    assert html.index('id="adminAppBox"') < html.index('id="account-security-toolbar"')
+
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    pub_res = client.post(
+        "/api/public/appointments",
+        json={
+            "ho_ten": "Trần Khánh Trúc",
+            "so_dien_thoai": "0912345999",
+            "email": "truc@example.com",
+            "ngay_thu_do": tomorrow,
+            "ghi_chu": "Thử áo dài lụa tím",
+        },
+    )
+    assert pub_res.status_code == 201
+    appt = pub_res.get_json()["appointment"]
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    list_res = client.get("/api/appointments")
+    assert list_res.status_code == 200
+    codes = [a["ma_lich_hen"] for a in list_res.get_json()["appointments"]]
+    assert appt["ma_lich_hen"] in codes
+
+    upd = client.put(
+        f"/api/appointments/{appt['ma_lich_hen']}/status",
+        json={"trang_thai": "Đã thử"},
+    )
+    assert upd.status_code == 200
+
+
+def test_image_json_assignment_and_security_endpoints(client):
+    unauth_gen = client.post("/api/products/images/generate-illustrations", json={})
+    assert unauth_gen.status_code == 401
+
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    assert login.status_code == 200
+
+    p1 = client.get("/api/products").get_json()["products"][0]
+    url_res = client.post(
+        f"/api/products/{p1['id']}/image",
+        json={"image_url": "https://example.com/aodai-new.jpg"},
+    )
+    assert url_res.status_code == 200
+    assert url_res.get_json()["image_url"] == "https://example.com/aodai-new.jpg"
+
+    sec_status = client.get("/api/security/status")
+    assert sec_status.status_code == 200
+    assert sec_status.get_json()["authenticated"] is True
+
+    sec_accounts = client.get("/api/security/accounts")
+    assert sec_accounts.status_code == 200
+    assert len(sec_accounts.get_json()["accounts"]) >= 3
+
+
+def test_hero_banners_crud_upload_and_ui(client):
+    import io
+    from pathlib import Path
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    for expected in (
+        "/static/images/banners/hero_tet.jpg",
+        "/static/images/banners/hero_wedding.jpg",
+        "/static/images/banners/hero_heritage.jpg",
+        "hero-slide-scrim",
+        "btn-hero-secondary",
+        'id="tabBannersBtn"',
+        'id="admin-tab-banners"',
+        'id="bannerSlideForm"',
+        'id="bnLivePreview"',
+    ):
+        assert expected in html
+
+    # Khách xem được 3 cảnh banner mặc định có ảnh độ phân giải cao
+    pub = client.get("/api/store/banners")
+    assert pub.status_code == 200
+    pub_data = pub.get_json()["banners"]
+    assert len(pub_data) == 3
+    assert all(b["image_url"].startswith("/static/images/banners/hero_") for b in pub_data)
+
+    # Nhân viên (employee) không được sửa/thêm banner
+    client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"})
+    forbidden = client.post("/api/banners", json={"title": "Cảnh bị chặn"})
+    assert forbidden.status_code == 403
+
+    # Admin đăng nhập: upload ảnh banner mới, thêm cảnh mới, cập nhật và xóa sạch
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    uploaded_files = []
+    try:
+        up = client.post(
+            "/api/banners/upload-image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpeg"), "custom_banner.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert up.status_code == 201
+        img_url = up.get_json()["image_url"]
+        assert img_url.startswith("/static/images/banners/custom_")
+        uploaded_files.append(Path(aodai_app.app.root_path) / img_url.lstrip("/"))
+        assert uploaded_files[-1].is_file()
+
+        created = client.post(
+            "/api/banners",
+            json={
+                "badge": "🪷 Bộ Sưu Tập Dạ Hội",
+                "title": "Áo Dài Lụa Đính Kết Thủ Công",
+                "description": "Thiết kế sang trọng cho tiệc tối và sự kiện đặc biệt.",
+                "cta_label": "Xem BST Dạ Hội →",
+                "cta_category": "Áo dài dạ hội",
+                "theme": "theme-heritage",
+                "image_url": img_url,
+                "sort_order": 4,
+                "is_active": True,
+            },
+        )
+        assert created.status_code == 201
+        new_slide = created.get_json()["banner"]
+        assert new_slide["title"] == "Áo Dài Lụa Đính Kết Thủ Công"
+
+        pub_after = client.get("/api/store/banners").get_json()["banners"]
+        assert len(pub_after) == 4
+
+        upd = client.put(
+            f"/api/banners/{new_slide['id']}",
+            json={"title": "Áo Dài Dạ Hội Hoàng Gia", "is_active": False},
+        )
+        assert upd.status_code == 200
+        assert upd.get_json()["banner"]["title"] == "Áo Dài Dạ Hội Hoàng Gia"
+        assert len(client.get("/api/store/banners").get_json()["banners"]) == 3
+
+        deleted = client.delete(f"/api/banners/{new_slide['id']}")
+        assert deleted.status_code == 200
+    finally:
+        for p in uploaded_files:
+            if p.is_file():
+                p.unlink()
+
+
+def test_product_card_lookbook_3_4_and_quick_actions(client):
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for snippet in (
+        "aspect-ratio: 3 / 4",
+        "object-fit: cover",
+        "transform: scale(1.06)",
+        ".tag-bestseller",
+        ".product-visual-quickbar",
+        ".card-quick-btn",
+    ):
+        assert snippet in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for snippet in (
+        "tag-bestseller",
+        "🔥 Bán chạy",
+        "wishlist-btn",
+        "product-visual-quickbar",
+        "Xem chi tiết",
+        "Thêm nhanh",
+    ):
+        assert snippet in js_text
+
+
+def test_detail_modal_gallery_zoom_5meas_custom_and_sp_share(client):
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for snippet in (
+        ".detail-gallery-col",
+        ".detail-zoom-btn",
+        ".detail-gallery-thumbs",
+        ".custom-measure-box",
+        ".share-link-bar",
+        ".review-summary-box",
+    ):
+        assert snippet in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for snippet in (
+        "selectDetailGallerySlide",
+        "toggleDetailZoom",
+        "mHip",
+        "Vòng mông",
+        "customMeasureBox",
+        "STAR_LABELS",
+        "formatCustomMeasureSummary",
+        "?sp=",
+        'params.get("sp")',
+    ):
+        assert snippet in js_text
+
+    products_res = client.get("/api/store/products")
+    assert products_res.status_code == 200
+    product = products_res.get_json()["products"][0]
+
+    checkout_res = client.post(
+        "/api/store/checkout",
+        json={
+            "ho_ten": "Khách May Đo Test",
+            "so_dien_thoai": "0912345678",
+            "dia_chi_giao": "123 Lê Lợi, Huế",
+            "phuong_thuc_tt": "Thanh toán khi nhận hàng (COD)",
+            "ghi_chu": "Số đo riêng (AD001): Cao 160cm · Nặng 49kg · Ngực 84cm · Eo 65cm · Mông 90cm",
+            "items": [
+                {
+                    "product_id": product["id"],
+                    "so_luong": 1,
+                    "kich_co": "May đo",
+                }
+            ],
+        },
+    )
+    assert checkout_res.status_code == 201
+    order_data = checkout_res.get_json()["order"]
+    assert "Số đo riêng" in (order_data.get("ghi_chu") or "")
+    assert order_data["items"][0]["kich_co"] in ("MAY ĐO", "May đo")
+
+
+def test_auto_venv_and_postgres_driver_selection(monkeypatch):
+    # Đảm bảo helper _ensure_project_venv không re-exec khi import trong pytest
+    assert hasattr(aodai_app, "_ensure_project_venv")
+    aodai_app._ensure_project_venv()
+
+    # Trường hợp chỉ có psycopg2 (không có psycopg) trên SQLAlchemy 2.1 -> phải dùng postgresql+psycopg2://
+    monkeypatch.setattr(
+        aodai_app.importlib.util,
+        "find_spec",
+        lambda name: object() if name == "psycopg2" else None,
+    )
+    assert aodai_app._sanitize_database_url("postgresql://user:pw@host:5432/db").startswith(
+        "postgresql+psycopg2://"
+    )
+
+    # Trường hợp chỉ có psycopg (không có psycopg2) -> phải dùng postgresql+psycopg://
+    monkeypatch.setattr(
+        aodai_app.importlib.util,
+        "find_spec",
+        lambda name: object() if name == "psycopg" else None,
+    )
+    assert aodai_app._sanitize_database_url("postgres://user:pw@host:5432/db?channel_binding=require").startswith(
+        "postgresql+psycopg://"
+    )
+    assert "channel_binding" not in aodai_app._sanitize_database_url(
+        "postgres://user:pw@host:5432/db?sslmode=require&channel_binding=require"
+    )
+
+
+
+

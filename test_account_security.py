@@ -1,7 +1,7 @@
 import sqlite3
 import pytest
-from last_login_tracker import LastLoginTracker
-from role_switch_service import RoleSwitchService
+from security.last_login_tracker import LastLoginTracker
+from security.role_switch_service import RoleSwitchService
 from self_password_service import SelfPasswordService
 
 

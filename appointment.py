@@ -10,5 +10,5 @@ class LichHen:
     ma_kh: str
     ngay_thu_do: date
     ngay_hen_giao_ao: Optional[date] = None
-    trang_thai: str = "Moi"
+    trang_thai: str = "Đã đặt"
     ghi_chu: Optional[str] = None

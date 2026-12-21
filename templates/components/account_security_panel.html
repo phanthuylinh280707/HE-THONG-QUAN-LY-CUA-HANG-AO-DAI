@@ -1,146 +1,209 @@
-<div id="account-security-toolbar" class="d-flex flex-wrap align-items-center gap-2 my-2">
-  <span class="badge bg-light text-dark border px-3 py-2" id="last-login-badge">
-    Đăng nhập gần nhất: <strong id="last-login-value">Đang tải...</strong>
+<div id="account-security-toolbar" class="panel" style="padding:10px 18px;margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+  <span class="badge badge-info" id="last-login-badge" style="font-size:12px;">
+    🕒 Đăng nhập gần nhất: <strong id="last-login-value" style="margin-left:4px;">Chưa ghi nhận</strong>
   </span>
 
-  <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#selfChangePasswordModal">
-    Đổi mật khẩu
-  </button>
-
-  <button type="button" class="btn btn-outline-danger btn-sm" id="btn-open-role-modal" data-bs-toggle="modal" data-bs-target="#roleSwitchModal">
-    Đổi vai trò tài khoản
-  </button>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button type="button" class="btn btn-outline btn-sm" id="btn-open-self-password-modal" onclick="openSelfChangePasswordModal()">
+      🔐 Tự đổi mật khẩu
+    </button>
+    <button type="button" class="btn btn-outline btn-sm" id="btn-open-role-modal" onclick="openRoleSwitchModal()" style="display:none;">
+      🛡️ Đổi vai trò tài khoản
+    </button>
+  </div>
 </div>
 
 <!-- Modal Tự đổi mật khẩu -->
-<div class="modal fade" id="selfChangePasswordModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header" style="background:#6b1d24;color:#fff;">
-        <h5 class="modal-title">Tự đổi mật khẩu tài khoản</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <div id="pwd-alert" class="alert d-none py-2"></div>
-        <div class="mb-3">
-          <label class="form-label">Mật khẩu hiện tại</label>
-          <input type="password" id="sec-current-password" class="form-control" required />
-        </div>
-        <div class="mb-3">
-          <label class="form-label">Mật khẩu mới (tối thiểu 6 ký tự)</label>
-          <input type="password" id="sec-new-password" class="form-control" required />
-        </div>
-        <div class="mb-3">
-          <label class="form-label">Xác nhận mật khẩu mới</label>
-          <input type="password" id="sec-confirm-password" class="form-control" required />
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
-        <button type="button" class="btn btn-danger btn-sm" id="btn-submit-change-password">Lưu mật khẩu mới</button>
-      </div>
+<div class="modal-backdrop" id="selfChangePasswordModal" onclick="if(event.target===this) closeSelfChangePasswordModal()">
+  <div class="modal" style="max-width:460px;">
+    <div class="panel-head" style="margin-bottom:12px;">
+      <h4>🔐 Tự đổi mật khẩu tài khoản</h4>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeSelfChangePasswordModal()">✕</button>
+    </div>
+    <div id="pwd-alert" style="display:none;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px;"></div>
+    <div class="field">
+      <label for="sec-current-password">Mật khẩu hiện tại *</label>
+      <input type="password" id="sec-current-password" required placeholder="Nhập mật khẩu hiện tại" />
+    </div>
+    <div class="field">
+      <label for="sec-new-password">Mật khẩu mới (tối thiểu 6 ký tự) *</label>
+      <input type="password" id="sec-new-password" required placeholder="Nhập mật khẩu mới" />
+    </div>
+    <div class="field">
+      <label for="sec-confirm-password">Xác nhận mật khẩu mới *</label>
+      <input type="password" id="sec-confirm-password" required placeholder="Nhập lại mật khẩu mới" />
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+      <button type="button" class="btn btn-outline" onclick="closeSelfChangePasswordModal()">Đóng</button>
+      <button type="button" class="btn btn-primary" id="btn-submit-change-password">Lưu mật khẩu mới</button>
     </div>
   </div>
 </div>
 
 <!-- Modal Đổi vai trò (admin / manager / employee) -->
-<div class="modal fade" id="roleSwitchModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header" style="background:#6b1d24;color:#fff;">
-        <h5 class="modal-title">Phân quyền & Đổi vai trò tài khoản</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <div id="role-alert" class="alert d-none py-2"></div>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle">
-            <thead>
-              <tr>
-                <th>Tài khoản</th>
-                <th>Vai trò hiện tại</th>
-                <th>Đăng nhập gần nhất</th>
-                <th>Chuyển vai trò</th>
-              </tr>
-            </thead>
-            <tbody id="role-accounts-tbody">
-              <tr><td colspan="4" class="text-center text-muted">Đang tải danh sách...</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+<div class="modal-backdrop" id="roleSwitchModal" onclick="if(event.target===this) closeRoleSwitchModal()">
+  <div class="modal" style="max-width:760px;">
+    <div class="panel-head" style="margin-bottom:12px;">
+      <h4>🛡️ Phân quyền &amp; Đổi vai trò tài khoản</h4>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeRoleSwitchModal()">✕</button>
+    </div>
+    <div id="role-alert" style="display:none;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px;"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tài khoản</th>
+            <th>Vai trò hiện tại</th>
+            <th>Đăng nhập gần nhất</th>
+            <th>Chuyển vai trò</th>
+          </tr>
+        </thead>
+        <tbody id="role-accounts-tbody">
+          <tr><td colspan="4" class="empty-state">Đang tải danh sách...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+      <button type="button" class="btn btn-outline" onclick="closeRoleSwitchModal()">Đóng</button>
     </div>
   </div>
 </div>
 
 <script>
-document.addEventListener("DOMContentLoaded", () => {
+(() => {
   const lastLoginEl = document.getElementById("last-login-value");
   const pwdAlert = document.getElementById("pwd-alert");
   const roleAlert = document.getElementById("role-alert");
   const tbody = document.getElementById("role-accounts-tbody");
+  const roleBtn = document.getElementById("btn-open-role-modal");
 
-  fetch("/api/security/status")
-    .then(r => r.ok ? r.json() : null)
-    .then(data => {
-      if (data && lastLoginEl) {
+  function setSecurityAlert(el, ok, msg) {
+    if (!el) return;
+    el.style.display = "block";
+    el.style.background = ok ? "#eaf8ef" : "#fdecec";
+    el.style.color = ok ? "#146c43" : "#b42318";
+    el.style.border = ok ? "1px solid #b6e3c6" : "1px solid #f5c2c7";
+    el.textContent = msg || "";
+  }
+
+  async function loadAccountSecurityStatus(userObj) {
+    if (roleBtn && userObj) {
+      const role = String(userObj.role || "").toLowerCase();
+      roleBtn.style.display = role === "admin" || role === "manager" ? "inline-flex" : "none";
+    }
+    try {
+      const res = await fetch("/api/security/status", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.authenticated && lastLoginEl) {
         lastLoginEl.textContent = data.last_login || "Chưa ghi nhận";
+        if (roleBtn && !userObj) {
+          const role = String(data.role || "").toLowerCase();
+          roleBtn.style.display = role === "admin" || role === "manager" ? "inline-flex" : "none";
+        }
       }
+    } catch (_) {
+      // Bỏ qua khi chưa đăng nhập hoặc mất kết nối
+    }
+  }
+
+  function openSelfChangePasswordModal() {
+    if (pwdAlert) pwdAlert.style.display = "none";
+    ["sec-current-password", "sec-new-password", "sec-confirm-password"].forEach((id) => {
+      const input = document.getElementById(id);
+      if (input) input.value = "";
     });
+    document.getElementById("selfChangePasswordModal")?.classList.add("open");
+  }
+
+  function closeSelfChangePasswordModal() {
+    document.getElementById("selfChangePasswordModal")?.classList.remove("open");
+  }
+
+  async function loadAccountsForRoleSwitch() {
+    if (!tbody) return;
+    try {
+      const res = await fetch("/api/security/accounts", { credentials: "same-origin" });
+      const data = await res.json();
+      if (!data.success) {
+        tbody.innerHTML = `<tr><td colspan="4" class="empty-state">${data.message || "Không thể tải tài khoản."}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = (data.accounts || []).map((acc) => {
+        const safeUser = String(acc.username || "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[c]));
+        return `
+          <tr>
+            <td><strong>${safeUser}</strong></td>
+            <td><span class="badge badge-info">${acc.role}</span></td>
+            <td>${acc.last_login || "Chưa đăng nhập"}</td>
+            <td style="display:flex;gap:6px;align-items:center;">
+              <select id="role-select-${acc.id}" style="padding:5px 8px;border:1px solid var(--border);border-radius:8px;">
+                <option value="admin" ${acc.role === "admin" ? "selected" : ""}>admin</option>
+                <option value="manager" ${acc.role === "manager" ? "selected" : ""}>manager</option>
+                <option value="employee" ${acc.role === "employee" ? "selected" : ""}>employee</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" onclick="switchUserRole(${acc.id})">Lưu</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    } catch (_) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Lỗi kết nối máy chủ.</td></tr>`;
+    }
+  }
+
+  function openRoleSwitchModal() {
+    if (roleAlert) roleAlert.style.display = "none";
+    document.getElementById("roleSwitchModal")?.classList.add("open");
+    loadAccountsForRoleSwitch();
+  }
+
+  function closeRoleSwitchModal() {
+    document.getElementById("roleSwitchModal")?.classList.remove("open");
+  }
 
   document.getElementById("btn-submit-change-password")?.addEventListener("click", async () => {
     const payload = {
-      current_password: document.getElementById("sec-current-password").value,
-      new_password: document.getElementById("sec-new-password").value,
-      confirm_password: document.getElementById("sec-confirm-password").value
+      current_password: document.getElementById("sec-current-password")?.value || "",
+      new_password: document.getElementById("sec-new-password")?.value || "",
+      confirm_password: document.getElementById("sec-confirm-password")?.value || "",
     };
     const res = await fetch("/api/security/change-password", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
     });
-    const data = await res.json();
-    pwdAlert.className = `alert py-2 ${data.success ? "alert-success" : "alert-danger"}`;
-    pwdAlert.textContent = data.message;
+    const data = await res.json().catch(() => ({}));
+    setSecurityAlert(pwdAlert, Boolean(data.success), data.message || "Có lỗi xảy ra.");
+    if (data.success) {
+      ["sec-current-password", "sec-new-password", "sec-confirm-password"].forEach((id) => {
+        const input = document.getElementById(id);
+        if (input) input.value = "";
+      });
+    }
   });
 
-  async function loadAccountsForRoleSwitch() {
-    const res = await fetch("/api/security/accounts");
-    const data = await res.json();
-    if (!data.success) {
-      tbody.innerHTML = `<tr><td colspan="4" class="text-danger">${data.message}</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = data.accounts.map(acc => `
-      <tr>
-        <td><strong>${acc.username}</strong></td>
-        <td><span class="badge bg-secondary">${acc.role}</span></td>
-        <td>${acc.last_login}</td>
-        <td class="d-flex gap-1">
-          <select class="form-select form-select-sm" id="role-select-${acc.id}">
-            <option value="admin" ${acc.role === "admin" ? "selected" : ""}>admin</option>
-            <option value="manager" ${acc.role === "manager" ? "selected" : ""}>manager</option>
-            <option value="employee" ${acc.role === "employee" ? "selected" : ""}>employee</option>
-          </select>
-          <button class="btn btn-sm btn-danger" onclick="switchUserRole(${acc.id})">Lưu</button>
-        </td>
-      </tr>
-    `).join("");
-  }
-
   window.switchUserRole = async (userId) => {
-    const role = document.getElementById(`role-select-${userId}`).value;
+    const role = document.getElementById(`role-select-${userId}`)?.value || "employee";
     const res = await fetch("/api/security/switch-role", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: userId, role })
+      body: JSON.stringify({ user_id: userId, role }),
     });
-    const data = await res.json();
-    roleAlert.className = `alert py-2 ${data.success ? "alert-success" : "alert-danger"}`;
-    roleAlert.textContent = data.message;
-    if (data.success) loadAccountsForRoleSwitch();
+    const data = await res.json().catch(() => ({}));
+    setSecurityAlert(roleAlert, Boolean(data.success), data.message || "Có lỗi xảy ra.");
+    if (data.success) {
+      loadAccountsForRoleSwitch();
+      if (typeof window.loadUsers === "function") window.loadUsers();
+    }
   };
 
-  document.getElementById("btn-open-role-modal")?.addEventListener("click", loadAccountsForRoleSwitch);
-});
+  window.loadAccountSecurityStatus = loadAccountSecurityStatus;
+  window.openSelfChangePasswordModal = openSelfChangePasswordModal;
+  window.closeSelfChangePasswordModal = closeSelfChangePasswordModal;
+  window.openRoleSwitchModal = openRoleSwitchModal;
+  window.closeRoleSwitchModal = closeRoleSwitchModal;
+})();
 </script>

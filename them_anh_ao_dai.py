@@ -2,7 +2,7 @@
 Công cụ & Blueprint quản lý, thêm ảnh minh họa cho từng bộ Áo Dài (1 file độc lập).
 
 Tính năng:
-  - Upload ảnh trực tiếp từ máy tính (.jpg, .jpeg, .png, .webp, .gif, .svg, tối đa 5MB)
+  - Upload ảnh trực tiếp từ máy tính (.jpg, .jpeg, .png, .webp, .gif, .svg, tối đa 2MB)
     vào thư mục `static/images/aodai/` và tự động lưu `image_url` vào DB.
   - Gán ảnh minh họa bằng đường dẫn URL (`http://`, `https://`, `/static/...`).
   - Tự động tạo ảnh minh họa SVG theo đúng màu sắc, chất liệu, mã SP cho các bộ áo dài chưa có ảnh.
@@ -28,14 +28,17 @@ Cách dùng nhanh (Windows PowerShell):
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import os
 import re
 import shutil
 import uuid
+from functools import wraps
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template_string, request
+from flask import Blueprint, current_app, has_app_context, jsonify, render_template_string, request
+from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from models import AoDaiProduct, db
@@ -43,7 +46,7 @@ from models import AoDaiProduct, db
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "static" / "images" / "aodai"
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 
 ao_dai_image_bp = Blueprint("ao_dai_image_manager", __name__)
 
@@ -64,9 +67,23 @@ def _is_allowed_filename(filename: str) -> bool:
 
 def _is_valid_image_url(url: str) -> bool:
     clean = (url or "").strip()
-    if not clean or len(clean) > 500:
+    if not clean:
         return False
-    return clean.startswith(("https://", "http://", "/static/"))
+    if clean.startswith(("https://", "http://", "/static/")):
+        return len(clean) <= 1000
+    if clean.startswith("data:image/"):
+        return len(clean) <= 3 * 1024 * 1024
+    return False
+
+
+def _manage_products_required(fn):
+    @wraps(fn)
+    @login_required
+    def wrapper(*args, **kwargs):
+        if not current_user.has_permission("manage_products"):
+            return jsonify({"success": False, "message": "Bạn không có quyền quản lý ảnh sản phẩm."}), 403
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def _safe_hex_color(raw: str | None) -> str:
@@ -108,7 +125,7 @@ def save_uploaded_file_for_product(product: AoDaiProduct, file_storage) -> str:
     if not content:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_UPLOAD_BYTES:
-        raise ValueError("Dung lượng ảnh vượt quá giới hạn 5MB.")
+        raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
 
     _ensure_upload_dir()
     ext = Path(filename).suffix.lower()
@@ -148,7 +165,7 @@ def assign_image_from_source(product: AoDaiProduct, source: str) -> str:
     if not _is_allowed_filename(local_path.name):
         raise ValueError("Chỉ hỗ trợ file ảnh .jpg, .jpeg, .png, .webp, .gif hoặc .svg.")
     if local_path.stat().st_size > MAX_UPLOAD_BYTES:
-        raise ValueError("Dung lượng file ảnh vượt quá 5MB.")
+        raise ValueError("Dung lượng file ảnh vượt quá 2MB.")
 
     _ensure_upload_dir()
     safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
@@ -247,12 +264,24 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 </svg>
 """
 
-    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
-    filename = f"{safe_code}_illustration.svg"
-    (UPLOAD_DIR / filename).write_text(svg, encoding="utf-8")
-
+    use_inline_db = (
+        has_app_context()
+        and not current_app.config.get("TESTING")
+        and (
+            os.name != "nt"
+            or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+        )
+    )
     old_url = product.image_url
-    new_url = f"/static/images/aodai/{filename}"
+    if use_inline_db:
+        b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+        new_url = f"data:image/svg+xml;base64,{b64}"
+    else:
+        safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
+        filename = f"{safe_code}_illustration.svg"
+        (UPLOAD_DIR / filename).write_text(svg, encoding="utf-8")
+        new_url = f"/static/images/aodai/{filename}"
+
     product.image_url = new_url
     db.session.commit()
     if old_url != new_url:
@@ -265,6 +294,7 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 # =========================================================
 
 @ao_dai_image_bp.get("/api/products/images")
+@login_required
 def api_list_product_images():
     products = AoDaiProduct.query.order_by(AoDaiProduct.id.asc()).all()
     items = [
@@ -286,56 +316,8 @@ def api_list_product_images():
     return jsonify({"success": True, "total": len(items), "products": items})
 
 
-@ao_dai_image_bp.post("/api/products/<int:prod_id>/image")
-def api_set_product_image(prod_id: int):
-    product = db.session.get(AoDaiProduct, prod_id)
-    if not product:
-        return jsonify({"success": False, "message": "Không tìm thấy bộ áo dài."}), 404
-
-    try:
-        # 1. Upload file từ form multipart/form-data
-        if "image" in request.files and request.files["image"].filename:
-            new_url = save_uploaded_file_for_product(product, request.files["image"])
-            return jsonify(
-                {
-                    "success": True,
-                    "message": f"Đã tải ảnh minh họa cho {product.ma_sp} thành công!",
-                    "image_url": new_url,
-                    "product": product.to_dict(),
-                }
-            )
-
-        # 2. Hoặc gán qua JSON / form field image_url
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
-            payload = request.form.to_dict()
-        image_url = (payload.get("image_url") or "").strip()
-        if not _is_valid_image_url(image_url):
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "Vui lòng chọn file ảnh hoặc nhập URL hợp lệ (http://, https:// hoặc /static/...).",
-                }
-            ), 400
-
-        new_url = assign_image_from_source(product, image_url)
-        return jsonify(
-            {
-                "success": True,
-                "message": f"Đã cập nhật link ảnh minh họa cho {product.ma_sp}!",
-                "image_url": new_url,
-                "product": product.to_dict(),
-            }
-        )
-    except ValueError as exc:
-        db.session.rollback()
-        return jsonify({"success": False, "message": str(exc)}), 400
-    except Exception:
-        db.session.rollback()
-        return jsonify({"success": False, "message": "Không thể lưu ảnh lúc này."}), 500
-
-
 @ao_dai_image_bp.delete("/api/products/<int:prod_id>/image")
+@_manage_products_required
 def api_delete_product_image(prod_id: int):
     product = db.session.get(AoDaiProduct, prod_id)
     if not product:
@@ -354,6 +336,7 @@ def api_delete_product_image(prod_id: int):
 
 
 @ao_dai_image_bp.post("/api/products/images/batch")
+@_manage_products_required
 def api_batch_assign_images():
     """Gán hàng loạt ảnh theo danh sách [{"ma_sp": "AD001", "image_url": "..."}]."""
     payload = request.get_json(silent=True)
@@ -389,6 +372,7 @@ def api_batch_assign_images():
 
 
 @ao_dai_image_bp.post("/api/products/images/generate-illustrations")
+@_manage_products_required
 def api_generate_illustrations():
     """Tạo ảnh minh họa SVG đẹp cho tất cả bộ áo dài chưa có ảnh (hoặc ghi đè nếu overwrite=true)."""
     payload = request.get_json(silent=True)
@@ -530,6 +514,34 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     .title { font-weight: 700; font-size: 16px; }
     .meta { font-size: 12px; color: var(--muted); }
     .input-row { display: flex; gap: 6px; }
+    .drop-zone {
+        border: 2px dashed var(--gold);
+        border-radius: 10px;
+        padding: 14px;
+        text-align: center;
+        background: #fffdfb;
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+        transition: 0.2s;
+    }
+
+    .drop-zone.drag-over {
+        background: #fff1dc;
+        border-color: var(--crimson);
+    }
+
+    .drop-zone img {
+        width: 100%;
+        max-height: 150px;
+        object-fit: contain;
+        border-radius: 8px;
+        margin-top: 8px;
+    }
+
+    .drop-zone input {
+        display: none;
+    }
     input[type="url"], input[type="file"] {
       width: 100%;
       font-size: 12px;
@@ -642,9 +654,34 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
               <button class="btn btn-primary" onclick="saveUrl(${p.id})">Lưu link</button>
             </div>
 
+            <div class="drop-zone"
+                id="drop-${p.id}"
+                onclick="document.getElementById('file-${p.id}').click()"
+                ondragover="event.preventDefault(); this.classList.add('drag-over')"
+                ondragleave="this.classList.remove('drag-over')"
+                ondrop="handleImageDrop(event, ${p.id})">
+
+            <div id="drop-text-${p.id}">
+                📁 Nhấn hoặc kéo thả ảnh vào đây
+            </div>
+
+            <img id="drop-preview-${p.id}" style="display:none;" />
+
+            <input
+                id="file-${p.id}"
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
+                onclick="event.stopPropagation()"
+                onchange="previewSelectedImage(${p.id})"
+            />
+            </div>
+
             <div class="input-row">
-              <input id="file-${p.id}" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" />
-              <button class="btn btn-gold" onclick="uploadFile(${p.id})">Tải lên</button>
+            <button class="btn btn-gold"
+                    style="width:100%;"
+                    onclick="uploadFile(${p.id})">
+                Tải ảnh lên
+            </button>
             </div>
 
             ${p.has_image
@@ -668,17 +705,137 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
       loadList();
     }
 
-    async function uploadFile(id) {
-      const input = document.getElementById("file-" + id);
-      if (!input.files || !input.files[0]) return showToast("Vui lòng chọn file ảnh từ máy trước!", true);
-      const fd = new FormData();
-      fd.append("image", input.files[0]);
-      const res = await fetch(`/api/products/${id}/image`, { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) return showToast(data.message || "Lỗi tải ảnh", true);
-      showToast(data.message);
-      loadList();
+    async function compressImage(file) {
+    const maxBytes = 2 * 1024 * 1024;
+    const targetBytes = 1.8 * 1024 * 1024;
+    const allowedExt = /\\.(jpg|jpeg|png|webp|gif|svg)$/i;
+
+    if (!allowedExt.test(file.name) || file.size === 0) {
+     throw new Error("File ảnh không hợp lệ.");
     }
+
+    if (file.size <= targetBytes) return file;
+
+    const ext = file.name.split(".").pop().toLowerCase();
+
+    if (["gif", "svg"].includes(ext)) {
+        if (file.size <= maxBytes) return file;
+
+        throw new Error("Ảnh GIF và SVG không được vượt quá 2MB.");
+    }
+
+    const url = URL.createObjectURL(file);
+
+    try {
+        const img = new Image();
+
+        await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("Không thể đọc ảnh."));
+        img.src = url;
+        });
+
+        const canvas = document.createElement("canvas");
+        let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+        let result = null;
+
+        for (let i = 0; i < 8; i++) {
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        result = await new Promise(resolve =>
+            canvas.toBlob(resolve, "image/webp", 0.9 - i * 0.06)
+        );
+
+        if (result && result.size <= targetBytes) break;
+
+        scale *= 0.85;
+        }
+
+        if (!result || result.size > maxBytes) {
+        throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+        }
+
+        return new File(
+        [result],
+        file.name.replace(/\\.[^.]+$/, "") + ".webp",
+        { type: "image/webp" }
+        );
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+    }
+
+    function previewSelectedImage(id) {
+    const input = document.getElementById("file-" + id);
+    const file = input.files?.[0];
+
+    if (!file) return;
+
+    const preview = document.getElementById("drop-preview-" + id);
+    const text = document.getElementById("drop-text-" + id);
+
+    preview.src = URL.createObjectURL(file);
+    preview.style.display = "block";
+    text.textContent = `Đã chọn: ${file.name}`;
+    }
+
+    function handleImageDrop(event, id) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const zone = document.getElementById("drop-" + id);
+    zone.classList.remove("drag-over");
+
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+
+    const input = document.getElementById("file-" + id);
+
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+
+    previewSelectedImage(id);
+    }
+
+    async function uploadFile(id) {
+        const input = document.getElementById("file-" + id);
+        const file = input.files?.[0];
+
+        if (!file) {
+            return showToast("Vui lòng chọn ảnh trước!", true);
+        }
+
+        try {
+            showToast("Đang tối ưu dung lượng ảnh...");
+
+            const compressedFile = await compressImage(file);
+
+            const fd = new FormData();
+            fd.append("image", compressedFile);
+
+            const res = await fetch(`/api/products/${id}/image`, {
+                method: "POST",
+                body: fd
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                throw new Error(data.message || "Lỗi tải ảnh");
+            }
+
+            showToast(data.message || "Tải ảnh thành công!");
+            loadList();
+
+            } catch (err) {
+                showToast(err.message || "Không thể tải ảnh.", true);
+            }
+        }
 
     async function deleteImg(id) {
       if (!confirm("Bạn muốn xóa ảnh minh họa của bộ áo dài này?")) return;

@@ -66,7 +66,12 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
+<<<<<<< HEAD
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
+=======
+    last_login = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+>>>>>>> origin/main
 
     @property
     def is_active(self):
@@ -90,6 +95,7 @@ class User(UserMixin, db.Model):
             "role_name": ROLE_NAMES.get(self.role, self.role),
             "permissions": sorted(ROLE_PERMISSIONS.get(self.role, set())),
             "is_active": self.is_active_account,
+            "last_login": self.last_login.strftime("%d/%m/%Y %H:%M:%S") if self.last_login else None,
         }
 
 
@@ -104,7 +110,7 @@ class AoDaiProduct(db.Model):
     kich_co = db.Column(db.Unicode(20), nullable=False, default="M")
     mau_sac = db.Column(db.Unicode(50), nullable=False, default="Đỏ đô")
     mau_hex = db.Column(db.String(20), nullable=False, default="#8b1e24")
-    image_url = db.Column(db.String(500), nullable=True)
+    image_url = db.Column(db.Text, nullable=True)
     gia_ban = db.Column(db.Float, nullable=False)
     gia_nhap = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     so_luong_ton = db.Column(db.Integer, nullable=False, default=0)
@@ -162,7 +168,19 @@ class Customer(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     def to_dict(self):
-        valid_orders = [o for o in self.don_hangs if o.trang_thai != "Đã hủy"]
+        valid_orders = [
+            order for order in self.don_hangs
+            if order.trang_thai != "Đã hủy"
+        ]
+
+        tong_chi_tieu = sum(
+            order.thanh_toan for order in valid_orders
+        )
+
+        hang_khach_hang = (
+            "VIP" if tong_chi_tieu >= 10_000_000 else "Thường"
+        )
+
         return {
             "id": self.id,
             "ma_kh": self.ma_kh,
@@ -171,7 +189,8 @@ class Customer(db.Model):
             "email": self.email or "",
             "dia_chi": self.dia_chi or "",
             "so_don_hang": len(self.don_hangs),
-            "tong_chi_tieu": sum(o.thanh_toan for o in valid_orders),
+            "tong_chi_tieu": tong_chi_tieu,
+            "hang_khach_hang": hang_khach_hang,
         }
 
 
@@ -185,6 +204,8 @@ class Order(db.Model):
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
     phi_ship = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    thue_vat = db.Column(db.Float, nullable=False, default=0.0)
     thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
     phuong_thuc_tt = db.Column(
         db.Unicode(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
@@ -222,12 +243,21 @@ class Order(db.Model):
             "giam_gia": self.giam_gia,
             "ma_giam_gia": self.ma_giam_gia or "",
             "phi_ship": float(self.phi_ship or 0.0),
+            "vat_rate": float(self.vat_rate or 0.0),
+            "thue_vat": float(self.thue_vat or 0.0),
             "thanh_toan": self.thanh_toan,
             "phuong_thuc_tt": self.phuong_thuc_tt,
             "kenh_ban": self.kenh_ban,
             "dia_chi_giao": self.dia_chi_giao,
             "so_dien_thoai_nhan": self.so_dien_thoai_nhan,
             "trang_thai": self.trang_thai,
+            "lich_su_trang_thai": [
+                history.to_dict()
+                for history in sorted(
+                    self.lich_su_trang_thai,
+                    key=lambda x: x.thoi_gian
+                )
+            ],
             "goi_qua": bool(self.goi_qua),
             "loi_chuc_thiep": self.loi_chuc_thiep or "",
             "ghi_chu": self.ghi_chu or "",
@@ -329,8 +359,45 @@ class Voucher(db.Model):
         return max(0, self.usage_limit - self.used_count)
 
     @property
+    def usage_percent(self) -> float:
+        if self.usage_limit is None or self.usage_limit <= 0:
+            return 0.0
+        return round(min(100.0, (int(self.used_count or 0) / self.usage_limit) * 100.0), 1)
+
+    @property
+    def is_almost_exhausted(self) -> bool:
+        if not self.is_available or self.usage_limit is None or self.usage_limit <= 0:
+            return False
+        rem = self.remaining_uses
+        return rem is not None and (rem <= 5 or self.usage_percent >= 80.0)
+
+    @property
+    def status_code(self) -> str:
+        if not self.is_active:
+            return "inactive"
+        if self.is_expired:
+            return "expired"
+        if self.is_exhausted:
+            return "exhausted"
+        if self.is_almost_exhausted:
+            return "almost_exhausted"
+        return "active"
+
+    @property
+    def status_label(self) -> str:
+        mapping = {
+            "active": "Còn hiệu lực",
+            "almost_exhausted": "Sắp hết lượt",
+            "exhausted": "Hết lượt",
+            "expired": "Hết hạn",
+            "inactive": "Tạm ngưng",
+        }
+        return mapping.get(self.status_code, "Còn hiệu lực")
+
+    @property
     def is_available(self) -> bool:
         return bool(self.is_active and not self.is_expired and not self.is_exhausted)
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -342,16 +409,21 @@ class Voucher(db.Model):
             "label": self.label or "",
             "usage_limit": self.usage_limit,
             "used_count": int(self.used_count or 0),
+            "usage_count": int(self.used_count or 0),
+            "usage_percent": self.usage_percent,
             "remaining_uses": self.remaining_uses,
             "expires_at": self.expires_at.strftime("%Y-%m-%d %H:%M") if self.expires_at else "",
             "expires_date": self.expires_at.strftime("%Y-%m-%d") if self.expires_at else "",
             "is_active": bool(self.is_active),
             "is_expired": self.is_expired,
             "is_exhausted": self.is_exhausted,
+            "is_almost_exhausted": self.is_almost_exhausted,
             "is_available": self.is_available,
+            "status_code": self.status_code,
+            "status_label": self.status_label,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }
-    
+
 class StockLog(db.Model):
     __tablename__ = "stock_log"
 
@@ -444,3 +516,170 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
+<<<<<<< HEAD
+=======
+
+class OrderStatusHistory(db.Model):
+    __tablename__ = "order_status_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    order_id = db.Column(
+        db.Integer,
+        db.ForeignKey("app_don_hang.id"),
+        nullable=False,
+        index=True
+    )
+
+    trang_thai_cu = db.Column(db.Unicode(40), nullable=True)
+    trang_thai_moi = db.Column(db.Unicode(40), nullable=False)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    nguoi_thuc_hien = db.Column(db.Unicode(100), nullable=True)
+    vai_tro = db.Column(db.String(20), nullable=True)
+    ghi_chu = db.Column(db.UnicodeText, nullable=True)
+
+    thoi_gian = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    don_hang = db.relationship("Order", backref="lich_su_trang_thai")
+    user = db.relationship("User")
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "ma_don_hang": self.don_hang.ma_don_hang if self.don_hang else "",
+            "trang_thai_cu": self.trang_thai_cu or "",
+            "trang_thai_moi": self.trang_thai_moi,
+            "user_id": self.user_id,
+            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Khách hàng",
+            "vai_tro": self.vai_tro or "customer",
+            "ghi_chu": self.ghi_chu or "",
+            "thoi_gian": (
+                self.thoi_gian.strftime("%d/%m/%Y %H:%M:%S")
+                if self.thoi_gian else ""
+            )
+        }
+
+
+class RevenueSummary(db.Model):
+    """Lưu trữ vĩnh viễn bảng tổng hợp doanh thu theo ngày (YYYY-MM-DD) và theo tháng (YYYY-MM)."""
+
+    __tablename__ = "tong_hop_doanh_thu"
+    __table_args__ = (
+        db.UniqueConstraint("period_type", "period_key", name="uq_revenue_period"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    period_type = db.Column(db.String(10), nullable=False, index=True)  # "day" | "month"
+    period_key = db.Column(db.String(20), nullable=False, index=True)  # "YYYY-MM-DD" | "YYYY-MM"
+    order_count = db.Column(db.Integer, nullable=False, default=0)
+    completed_order_count = db.Column(db.Integer, nullable=False, default=0)
+    online_order_count = db.Column(db.Integer, nullable=False, default=0)
+    pos_order_count = db.Column(db.Integer, nullable=False, default=0)
+    total_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    completed_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    online_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    pos_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    total_discount = db.Column(db.Float, nullable=False, default=0.0)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    def _display_label(self) -> str:
+        try:
+            if self.period_type == "day":
+                return datetime.strptime(self.period_key, "%Y-%m-%d").strftime("%d/%m/%Y")
+            if self.period_type == "month":
+                return datetime.strptime(self.period_key, "%Y-%m").strftime("Tháng %m/%Y")
+        except ValueError:
+            pass
+        return self.period_key
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "period_type": self.period_type,
+            "period": self.period_key,
+            "label": self._display_label(),
+            "order_count": int(self.order_count or 0),
+            "completed_order_count": int(self.completed_order_count or 0),
+            "online_order_count": int(self.online_order_count or 0),
+            "pos_order_count": int(self.pos_order_count or 0),
+            "revenue": round(float(self.total_revenue or 0.0), 2),
+            "total_revenue": round(float(self.total_revenue or 0.0), 2),
+            "completed_revenue": round(float(self.completed_revenue or 0.0), 2),
+            "online_revenue": round(float(self.online_revenue or 0.0), 2),
+            "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
+            "total_discount": round(float(self.total_discount or 0.0), 2),
+            "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
+        }
+class Appointment(db.Model):
+    """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
+
+    __tablename__ = "app_lich_hen"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_lich_hen = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    ma_kh = db.Column(db.String(30), nullable=False, index=True)
+    ngay_thu_do = db.Column(db.Date, nullable=False, index=True)
+    ngay_hen_giao_ao = db.Column(db.Date, nullable=True)
+    trang_thai = db.Column(db.Unicode(40), nullable=False, default="Đã đặt")
+    ghi_chu = db.Column(db.Unicode(500), nullable=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+BANNER_THEMES = ("theme-tet", "theme-wedding", "theme-heritage")
+
+
+class HeroBanner(db.Model):
+    """Lưu trữ các cảnh (slide) và hình ảnh Hero Banner trên trang chủ."""
+
+    __tablename__ = "banner_slides"
+
+    id = db.Column(db.Integer, primary_key=True)
+    badge = db.Column(db.Unicode(100), nullable=False, default="🌸 Bộ Sưu Tập Mới")
+    title = db.Column(db.Unicode(180), nullable=False)
+    description = db.Column(db.Unicode(500), nullable=False, default="")
+    cta_label = db.Column(db.Unicode(80), nullable=False, default="Khám phá ngay →")
+    cta_category = db.Column(db.Unicode(80), nullable=False, default="")
+    theme = db.Column(db.String(30), nullable=False, default="theme-tet")
+    image_url = db.Column(db.Text, nullable=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=1)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "badge": self.badge,
+            "title": self.title,
+            "description": self.description,
+            "cta_label": self.cta_label,
+            "cta_category": self.cta_category or "",
+            "theme": self.theme if self.theme in BANNER_THEMES else "theme-tet",
+            "image_url": self.image_url or "",
+            "sort_order": int(self.sort_order or 1),
+            "is_active": bool(self.is_active),
+        }
+>>>>>>> origin/main
