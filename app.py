@@ -1,3 +1,7 @@
+<<<<<<< HEAD
+﻿import os
+from datetime import datetime, timedelta, date 
+=======
 import importlib.util
 import os
 import subprocess
@@ -40,6 +44,7 @@ def _ensure_project_venv() -> None:
 _ensure_project_venv()
 
 from datetime import date, datetime, timedelta, timezone
+>>>>>>> origin/main
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from appointment import LichHen
@@ -47,6 +52,10 @@ from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
+<<<<<<< HEAD
+from account_security_blueprint import create_account_security_blueprint
+from last_login_tracker import LastLoginTracker
+=======
 from revenue_service import (
     get_channel_breakdown,
     get_persisted_revenue_rows,
@@ -57,6 +66,7 @@ from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
 from routes.banners import banners_bp, seed_default_banners
+>>>>>>> origin/main
 
 try:
     from dotenv import load_dotenv
@@ -328,7 +338,7 @@ def count_active_admins() -> int:
 
 
 def generate_code(prefix: str, model, column_name: str) -> str:
-    stamp = datetime.utcnow().strftime("%y%m%d")
+stamp = datetime.now(timezone.utc).strftime("%y%m%d")
     base_count = model.query.count() + 1
     while True:
         candidate = f"{prefix}{stamp}{base_count:03d}"
@@ -2506,3 +2516,4 @@ if __name__ == "__main__":
         port=port,
         debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true",
     )
+
