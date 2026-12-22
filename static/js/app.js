@@ -3640,6 +3640,8 @@ document.getElementById("productForm").addEventListener("submit", async (e) => {
 });
 
 // ==================== FOLDER BATCH IMAGE IMPORT ====================
+let isUploadingFolderImages = false;
+
 function clearFolderImageRows() {
   folderImageRows.forEach((row) => {
     if (row.previewUrl) URL.revokeObjectURL(row.previewUrl);
@@ -3647,8 +3649,116 @@ function clearFolderImageRows() {
   folderImageRows = [];
 }
 
+function resetFolderUploadProgressUI() {
+  const wrap = document.getElementById("folderUploadProgressWrap");
+  const bar = document.getElementById("folderUploadProgressBar");
+  const track = wrap?.querySelector(".folder-progress-track");
+  const textEl = document.getElementById("folderUploadProgressText");
+  const pctEl = document.getElementById("folderUploadProgressPercent");
+  const statsEl = document.getElementById("folderUploadProgressStats");
+  const errBox = document.getElementById("folderUploadErrorBox");
+  const errList = document.getElementById("folderUploadErrorList");
+  const retryBtn = document.getElementById("btnRetryFailedFolderImages");
+
+  if (wrap) wrap.style.display = "none";
+  if (bar) {
+    bar.style.width = "0%";
+    bar.classList.remove("is-done", "is-has-error");
+  }
+  if (track) track.setAttribute("aria-valuenow", "0");
+  if (textEl) textEl.textContent = "Đang chuẩn bị tải ảnh lên...";
+  if (pctEl) pctEl.textContent = "0%";
+  if (statsEl) statsEl.textContent = "";
+  if (errBox) errBox.style.display = "none";
+  if (errList) errList.innerHTML = "";
+  if (retryBtn) retryBtn.style.display = "none";
+}
+
+function updateFolderUploadProgressUI({
+  currentIndex = 0,
+  total = 0,
+  currentFileName = "",
+  fileFraction = 0,
+  okCount = 0,
+  failCount = 0,
+  done = false,
+}) {
+  const wrap = document.getElementById("folderUploadProgressWrap");
+  const bar = document.getElementById("folderUploadProgressBar");
+  const track = wrap?.querySelector(".folder-progress-track");
+  const textEl = document.getElementById("folderUploadProgressText");
+  const pctEl = document.getElementById("folderUploadProgressPercent");
+  const statsEl = document.getElementById("folderUploadProgressStats");
+  if (!wrap || !bar) return;
+
+  wrap.style.display = "block";
+  const pct = done
+    ? 100
+    : total > 0
+    ? Math.min(100, Math.max(0, Math.round(((currentIndex + fileFraction) / total) * 100)))
+    : 0;
+
+  bar.style.width = `${pct}%`;
+  bar.classList.toggle("is-done", done && failCount === 0);
+  bar.classList.toggle("is-has-error", failCount > 0);
+  if (track) track.setAttribute("aria-valuenow", String(pct));
+  if (pctEl) pctEl.textContent = `${pct}%`;
+
+  if (textEl) {
+    if (done) {
+      textEl.textContent =
+        failCount > 0
+          ? `Hoàn tất tải lên (${okCount}/${total} ảnh thành công, ${failCount} ảnh lỗi)`
+          : `✅ Hoàn tất tải lên ${okCount}/${total} ảnh thành công!`;
+    } else {
+      const displayIdx = Math.min(total, currentIndex + 1);
+      textEl.textContent = `Đang xử lý ảnh ${displayIdx}/${total}: ${currentFileName}`;
+    }
+  }
+
+  if (statsEl) {
+    const remaining = Math.max(0, total - okCount - failCount);
+    statsEl.textContent = `Tổng: ${total} ảnh • Thành công: ${okCount} • Lỗi: ${failCount}${
+      !done && remaining > 0 ? ` • Còn lại: ${remaining}` : ""
+    }`;
+  }
+}
+
+function renderFolderUploadErrorSummary() {
+  const errBox = document.getElementById("folderUploadErrorBox");
+  const errList = document.getElementById("folderUploadErrorList");
+  const retryBtn = document.getElementById("btnRetryFailedFolderImages");
+  if (!errBox || !errList) return;
+
+  const errorRows = folderImageRows.filter((r) => r.status === "error");
+  if (!errorRows.length) {
+    errBox.style.display = "none";
+    errList.innerHTML = "";
+    if (retryBtn) retryBtn.style.display = "none";
+    return;
+  }
+
+  const products = allAdminProducts.length ? allAdminProducts : adminProducts;
+  errBox.style.display = "block";
+  errList.innerHTML = errorRows
+    .map((row) => {
+      const prod = products.find((p) => String(p.id) === String(row.matchedProductId));
+      const prodLabel = prod ? ` → ${escapeHtml(prod.ma_sp)}` : "";
+      const reason = row.errorMessage || row.detailText || row.statusText || "Không rõ nguyên nhân";
+      return `<li><strong>${escapeHtml(row.file.name)}</strong>${prodLabel}: ${escapeHtml(reason)}</li>`;
+    })
+    .join("");
+
+  const retryable = errorRows.some((r) => r.canRetry !== false && r.matchedProductId);
+  if (retryBtn) {
+    retryBtn.style.display = retryable && !isUploadingFolderImages ? "inline-flex" : "none";
+  }
+}
+
 async function openFolderImageModal() {
+  if (isUploadingFolderImages) return;
   clearFolderImageRows();
+  resetFolderUploadProgressUI();
   const folderIn = document.getElementById("folderImageInput");
   const multiIn = document.getElementById("multiImageInput");
   const summaryEl = document.getElementById("folderImageSummary");
@@ -3668,7 +3778,12 @@ async function openFolderImageModal() {
 }
 
 function closeFolderImageModal() {
+  if (isUploadingFolderImages) {
+    showToast("Đang tải ảnh lên, vui lòng đợi hoàn tất.", "error");
+    return;
+  }
   clearFolderImageRows();
+  resetFolderUploadProgressUI();
   document.getElementById("folderImageModal").classList.remove("open");
 }
 
@@ -3717,19 +3832,69 @@ function matchProductForImageFilename(filename, products) {
   return "";
 }
 
+function syncFolderDuplicateWarnings() {
+  const counts = {};
+  folderImageRows.forEach((row) => {
+    if (row.selected && row.matchedProductId && row.canRetry !== false) {
+      counts[row.matchedProductId] = (counts[row.matchedProductId] || 0) + 1;
+    }
+  });
+  folderImageRows.forEach((row) => {
+    if (row.status === "done" || row.status === "error" || row.status === "uploading") return;
+    row.isDuplicateTarget = Boolean(
+      row.selected && row.matchedProductId && counts[row.matchedProductId] > 1
+    );
+  });
+}
+
 function handleFolderImagesSelected(event) {
   const files = Array.from(event.target?.files || []);
   clearFolderImageRows();
+  resetFolderUploadProgressUI();
+
   const allowedExt = /\.(jpg|jpeg|png|webp|gif|svg)$/i;
+  const osJunkNames = /^(thumbs\.db|\.ds_store|desktop\.ini)$/i;
   const products = allAdminProducts.length ? allAdminProducts : adminProducts;
 
-  let skippedCount = 0;
+  let skippedOsJunk = 0;
+  let invalidFileCount = 0;
+
   files.forEach((file, idx) => {
-    if (!allowedExt.test(file.name) || file.size === 0) {
-      skippedCount += 1;
+    if (osJunkNames.test(file.name)) {
+      skippedOsJunk += 1;
       return;
     }
+
     const matchedId = matchProductForImageFilename(file.name, products);
+    const matchedProd = products.find((p) => String(p.id) === String(matchedId));
+
+    let validationErr = "";
+    if (!allowedExt.test(file.name)) {
+      validationErr = "Định dạng không hỗ trợ (chỉ nhận JPG, PNG, WEBP, GIF, SVG).";
+    } else if (file.size === 0) {
+      validationErr = "File ảnh bị rỗng (0 KB).";
+    } else if (/\.(gif|svg)$/i.test(file.name) && file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      validationErr = `Ảnh ${file.name.split(".").pop().toUpperCase()} vượt quá giới hạn 2MB.`;
+    }
+
+    if (validationErr) {
+      invalidFileCount += 1;
+      folderImageRows.push({
+        id: idx,
+        file,
+        relativePath: file.webkitRelativePath || file.name,
+        previewUrl: "",
+        matchedProductId: matchedId ? String(matchedId) : "",
+        selected: false,
+        canRetry: false,
+        status: "error",
+        statusText: "File không hợp lệ",
+        errorMessage: validationErr,
+        detailText: validationErr,
+      });
+      return;
+    }
+
     folderImageRows.push({
       id: idx,
       file,
@@ -3737,20 +3902,33 @@ function handleFolderImagesSelected(event) {
       previewUrl: URL.createObjectURL(file),
       matchedProductId: matchedId ? String(matchedId) : "",
       selected: Boolean(matchedId),
+      canRetry: true,
       status: matchedId ? "ready" : "unmatched",
       statusText: matchedId ? "Khớp mã SP" : "Chưa chọn SP",
+      errorMessage: "",
+      detailText: matchedProd
+        ? `Tự động ghép mã ${matchedProd.ma_sp}`
+        : "Chưa tự khớp được mã SP — chọn thủ công",
     });
   });
 
+  syncFolderDuplicateWarnings();
+
   const summaryEl = document.getElementById("folderImageSummary");
   if (summaryEl) {
-    const matchedCount = folderImageRows.filter((r) => r.matchedProductId).length;
+    const validRows = folderImageRows.filter((r) => r.canRetry !== false);
+    const matchedCount = validRows.filter((r) => r.matchedProductId).length;
+    const parts = [];
+    if (validRows.length) parts.push(`${validRows.length} ảnh hợp lệ (${matchedCount} tự khớp mã SP)`);
+    if (invalidFileCount) parts.push(`${invalidFileCount} file lỗi định dạng/dung lượng`);
+    if (skippedOsJunk) parts.push(`bỏ qua ${skippedOsJunk} file hệ thống`);
     summaryEl.textContent = folderImageRows.length
-      ? `Tìm thấy ${folderImageRows.length} ảnh hợp lệ (${matchedCount} khớp mã SP${skippedCount ? `, bỏ qua ${skippedCount} file không hợp lệ` : ""})`
-      : "Không tìm thấy file ảnh hợp lệ nào trong lựa chọn.";
+      ? `Đã quét ${parts.join(", ")}.`
+      : "Không tìm thấy file ảnh nào trong lựa chọn.";
   }
 
   renderFolderImageTable();
+  renderFolderUploadErrorSummary();
 }
 
 function renderFolderImageTable() {
@@ -3759,6 +3937,8 @@ function renderFolderImageTable() {
   const tbody = document.getElementById("folderImageBody");
   const uploadBtn = document.getElementById("btnUploadFolderImages");
   const products = allAdminProducts.length ? allAdminProducts : adminProducts;
+
+  syncFolderDuplicateWarnings();
 
   if (!folderImageRows.length) {
     if (wrap) wrap.style.display = "none";
@@ -3784,23 +3964,46 @@ function renderFolderImageTable() {
           ? "badge-ok"
           : row.status === "error"
           ? "badge-err"
+          : row.status === "uploading"
+          ? "badge-info"
           : row.matchedProductId
           ? "badge-info"
           : "badge-warn";
+      const rowCls =
+        row.status === "error"
+          ? "folder-row-error"
+          : row.status === "done"
+          ? "folder-row-done"
+          : "";
+      const thumbHtml = row.previewUrl
+        ? `<img class="folder-img-thumb" src="${row.previewUrl}" alt="${escapeHtml(row.file.name)}" />`
+        : `<div class="folder-img-thumb" style="display:grid;place-items:center;background:#f8d7da;color:#842029;font-size:11px;font-weight:700;">LỖI</div>`;
+      const detailMsg = row.errorMessage || row.detailText || "";
+      const dupMsg = row.isDuplicateTarget
+        ? `<div class="folder-row-detail" style="color:var(--warning);">⚠️ Trùng sản phẩm với ảnh khác (ảnh sau sẽ ghi đè)</div>`
+        : "";
+      const detailCls =
+        row.status === "error" ? "err" : row.status === "done" ? "ok" : "";
+      const disableCtrl = isUploadingFolderImages || row.canRetry === false;
+
       return `
-        <tr>
-          <td><input type="checkbox" ${row.selected ? "checked" : ""} onchange="onFolderRowCheck(${idx}, this.checked)" /></td>
-          <td><img class="folder-img-thumb" src="${row.previewUrl}" alt="${escapeHtml(row.file.name)}" /></td>
+        <tr class="${rowCls}">
+          <td><input type="checkbox" ${row.selected ? "checked" : ""} ${disableCtrl ? "disabled" : ""} onchange="onFolderRowCheck(${idx}, this.checked)" /></td>
+          <td>${thumbHtml}</td>
           <td>
             <div style="font-weight:600;font-size:13px;">${escapeHtml(row.file.name)}</div>
-            <small style="color:var(--muted);">${escapeHtml(row.relativePath)} (${Math.max(1, Math.round(row.file.size / 1024))} KB)</small>
+            <small style="color:var(--muted);">${escapeHtml(row.relativePath)} (${Math.max(0, Math.round(row.file.size / 1024))} KB)</small>
           </td>
           <td>
-            <select onchange="onFolderRowProductChange(${idx}, this.value)" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
+            <select ${disableCtrl ? "disabled" : ""} onchange="onFolderRowProductChange(${idx}, this.value)" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
               ${opts}
             </select>
           </td>
-          <td><span class="badge ${badgeCls}">${escapeHtml(row.statusText)}</span></td>
+          <td>
+            <span class="badge ${badgeCls}">${escapeHtml(row.statusText)}</span>
+            ${detailMsg ? `<div class="folder-row-detail ${detailCls}">${escapeHtml(detailMsg)}</div>` : ""}
+            ${dupMsg}
+          </td>
         </tr>
       `;
     })
@@ -3812,102 +4015,247 @@ function renderFolderImageTable() {
 function updateFolderUploadButtonState() {
   const uploadBtn = document.getElementById("btnUploadFolderImages");
   if (!uploadBtn) return;
-  const readyCount = folderImageRows.filter((r) => r.selected && r.matchedProductId).length;
+  if (isUploadingFolderImages) {
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = "⏳ Đang tải ảnh lên...";
+    return;
+  }
+  const readyCount = folderImageRows.filter(
+    (r) => r.selected && r.matchedProductId && r.canRetry !== false
+  ).length;
   uploadBtn.disabled = readyCount === 0;
-  uploadBtn.textContent = readyCount > 0 ? `⬆️ Tải lên & Cập nhật (${readyCount} ảnh)` : "⬆️ Tải lên & Cập nhật ảnh";
+  uploadBtn.textContent =
+    readyCount > 0 ? `⬆️ Tải lên & Cập nhật (${readyCount} ảnh)` : "⬆️ Tải lên & Cập nhật ảnh";
 }
 
 function onFolderRowCheck(idx, checked) {
-  if (!folderImageRows[idx]) return;
+  if (!folderImageRows[idx] || folderImageRows[idx].canRetry === false) return;
   folderImageRows[idx].selected = checked;
-  updateFolderUploadButtonState();
+  renderFolderImageTable();
 }
 
 function onFolderRowProductChange(idx, prodId) {
   const row = folderImageRows[idx];
-  if (!row) return;
+  if (!row || row.canRetry === false) return;
+  const products = allAdminProducts.length ? allAdminProducts : adminProducts;
+  const prod = products.find((p) => String(p.id) === String(prodId));
   row.matchedProductId = prodId;
   row.selected = Boolean(prodId);
   row.status = prodId ? "ready" : "unmatched";
   row.statusText = prodId ? "Sẵn sàng" : "Chưa chọn SP";
+  row.errorMessage = "";
+  row.detailText = prod ? `Sẵn sàng gán cho ${prod.ma_sp}` : "Vui lòng chọn sản phẩm để gán";
   renderFolderImageTable();
+  renderFolderUploadErrorSummary();
 }
 
 function toggleAllFolderImageRows(checked) {
+  if (isUploadingFolderImages) return;
   folderImageRows.forEach((row) => {
-    row.selected = checked && Boolean(row.matchedProductId);
+    row.selected = checked && Boolean(row.matchedProductId) && row.canRetry !== false;
   });
   renderFolderImageTable();
 }
 
-async function uploadSelectedFolderImages() {
-  const targets = folderImageRows.filter(
-    (r) => r.selected && r.matchedProductId
+function uploadSingleProductImageWithProgress(productId, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append("image", file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/products/${productId}/image`, true);
+    xhr.withCredentials = true;
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0 && typeof onProgress === "function") {
+        onProgress(evt.loaded / evt.total);
+      }
+    };
+
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText || "{}");
+      } catch {
+        data = {};
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300 && data.success) {
+        resolve(data);
+        return;
+      }
+
+      const fallbackMsg =
+        xhr.status === 413
+          ? "File ảnh vượt quá giới hạn dung lượng máy chủ."
+          : xhr.status === 401
+          ? "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại."
+          : xhr.status === 403
+          ? "Bạn không có quyền cập nhật ảnh sản phẩm."
+          : xhr.status === 404
+          ? "Không tìm thấy sản phẩm trong hệ thống."
+          : `Máy chủ trả về lỗi HTTP ${xhr.status}`;
+
+      reject(new Error(data.message || fallbackMsg));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("Mất kết nối mạng hoặc không thể gửi ảnh tới máy chủ."));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("Hết thời gian chờ khi tải ảnh lên."));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+async function uploadSelectedFolderImages(onlyRetry = false) {
+  if (isUploadingFolderImages) return;
+
+  const targets = folderImageRows.filter((r) =>
+    onlyRetry
+      ? r.status === "error" && r.canRetry !== false && Boolean(r.matchedProductId)
+      : r.selected && Boolean(r.matchedProductId) && r.canRetry !== false
   );
 
   if (!targets.length) {
-    showToast("Vui lòng chọn ít nhất 1 ảnh đã gán sản phẩm.", "error");
+    showToast("Vui lòng chọn ít nhất 1 ảnh hợp lệ đã gán sản phẩm.", "error");
     return;
   }
 
-  const uploadBtn = document.getElementById("btnUploadFolderImages");
+  isUploadingFolderImages = true;
+  const retryBtn = document.getElementById("btnRetryFailedFolderImages");
+  if (retryBtn) retryBtn.style.display = "none";
+  updateFolderUploadButtonState();
 
-  if (uploadBtn) {
-    uploadBtn.disabled = true;
-    uploadBtn.textContent = "⏳ Đang tải ảnh lên...";
-  }
-
+  const total = targets.length;
   let okCount = 0;
   let failCount = 0;
 
-  for (const row of targets) {
-    try {
-      // Nén ảnh trước khi tải lên
-      const compressedFile = await compressProductImage(row.file);
+  updateFolderUploadProgressUI({
+    currentIndex: 0,
+    total,
+    currentFileName: targets[0].file.name,
+    fileFraction: 0,
+    okCount: 0,
+    failCount: 0,
+    done: false,
+  });
 
-      const formData = new FormData();
-      formData.append("image", compressedFile);
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const row = targets[i];
+      row.status = "uploading";
+      row.statusText = "Đang xử lý...";
+      row.errorMessage = "";
+      row.detailText = "Đang kiểm tra & tối ưu dung lượng ảnh...";
+      renderFolderImageTable();
 
-      const res = await fetch(
-        `/api/products/${row.matchedProductId}/image`,
-        {
-          method: "POST",
-          credentials: "same-origin",
-          body: formData,
-        }
-      );
+      updateFolderUploadProgressUI({
+        currentIndex: i,
+        total,
+        currentFileName: row.file.name,
+        fileFraction: 0.1,
+        okCount,
+        failCount,
+        done: false,
+      });
 
-      const data = await res.json().catch(() => ({}));
+      try {
+        const origKB = Math.max(1, Math.round(row.file.size / 1024));
+        const compressedFile = await compressProductImage(row.file);
+        const finalKB = Math.max(1, Math.round(compressedFile.size / 1024));
 
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || "Lỗi tải ảnh");
+        row.statusText = "Đang tải lên...";
+        row.detailText =
+          compressedFile !== row.file
+            ? `Đã nén ${origKB} KB → ${finalKB} KB, đang gửi...`
+            : `Đang gửi (${finalKB} KB)...`;
+        renderFolderImageTable();
+
+        const resData = await uploadSingleProductImageWithProgress(
+          row.matchedProductId,
+          compressedFile,
+          (fraction) => {
+            updateFolderUploadProgressUI({
+              currentIndex: i,
+              total,
+              currentFileName: row.file.name,
+              fileFraction: 0.15 + 0.85 * fraction,
+              okCount,
+              failCount,
+              done: false,
+            });
+          }
+        );
+
+        row.status = "done";
+        row.statusText = "Đã cập nhật";
+        row.errorMessage = "";
+        row.detailText =
+          resData.message ||
+          (compressedFile !== row.file
+            ? `Hoàn tất (đã nén ${origKB} KB → ${finalKB} KB)`
+            : "Đã tải ảnh thành công");
+        row.selected = false;
+        okCount += 1;
+      } catch (err) {
+        const reason = err?.message || "Lỗi không xác định khi tải ảnh.";
+        row.status = "error";
+        row.statusText = "Lỗi tải lên";
+        row.errorMessage = reason;
+        row.detailText = reason;
+        row.selected = true;
+        failCount += 1;
       }
 
-      row.status = "done";
-      row.statusText = "Đã cập nhật";
-      row.selected = false;
-      okCount++;
-
-    } catch (err) {
-      row.status = "error";
-      row.statusText = err.message || "Lỗi tải lên";
-      failCount++;
+      updateFolderUploadProgressUI({
+        currentIndex: i + 1,
+        total,
+        currentFileName: row.file.name,
+        fileFraction: 0,
+        okCount,
+        failCount,
+        done: false,
+      });
+      renderFolderImageTable();
+      renderFolderUploadErrorSummary();
     }
 
+    updateFolderUploadProgressUI({
+      currentIndex: total,
+      total,
+      currentFileName: "",
+      fileFraction: 0,
+      okCount,
+      failCount,
+      done: true,
+    });
+
+    if (okCount > 0) {
+      showToast(
+        `Đã cập nhật thành công ${okCount}/${total} ảnh sản phẩm!${
+          failCount ? ` (${failCount} ảnh lỗi — xem chi tiết bên dưới)` : ""
+        }`,
+        failCount ? "error" : "success"
+      );
+      await refreshAdminData();
+      await loadStoreProducts();
+    } else if (failCount > 0) {
+      showToast(`Tất cả ${failCount} ảnh đều tải lên thất bại. Vui lòng xem chi tiết lỗi.`, "error");
+    }
+  } finally {
+    isUploadingFolderImages = false;
     renderFolderImageTable();
+    renderFolderUploadErrorSummary();
+    updateFolderUploadButtonState();
   }
+}
 
-  if (okCount > 0) {
-    showToast(
-      `Đã cập nhật thành công ${okCount} ảnh sản phẩm!${failCount ? ` (${failCount} lỗi)` : ""}`
-    );
-
-    await refreshAdminData();
-    await loadStoreProducts();
-
-  } else if (failCount > 0) {
-    showToast(`Không thể tải ${failCount} ảnh lên.`, "error");
-  }
+function retryFailedFolderImages() {
+  uploadSelectedFolderImages(true);
 }
 
 async function deleteProduct(id) {
