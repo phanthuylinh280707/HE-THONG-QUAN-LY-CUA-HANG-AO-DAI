@@ -651,17 +651,29 @@
                   <div id="aaPreviewPlaceholder" class="aa-preview-placeholder">
                     <div style="font-size:34px;margin-bottom:6px;">👘</div>
                     <strong>Xem trước ảnh minh họa</strong>
-                    <div style="font-size:11px;opacity:0.85;margin-top:4px;">Chọn file ảnh hoặc dán URL để xem trước</div>
+                    <div style="font-size:11px;opacity:0.85;margin-top:4px;">Kéo thả ảnh hoặc dán URL để xem trước</div>
                   </div>
                 </div>
+                <div
+                  id="aaDropZone"
+                  class="aa-drop-zone"
+                  onclick="document.getElementById('aaImageFile').click()"
+                  ondragenter="handleAddAoDaiDragOver(event)"
+                  ondragover="handleAddAoDaiDragOver(event)"
+                  ondragleave="handleAddAoDaiDragLeave(event)"
+                  ondrop="handleAddAoDaiDrop(event)"
+                >
+                  <div id="aaDropText">📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (.jpg, .png, .webp)</div>
+                  <div id="aaCompressInfo" class="aa-compress-info">Tự động nén nét dưới 2MB để lưu bền vào DB trên Render</div>
+                  <input id="aaImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onclick="event.stopPropagation()" onchange="previewAddAoDaiFile()" style="display:none;" />
+                </div>
                 <div class="field" style="margin-top:10px;">
-                  <label for="aaImageFile">Tải ảnh từ máy tính (.jpg, .png, .webp, ≤ 5MB)</label>
-                  <input id="aaImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onchange="previewAddAoDaiFile()" />
-                </div>
-                <div class="field">
                   <label for="aaImageUrl">Hoặc dán link ảnh (URL)</label>
-                  <input id="aaImageUrl" type="url" placeholder="https://example.com/ao-dai.jpg" oninput="previewAddAoDaiUrl()" />
+                  <input id="aaImageUrl" type="text" placeholder="https://example.com/ao-dai.jpg hoặc /static/..." oninput="previewAddAoDaiUrl()" />
                 </div>
+                <button id="btnPreviewAddAoDaiCard" type="button" class="btn btn-outline btn-sm" style="width:100%;margin-bottom:8px;" onclick="openHomepageCardPreviewFromAddForm()">
+                  👁️ Xem trước đúng khung card trang chủ
+                </button>
                 <label class="checkbox-inline" style="font-size:12px;">
                   <input id="aaAutoSvg" type="checkbox" checked />
                   <span>✨ Tự tạo ảnh minh họa SVG đẹp nếu chưa chọn ảnh</span>
@@ -1847,6 +1859,20 @@
           ⬆️ Tải lên &amp; Cập nhật ảnh
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== HOMEPAGE CARD PREVIEW MODAL ==================== -->
+  <div id="cardPreviewModal" class="modal-backdrop" onclick="if(event.target===this) closeCardPreviewModal()">
+    <div class="modal" style="max-width:460px;width:94%;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h4 style="margin:0;">👁️ Xem trước khung card trang chủ (tỷ lệ 3:4)</h4>
+        <button type="button" class="icon-close" onclick="closeCardPreviewModal()" aria-label="Đóng">×</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px;">
+        Mô phỏng chính xác tỷ lệ ảnh <code>3:4</code>, canh vùng cổ/khuôn mặt (<code>center 15%</code>) và huy hiệu như trên trang Cửa hàng.
+      </p>
+      <div id="cardPreviewStage" class="card-preview-stage"></div>
     </div>
   </div>
 
