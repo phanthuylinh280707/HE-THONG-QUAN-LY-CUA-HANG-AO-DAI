@@ -2510,7 +2510,7 @@ function closeAdminOrderDetail() {
   document.getElementById("adminOrderDetailModal").classList.remove("open");
 }
 
-async function openPosOrderModal() {
+async function openPosOrderModal(customerId = null) {
   document.getElementById("posOrderForm").reset();
   document.getElementById("posCustomerName").value = "Khách lẻ";
   document.getElementById("posAddress").value = "Mua tại cửa hàng";
@@ -2535,6 +2535,14 @@ async function openPosOrderModal() {
   }
 
   addPosOrderRow();
+
+  // Tu dong chon khach hang neu mo tu ho so khach hang
+  if (customerId !== null) {
+    const custSel = document.getElementById("posCustomerId");
+    custSel.value = String(customerId);
+    onPosCustomerSelect();
+  }
+
   document.getElementById("posOrderModal").classList.add("open");
 }
 
@@ -2729,6 +2737,119 @@ function editCustomer(customerId) {
   });
 }
 
+// Dong cua so chi tiet khach hang
+function closeCustomerDetail() {
+  document.getElementById("customerDetailModal").classList.remove("open");
+}
+
+// Mo ho so chi tiet khach hang
+async function openCustomerDetail(customerId) {
+  const customer = customerEditCache.get(String(customerId));
+
+  if (!customer) {
+    showToast("Không tìm thấy thông tin khách hàng.", "error");
+    return;
+  }
+
+  const modal = document.getElementById("customerDetailModal");
+  const content = document.getElementById("customerDetailContent");
+
+  modal.classList.add("open");
+  content.innerHTML = "<p>Đang tải lịch sử mua hàng và lịch hẹn...</p>";
+
+  try {
+    const [orderData, appointmentData] = await Promise.all([
+      apiFetch(`/api/orders?khach_hang_id=${encodeURIComponent(customer.id)}`),
+      apiFetch(`/api/appointments?ma_kh=${encodeURIComponent(customer.ma_kh)}`)
+    ]);
+
+    const orders = orderData.orders || [];
+    const appointments = appointmentData.appointments || [];
+
+    const orderRows = orders.length
+      ? orders.map(order => `
+          <tr>
+            <td>${escapeHtml(order.ma_don_hang || "")}</td>
+            <td>${escapeHtml(order.ngay_dat || "")}</td>
+            <td>${escapeHtml(order.tom_tat_sp || "Chưa có thông tin")}</td>
+            <td>${fmtMoney(order.thanh_toan || 0)}</td>
+            <td>${escapeHtml(order.trang_thai || "")}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="5" style="text-align:center;">Chưa có đơn hàng.</td></tr>`;
+
+    const appointmentRows = appointments.length
+      ? appointments.map(item => `
+          <tr>
+            <td>${escapeHtml(item.ma_lich_hen || "")}</td>
+            <td>${escapeHtml(item.ngay_thu_do || "")}</td>
+            <td>${escapeHtml(item.ngay_hen_giao_ao || "Chưa xác định")}</td>
+            <td>${escapeHtml(item.trang_thai || "")}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="4" style="text-align:center;">Chưa có lịch hẹn.</td></tr>`;
+
+    content.innerHTML = `
+      <h2 style="margin-bottom:16px;">Hồ sơ khách hàng</h2>
+
+      <div class="panel" style="margin-bottom:18px;">
+        <h3>${escapeHtml(customer.ho_ten)}</h3>
+        <p><strong>Mã khách hàng:</strong> ${escapeHtml(customer.ma_kh)}</p>
+        <p><strong>Số điện thoại:</strong> ${escapeHtml(customer.so_dien_thoai || "Chưa cập nhật")}</p>
+        <p><strong>Email:</strong> ${escapeHtml(customer.email || "Chưa cập nhật")}</p>
+        <p><strong>Địa chỉ:</strong> ${escapeHtml(customer.dia_chi || "Chưa cập nhật")}</p>
+        <p><strong>Tổng chi tiêu:</strong> ${fmtMoney(customer.tong_chi_tieu || 0)}</p>
+        <p><strong>Phân loại:</strong> ${escapeHtml(customer.hang_khach_hang || "Thường")}</p>
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          onclick="closeCustomerDetail(); openPosOrderModal(${Number(customer.id)})"
+        >
+          + Tạo đơn hàng nhanh
+        </button>
+      </div>
+
+      <h3>Lịch sử mua hàng (${orders.length})</h3>
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã đơn</th>
+              <th>Ngày đặt</th>
+              <th>Sản phẩm</th>
+              <th>Thanh toán</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>${orderRows}</tbody>
+        </table>
+      </div>
+
+      <h3>Lịch sử lịch hẹn (${appointments.length})</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã lịch hẹn</th>
+              <th>Ngày thử đồ</th>
+              <th>Ngày giao áo</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>${appointmentRows}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    content.innerHTML = `
+      <p style="color:var(--danger);">
+        Không thể tải hồ sơ khách hàng: ${escapeHtml(err.message)}
+      </p>
+    `;
+  }
+}
+
 // Tai danh sach khach hang
 async function loadCustomers() {
   try {
@@ -2768,7 +2889,14 @@ async function loadCustomers() {
         (c) => `
         <tr>
           <td><strong>${escapeHtml(c.ma_kh)}</strong></td>
-          <td>${escapeHtml(c.ho_ten)}</td>
+          <td>
+            <button
+              type="button"
+              class="customer-name-link"
+              data-view-customer
+              data-id="${escapeHtml(c.id)}"
+            >${escapeHtml(c.ho_ten)}</button>
+          </td>
           <td>${escapeHtml(c.so_dien_thoai || "")}</td>
           <td>${escapeHtml(c.dia_chi || "")}</td>
           <td>${c.so_don_hang}</td>
@@ -2848,15 +2976,22 @@ if (customerForm) {
   });
 }
 
-// Xu ly nut chinh sua trong bang khach hang
+// Xu ly nut xem chi tiet va chinh sua khach hang
 const customersBody = document.getElementById("customersBody");
 
 if (customersBody) {
   customersBody.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-edit-customer]");
+    const viewButton = event.target.closest("[data-view-customer]");
 
-    if (button) {
-      editCustomer(button.dataset.id);
+    if (viewButton) {
+      openCustomerDetail(viewButton.dataset.id);
+      return;
+    }
+
+    const editButton = event.target.closest("[data-edit-customer]");
+
+    if (editButton) {
+      editCustomer(editButton.dataset.id);
     }
   });
 }
