@@ -3218,6 +3218,48 @@ body.drawer-open {
   border: 1px solid var(--border);
 }
 
+.folder-progress-wrap {
+  background: #fcf9f4;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.folder-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.folder-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #eadfce;
+  overflow: hidden;
+}
+
+.folder-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--crimson) 0%, var(--gold) 100%);
+  transition: width 0.2s ease;
+}
+
+.folder-progress-fill.is-done {
+  background: var(--success);
+}
+
+.folder-progress-fill.is-has-error {
+  background: var(--warning);
+}
+
+.folder-progress-stats {
+  margin-top: 6px;
 
 
 /* ==================== [TV2 CHECKOUT] SLIDE-OVER CART, 2-COL MODAL, VIETQR & VOUCHER PROGRESS ==================== */
@@ -3317,6 +3359,61 @@ body.drawer-open {
   gap: 5px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.folder-error-box {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #912018;
+}
+
+.folder-error-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.folder-error-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.folder-error-list li {
+  margin: 3px 0;
+}
+
+.folder-row-error {
+  background: #fff6f5;
+}
+
+.folder-row-done {
+  background: #f4fbf7;
+}
+
+.folder-row-detail {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.folder-row-detail.err {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.folder-row-detail.ok {
+  color: var(--success);
 }
 
 .cart-size-select {
