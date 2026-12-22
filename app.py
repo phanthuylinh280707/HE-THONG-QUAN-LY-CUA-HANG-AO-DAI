@@ -1572,13 +1572,28 @@ def lich_hen_to_dict(lich_hen):
 @app.get("/api/appointments")
 @permission_required("manage_customers")
 def api_get_appointments():
-
     ngay_loc = request.args.get("date")
-
+    ma_kh = (request.args.get("ma_kh") or "").strip()
     try:
+        if ma_kh:
+            ket_qua, danh_sach = (
+                dich_vu_lich_hen.lay_lich_hen_theo_ma_kh(ma_kh)
+            )
 
-        if ngay_loc:
+            if not ket_qua:
+                return jsonify({
+                    "success": False,
+                    "message": danh_sach
+                }), 400
 
+            if ngay_loc:
+                ngay_thu_do = date.fromisoformat(ngay_loc)
+                danh_sach = [
+                    lich_hen for lich_hen in danh_sach
+                    if lich_hen.ngay_thu_do == ngay_thu_do
+                ]
+
+        elif ngay_loc:
             ngay_thu_do = date.fromisoformat(ngay_loc)
 
             ket_qua, danh_sach = (
