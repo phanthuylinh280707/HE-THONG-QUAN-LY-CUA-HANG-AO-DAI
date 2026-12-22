@@ -819,9 +819,30 @@
             </div>
 
             <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:16px;">
+
+              <div class="field">
+                <label>Lọc nhanh</label>
+                <select id="appointmentQuickFilter">
+                  <option value="all">Tất cả lịch hẹn</option>
+                  <option value="today">Hôm nay</option>
+                  <option value="week">Tuần này</option>
+                </select>
+              </div>
+
               <div class="field">
                 <label>Lọc theo ngày thử đồ</label>
                 <input id="appointmentFilterDate" type="date" />
+              </div>
+
+              <div class="field">
+                <label>Lọc theo trạng thái</label>
+                <select id="appointmentFilterStatus">
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="Đã đặt">Đã đặt</option>
+                  <option value="Đã thử">Đã thử</option>
+                  <option value="Đã giao áo">Đã giao áo</option>
+                  <option value="Đã hủy">Đã hủy</option>
+                </select>
               </div>
 
               <button type="button" class="btn btn-primary" onclick="loadAppointments()">
@@ -831,7 +852,16 @@
               <button type="button" class="btn btn-outline" onclick="resetAppointmentFilter()">
                 Xóa bộ lọc
               </button>
+
             </div>
+
+            <div style="margin-bottom:16px;">
+              <span class="badge badge-warning">
+                Lịch hẹn chờ thử đồ:
+                <strong id="pendingTrialCount">0</strong>
+              </span>
+            </div>
+
 
             <div class="table-wrap">
               <table>

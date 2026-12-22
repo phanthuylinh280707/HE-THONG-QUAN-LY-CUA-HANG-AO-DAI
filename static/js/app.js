@@ -3016,13 +3016,70 @@ if (customerTierFilter) {
 async function loadAppointments() {
   try {
     const ngayLoc = document.getElementById("appointmentFilterDate").value;
-    const query = ngayLoc
-      ? `?date=${encodeURIComponent(ngayLoc)}`
-      : "";
+    const locNhanh = document.getElementById("appointmentQuickFilter").value;
+    const trangThaiLoc = document.getElementById("appointmentFilterStatus").value;
 
-    const data = await apiFetch(`/api/appointments${query}`);
+    // Tai toan bo lich hen de loc tren giao dien
+    const data = await apiFetch("/api/appointments");
     const tbody = document.getElementById("appointmentsBody");
-    const rows = data.appointments || [];
+    const tatCaLichHen = data.appointments || [];
+
+    // Dem lich hen dang cho thu do, khong phu thuoc bo loc
+    const soLichChoThu = tatCaLichHen.filter(
+      (a) => a.trang_thai === "Đã đặt"
+    ).length;
+
+    document.getElementById("pendingTrialCount").textContent =
+      soLichChoThu;
+
+    // Lay ngay hien tai theo gio may tinh
+    const homNay = new Date();
+    homNay.setHours(0, 0, 0, 0);
+
+    // Xac dinh thu Hai dau tuan
+    const dauTuan = new Date(homNay);
+    const thuTrongTuan = homNay.getDay();
+    dauTuan.setDate(
+      homNay.getDate() - (thuTrongTuan === 0 ? 6 : thuTrongTuan - 1)
+    );
+
+    // Chu nhat cuoi tuan
+    const cuoiTuan = new Date(dauTuan);
+    cuoiTuan.setDate(dauTuan.getDate() + 6);
+
+    // Loc danh sach lich hen
+    const rows = tatCaLichHen.filter((a) => {
+      const ngayThuDo = new Date(`${a.ngay_thu_do}T00:00:00`);
+
+      if (Number.isNaN(ngayThuDo.getTime())) {
+        return false;
+      }
+
+      // Loc theo ngay cu the neu nguoi dung da chon
+      if (ngayLoc && a.ngay_thu_do !== ngayLoc) {
+        return false;
+      }
+
+      // Loc nhanh hom nay / tuan nay khi khong chon ngay cu the
+      if (!ngayLoc && locNhanh === "today") {
+        if (ngayThuDo.getTime() !== homNay.getTime()) {
+          return false;
+        }
+      }
+
+      if (!ngayLoc && locNhanh === "week") {
+        if (ngayThuDo < dauTuan || ngayThuDo > cuoiTuan) {
+          return false;
+        }
+      }
+
+      // Loc theo trang thai
+      if (trangThaiLoc && a.trang_thai !== trangThaiLoc) {
+        return false;
+      }
+
+      return true;
+    });
 
     if (rows.length === 0) {
       tbody.innerHTML = `
@@ -3233,6 +3290,9 @@ async function deleteAppointment(maLichHen) {
 
 function resetAppointmentFilter() {
   document.getElementById("appointmentFilterDate").value = "";
+  document.getElementById("appointmentQuickFilter").value = "all";
+  document.getElementById("appointmentFilterStatus").value = "";
+
   loadAppointments();
 }
 
