@@ -8,8 +8,13 @@ try:
 except ImportError:
     pyodbc = None
 
+from dotenv import load_dotenv
+from contextlib import closing
+
 from appointment import LichHen
 from models import Appointment, db
+
+load_dotenv()
 
 
 # Lop xu ly du lieu lich hen thu do
@@ -21,9 +26,10 @@ class KhoLichHen:
             "DB_DRIVER",
             "ODBC Driver 18 for SQL Server"
         )
+
         ten_server = os.getenv(
             "DB_SERVER",
-            r"DESKTOP-L361G4N\SQLEXPRESS"
+            r".\SQLEXPRESS"
         )
 
         ten_database = os.getenv(
@@ -38,7 +44,7 @@ class KhoLichHen:
             "Trusted_Connection=yes;"
             "TrustServerCertificate=yes;"
         )
-
+        
     def _use_sqlalchemy(self) -> bool:
         """Ưu tiên lưu bảng app_lich_hen qua SQLAlchemy trên SQLite/PostgreSQL/TESTING."""
         if not has_app_context():

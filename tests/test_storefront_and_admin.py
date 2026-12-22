@@ -815,6 +815,33 @@ def test_folder_image_modal_progress_mapping_and_error_details(client):
         for p in uploaded_paths:
             if p.is_file():
                 p.unlink()
+def test_auto_venv_and_postgres_driver_selection(monkeypatch):
+    # Đảm bảo helper _ensure_project_venv không re-exec khi import trong pytest
+    assert hasattr(aodai_app, "_ensure_project_venv")
+    aodai_app._ensure_project_venv()
+
+    # Trường hợp chỉ có psycopg2 (không có psycopg) trên SQLAlchemy 2.1 -> phải dùng postgresql+psycopg2://
+    monkeypatch.setattr(
+        aodai_app.importlib.util,
+        "find_spec",
+        lambda name: object() if name == "psycopg2" else None,
+    )
+    assert aodai_app._sanitize_database_url("postgresql://user:pw@host:5432/db").startswith(
+        "postgresql+psycopg2://"
+    )
+
+    # Trường hợp chỉ có psycopg (không có psycopg2) -> phải dùng postgresql+psycopg://
+    monkeypatch.setattr(
+        aodai_app.importlib.util,
+        "find_spec",
+        lambda name: object() if name == "psycopg" else None,
+    )
+    assert aodai_app._sanitize_database_url("postgres://user:pw@host:5432/db?channel_binding=require").startswith(
+        "postgresql+psycopg://"
+    )
+    assert "channel_binding" not in aodai_app._sanitize_database_url(
+        "postgres://user:pw@host:5432/db?sslmode=require&channel_binding=require"
+    )
 
 
 

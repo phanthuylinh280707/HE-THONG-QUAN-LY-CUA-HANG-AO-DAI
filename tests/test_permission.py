@@ -1,7 +1,8 @@
 import pytest
 
 import app as aodai_app
-from models import User, db
+from app import app
+from models import Customer, User, db
 
 
 @pytest.fixture
@@ -115,3 +116,40 @@ def test_employee_cannot_view_users(client):
     login(client, "employee_test")
     response = client.get("/api/admin/users")
     assert response.status_code == 403
+
+
+# TEST 9: Employee duoc phep cap nhat thong tin khach hang
+def test_employee_can_update_customer(client):
+
+    with app.app_context():
+        khach_hang = Customer(
+            ma_kh="KH_PERMISSION_01",
+            ho_ten="Nguyen Van A",
+            so_dien_thoai="0901234567",
+            email="a@example.com",
+            dia_chi="Hue"
+        )
+
+        db.session.add(khach_hang)
+        db.session.commit()
+
+        customer_id = khach_hang.id
+
+    login(client, "employee_test")
+
+    response = client.put(
+        f"/api/customers/{customer_id}",
+        json={
+            "ho_ten": "Nguyen Van B",
+            "so_dien_thoai": "0901234567",
+            "email": "b@example.com",
+            "dia_chi": "Da Nang"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["customer"]["ho_ten"] == "Nguyen Van B"

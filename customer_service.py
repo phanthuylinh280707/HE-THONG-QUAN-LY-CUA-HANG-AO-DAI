@@ -1,3 +1,4 @@
+import math
 import pyodbc
 
 from customer import KhachHang
@@ -15,25 +16,25 @@ class DichVuKhachHang:
         if not khach_hang.ma_kh:
             return False, "Ma khach hang khong duoc de trong!"
 
-        if len(khach_hang.ma_kh) > 20:
-            return False, "Ma khach hang toi da 20 ky tu!"
+        if len(khach_hang.ma_kh) > 30:
+            return False, "Ma khach hang toi da 30 ky tu!"
 
         if not khach_hang.ho_ten:
             return False, "Ho ten khach hang khong duoc de trong!"
 
-        if len(khach_hang.ho_ten) > 100:
-            return False, "Ho ten toi da 100 ky tu!"
+        if len(khach_hang.ho_ten) > 120:
+            return False, "Ho ten toi da 120 ky tu!"
 
         if khach_hang.so_dien_thoai:
-            if len(khach_hang.so_dien_thoai) > 15:
-                return False, "So dien thoai toi da 15 ky tu!"
+            if len(khach_hang.so_dien_thoai) > 20:
+                return False, "So dien thoai toi da 20 ky tu!"
 
             if not khach_hang.so_dien_thoai.isdigit():
                 return False, "So dien thoai khong hop le!"
 
         if khach_hang.email:
-            if len(khach_hang.email) > 100:
-                return False, "Email toi da 100 ky tu!"
+            if len(khach_hang.email) > 120:
+                return False, "Email toi da 120 ky tu!"
 
             if (
                 "@" not in khach_hang.email
@@ -131,6 +132,67 @@ class DichVuKhachHang:
         except pyodbc.Error as loi:
             return False, f"Loi co so du lieu: {loi}"
 
+
+    # Chuc nang cap nhat so do khach hang
+    def cap_nhat_so_do_khach_hang(self, khach_hang):
+
+        if not khach_hang.ma_kh:
+            return False, "Ma khach hang khong duoc de trong!"
+
+        ma_kh = khach_hang.ma_kh.strip()
+
+        cac_so_do = (
+            khach_hang.chieu_cao,
+            khach_hang.vong_nguc,
+            khach_hang.vong_eo,
+            khach_hang.vong_mong,
+            khach_hang.dai_ao
+        )
+
+        if all(gia_tri is None for gia_tri in cac_so_do):
+            return False, "Vui long nhap it nhat mot thong so do!"
+
+        for gia_tri in cac_so_do:
+            if gia_tri is not None:
+                if isinstance(gia_tri, bool) or not isinstance(
+                    gia_tri, (int, float)
+                ):
+                    return False, "So do phai la gia tri so!"
+
+                if not math.isfinite(gia_tri):
+                    return False, "So do phai la so huu han!"
+
+                if gia_tri <= 0 or gia_tri > 9999.99:
+                    return False, (
+                        "So do phai lon hon 0 "
+                        "va khong vuot qua 9999.99!"
+                    )
+
+        khach_hang.ma_kh = ma_kh
+
+        try:
+            khach_hang_cu = (
+                self.kho_khach_hang.tim_khach_hang_theo_ma(
+                    ma_kh
+                )
+            )
+
+            if khach_hang_cu is None:
+                return False, "Khong tim thay khach hang!"
+
+            ket_qua = (
+                self.kho_khach_hang.cap_nhat_so_do_khach_hang(
+                    khach_hang
+                )
+            )
+
+            if ket_qua:
+                return True, "Cap nhat so do thanh cong!"
+
+            return False, "Khong co thong tin so do duoc cap nhat!"
+
+        except pyodbc.Error as loi:
+            return False, f"Loi co so du lieu: {loi}"
 
 # Nhap thong tin khach hang
 def nhap_thong_tin_khach_hang():
