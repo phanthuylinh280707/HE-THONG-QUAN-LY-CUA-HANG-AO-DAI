@@ -846,5 +846,80 @@ def test_folder_image_modal_progress_mapping_and_error_details(client):
                 p.unlink()
 
 
+def test_add_aodai_tab_and_standalone_page_drag_drop_compress_and_card_preview(client):
+    import io
+    from werkzeug.datastructures import FileStorage
+    import them_anh_ao_dai
+    from models import AoDaiProduct
+
+    # 1. Kiểm tra #admin-tab-add-aodai & #cardPreviewModal trong trang chủ
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in (
+        'id="admin-tab-add-aodai"',
+        'id="aaDropZone"',
+        'id="aaCompressInfo"',
+        'id="btnPreviewAddAoDaiCard"',
+        'id="cardPreviewModal"',
+        'id="cardPreviewStage"',
+        "handleAddAoDaiDrop",
+        "openHomepageCardPreviewFromAddForm",
+    ):
+        assert snippet in home_html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (".aa-drop-zone", ".aa-compress-info", ".admin-img-drop-zone", ".card-preview-stage"):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "processAddAoDaiFile",
+        "handleAddAoDaiDrop",
+        "compressProductImage",
+        "buildHomepageProductCardPreviewHtml",
+        "openHomepageCardPreviewFromAddForm",
+        "previewHomepageCardForProduct",
+        "handleAdminGridImageDrop",
+        'imageSmoothingQuality = "high"',
+    ):
+        assert fn_name in js_text
+
+    # 2. Kiểm tra trang /them-anh-ao-dai
+    page_res = client.get("/them-anh-ao-dai")
+    assert page_res.status_code == 200
+    page_html = page_res.get_data(as_text=True)
+    for snippet in (
+        "drop-zone",
+        "handleImageDrop",
+        "compressImage",
+        'imageSmoothingQuality = "high"',
+        "openCardPreviewModal",
+        "cardPreviewModal",
+        "aspect-ratio: 3 / 4",
+        "object-position: center 15%",
+    ):
+        assert snippet in page_html
+
+    # 3. Kiểm tra API /api/products/images trả đủ dữ liệu cho khung card trang chủ
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    img_res = client.get("/api/products/images")
+    assert img_res.status_code == 200
+    first_item = img_res.get_json()["products"][0]
+    for field in ("ma_sp", "ten_sp", "loai_sp", "chat_lieu", "kich_co", "mau_sac", "gia_ban", "so_luong_ton", "trang_thai_ton", "mo_ta"):
+        assert field in first_item
+
+    # 4. Kiểm tra helper lưu Data URL vào DB khi chạy môi trường cloud/Render
+    with aodai_app.app.app_context():
+        prod = db.session.get(AoDaiProduct, first_item["id"])
+        orig_flag = them_anh_ao_dai._should_use_inline_db_images
+        them_anh_ao_dai._should_use_inline_db_images = lambda: True
+        try:
+            fs = FileStorage(stream=io.BytesIO(b"RIFFfakewebp"), filename="ad001.webp", content_type="image/webp")
+            saved_url = them_anh_ao_dai.save_uploaded_file_for_product(prod, fs)
+            assert saved_url.startswith("data:image/webp;base64,")
+            assert prod.image_url == saved_url
+        finally:
+            them_anh_ao_dai._should_use_inline_db_images = orig_flag
+
+
 
 
