@@ -72,7 +72,6 @@ def _save_product_image_file(file_storage, code_hint: str = "aodai") -> str:
         raise ValueError("File ảnh bị rỗng.")
     if len(content) > MAX_IMAGE_UPLOAD_BYTES:
         raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
-
     if _should_use_inline_db_images():
         if len(content) > MAX_CLOUD_INLINE_IMAGE_BYTES:
             raise ValueError("Ảnh tải lên web online cần dưới 2 MB để lưu vĩnh viễn trong cơ sở dữ liệu.")
@@ -542,7 +541,7 @@ def api_duplicate_product(prod_id):
         "message": "Nhân bản sản phẩm thành công.",
         "product": new_product.to_dict()
     }), 201
-    
+
 @inventory_bp.put("/api/products/<int:prod_id>/threshold")
 @permission_required("manage_inventory")
 def api_update_threshold(prod_id):
@@ -735,7 +734,7 @@ def api_create_receipt():
         "success": True,
         "receipt": receipt.to_dict()
     }), 201
-    
+
 # =========================================================
 # DELETE STOCK RECEIPT
 # =========================================================

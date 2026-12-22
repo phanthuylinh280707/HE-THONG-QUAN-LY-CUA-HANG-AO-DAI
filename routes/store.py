@@ -23,6 +23,9 @@ store_bp = Blueprint("store_cart", __name__)
 
 SHIPPING_FEE = 30000.0
 FREE_SHIPPING_THRESHOLD = 1500000.0
+DEFAULT_VAT_RATE = 8.0
+FREE_GIFT_QTY_THRESHOLD = 5
+AVAILABLE_CART_SIZES = ["S", "M", "L", "XL"]
 
 BANK_TRANSFER_INFO = {
     "bank_id": "VCB",
@@ -155,6 +158,12 @@ def calculate_shipping_fee(subtotal: float) -> float:
     return SHIPPING_FEE
 
 
+def calculate_vat_amount(taxable_amount: float, vat_rate: float = DEFAULT_VAT_RATE) -> float:
+    if taxable_amount <= 0 or vat_rate <= 0:
+        return 0.0
+    return round(float(taxable_amount) * (float(vat_rate) / 100.0), 0)
+
+
 def build_vietqr_url(amount: float, add_info: str) -> str:
     amt = max(0, int(round(amount or 0)))
     bank_id = BANK_TRANSFER_INFO["bank_id"]
@@ -281,6 +290,8 @@ def api_store_active_vouchers():
             "vouchers": [v.to_dict() for v in vouchers],
             "shipping_fee": SHIPPING_FEE,
             "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
+            "vat_rate": DEFAULT_VAT_RATE,
+            "free_gift_qty_threshold": FREE_GIFT_QTY_THRESHOLD,
             "bank_info": BANK_TRANSFER_INFO,
         }
     )
@@ -319,7 +330,7 @@ def api_check_voucher():
 
 @store_bp.post("/api/store/cart/sync")
 def api_sync_cart():
-    """Đồng bộ lại giá bán, trạng thái kinh doanh & tồn kho mới nhất khi khách mở giỏ hàng."""
+    """Đồng bộ lại giá bán, ảnh thumbnail, size, trạng thái kinh doanh & tồn kho mới nhất khi khách mở giỏ hàng."""
     data = _json_body()
     raw_items = data.get("items")
     if not isinstance(raw_items, list):
@@ -327,34 +338,36 @@ def api_sync_cart():
 
     synced_items = []
     warnings = []
-    seen_entries = {}
+    seen_variants = {}
     ordered_keys = []
+    allowed_sizes = {"S", "M", "L", "XL", "XXL", "FREE", "MAY ĐO"}
 
     for entry in raw_items:
         if not isinstance(entry, dict):
             continue
         pid = _parse_int(entry.get("product_id"))
-        req_size = _safe_str(entry.get("kich_co"))
         qty = _parse_int(entry.get("so_luong"), 1)
         old_price = _parse_float(entry.get("gia_ban"), None)
+        raw_size = _safe_str(entry.get("kich_co")).upper()
+        chosen_size = raw_size if raw_size in allowed_sizes else ""
         if pid is None or qty is None or qty <= 0:
             continue
-        key = (pid, req_size)
-        if key in seen_entries:
-            seen_entries[key]["qty"] += qty
+        key = (pid, chosen_size)
+        if key in seen_variants:
+            seen_variants[key]["qty"] += qty
         else:
-            seen_entries[key] = {"qty": qty, "old_price": old_price}
+            seen_variants[key] = {"qty": qty, "old_price": old_price}
             ordered_keys.append(key)
 
     subtotal = 0.0
-    remaining_stock_by_pid = {}
-    warned_price_pids = set()
+    total_qty = 0
+    allocated_by_product = {}
     warned_missing_pids = set()
     warned_discontinued_pids = set()
-    warned_oos_pids = set()
+    warned_price_pids = set()
 
-    for pid, req_size in ordered_keys:
-        meta = seen_entries[(pid, req_size)]
+    for pid, chosen_size in ordered_keys:
+        meta = seen_variants[(pid, chosen_size)]
         requested_qty = meta["qty"]
         old_price = meta["old_price"]
         prod = db.session.get(AoDaiProduct, pid)
@@ -365,8 +378,7 @@ def api_sync_cart():
                 warnings.append(f"Một sản phẩm (ID #{pid}) không còn tồn tại và đã được gỡ khỏi giỏ.")
             continue
 
-        item_size = req_size or prod.kich_co
-
+        final_size = chosen_size or prod.kich_co
         if prod.trang_thai != "Đang kinh doanh":
             if pid not in warned_discontinued_pids:
                 warned_discontinued_pids.add(pid)
@@ -376,8 +388,11 @@ def api_sync_cart():
                     "product_id": prod.id,
                     "ma_sp": prod.ma_sp,
                     "ten_sp": prod.ten_sp,
-                    "kich_co": item_size,
+                    "kich_co": final_size,
                     "mau_sac": prod.mau_sac,
+                    "mau_hex": prod.mau_hex or "#8b1e24",
+                    "image_url": prod.image_url or "",
+                    "available_sizes": AVAILABLE_CART_SIZES,
                     "gia_ban": prod.gia_ban,
                     "so_luong": requested_qty,
                     "max_stock": 0,
@@ -399,43 +414,39 @@ def api_sync_cart():
                 )
             )
 
-        if pid not in remaining_stock_by_pid:
-            remaining_stock_by_pid[pid] = max(0, int(prod.so_luong_ton or 0))
-        available_for_line = remaining_stock_by_pid[pid]
-
-        out_of_stock = prod.so_luong_ton <= 0
+        already_used = allocated_by_product.get(pid, 0)
+        remaining_for_variant = max(0, int(prod.so_luong_ton or 0) - already_used)
+        out_of_stock = prod.so_luong_ton <= 0 or remaining_for_variant <= 0
         stock_adjusted = False
         final_qty = requested_qty
         item_warning = ""
 
         if out_of_stock:
             item_warning = "Sản phẩm vừa hết hàng"
-            if pid not in warned_oos_pids:
-                warned_oos_pids.add(pid)
-                warnings.append(f"'{prod.ten_sp}' vừa hết hàng trong kho.")
-        elif requested_qty > available_for_line:
+            warnings.append(f"'{prod.ten_sp}' vừa hết hàng trong kho.")
+        elif requested_qty > remaining_for_variant:
             stock_adjusted = True
-            final_qty = available_for_line
-            if available_for_line <= 0:
-                out_of_stock = True
-                item_warning = f"Sản phẩm '{prod.ten_sp}' đã đạt giới hạn tồn kho ({prod.so_luong_ton})"
-            else:
-                item_warning = f"Chỉ còn {available_for_line} sản phẩm khả dụng (đã điều chỉnh từ {requested_qty})"
+            final_qty = remaining_for_variant
+            item_warning = f"Chỉ còn {remaining_for_variant} sản phẩm (đã điều chỉnh từ {requested_qty})"
             warnings.append(
                 f"'{prod.ten_sp}' chỉ còn {prod.so_luong_ton} sản phẩm, giỏ hàng đã tự điều chỉnh."
             )
 
         if not out_of_stock:
-            remaining_stock_by_pid[pid] = max(0, available_for_line - final_qty)
+            allocated_by_product[pid] = already_used + final_qty
             subtotal += prod.gia_ban * final_qty
+            total_qty += final_qty
 
         synced_items.append(
             {
                 "product_id": prod.id,
                 "ma_sp": prod.ma_sp,
                 "ten_sp": prod.ten_sp,
-                "kich_co": item_size,
+                "kich_co": final_size,
                 "mau_sac": prod.mau_sac,
+                "mau_hex": prod.mau_hex or "#8b1e24",
+                "image_url": prod.image_url or "",
+                "available_sizes": AVAILABLE_CART_SIZES,
                 "gia_ban": prod.gia_ban,
                 "so_luong": final_qty,
                 "max_stock": prod.so_luong_ton,
@@ -449,15 +460,21 @@ def api_sync_cart():
         )
 
     shipping_fee = calculate_shipping_fee(subtotal)
+    vat_amount = calculate_vat_amount(subtotal, DEFAULT_VAT_RATE)
     return jsonify(
         {
             "success": True,
             "items": synced_items,
             "warnings": warnings,
             "has_changes": len(warnings) > 0,
+            "total_qty": total_qty,
             "subtotal": subtotal,
             "shipping_fee": shipping_fee,
             "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
+            "vat_rate": DEFAULT_VAT_RATE,
+            "vat_amount": vat_amount,
+            "free_gift_qty_threshold": FREE_GIFT_QTY_THRESHOLD,
+            "qualifies_free_gift": total_qty >= FREE_GIFT_QTY_THRESHOLD,
             "bank_info": BANK_TRANSFER_INFO,
         }
     )
@@ -474,8 +491,16 @@ def api_store_checkout():
     phuong_thuc_tt = _safe_str(data.get("phuong_thuc_tt")) or PAYMENT_METHODS[0]
     ghi_chu = _safe_str(data.get("ghi_chu"))
     voucher_code = _safe_str(data.get("ma_giam_gia"))
-    goi_qua = bool(data.get("goi_qua"))
-    loi_chuc_thiep = _safe_str(data.get("loi_chuc_thiep")) if goi_qua else ""
+    goi_qua_requested = bool(data.get("goi_qua"))
+    loi_chuc_thiep = _safe_str(data.get("loi_chuc_thiep"))
+    apply_vat = bool(data.get("apply_vat"))
+    raw_vat_rate = data.get("vat_rate")
+    vat_rate = 0.0
+    if apply_vat or raw_vat_rate is not None:
+        parsed_vat = _parse_float(raw_vat_rate, DEFAULT_VAT_RATE)
+        if parsed_vat is None or parsed_vat < 0 or parsed_vat > 20:
+            return jsonify({"success": False, "message": "Thuế suất VAT không hợp lệ (0% - 20%)."}), 400
+        vat_rate = parsed_vat if apply_vat or parsed_vat > 0 else 0.0
     raw_items = data.get("items")
 
     if not ho_ten or not raw_phone or not dia_chi_giao:
@@ -562,6 +587,12 @@ def api_store_checkout():
         subtotal += line_total
         order_items.append((prod, final_size, qty, line_total))
 
+    total_aodai_qty = sum(qty for _, _, qty, _ in order_items)
+    auto_gift_bonus = total_aodai_qty >= FREE_GIFT_QTY_THRESHOLD
+    goi_qua = goi_qua_requested or auto_gift_bonus
+    if not goi_qua:
+        loi_chuc_thiep = ""
+
     discount, applied_code, voucher_err, voucher_obj = calculate_voucher_discount(
         voucher_code, subtotal
     )
@@ -569,11 +600,14 @@ def api_store_checkout():
         return jsonify({"success": False, "message": voucher_err}), 400
 
     phi_ship = calculate_shipping_fee(subtotal)
-    thanh_toan = max(0.0, subtotal - discount) + phi_ship
+    taxable_amount = max(0.0, subtotal - discount)
+    thue_vat = calculate_vat_amount(taxable_amount, vat_rate) if vat_rate > 0 else 0.0
+    thanh_toan = taxable_amount + phi_ship + thue_vat
 
     full_note = ghi_chu
     if goi_qua:
-        gift_tag = f"[Gói quà & thiệp: {loi_chuc_thiep}]" if loi_chuc_thiep else "[Có gói quà & thiệp chúc mừng]"
+        prefix_gift = "Gói quà — Tặng kèm hộp quà & thiệp (đơn từ 5 áo dài)" if auto_gift_bonus else "Gói quà & thiệp"
+        gift_tag = f"[{prefix_gift}: {loi_chuc_thiep}]" if loi_chuc_thiep else f"[{prefix_gift}]"
         full_note = f"{gift_tag} {ghi_chu}".strip() if ghi_chu else gift_tag
 
     try:
@@ -601,6 +635,8 @@ def api_store_checkout():
             giam_gia=discount,
             ma_giam_gia=applied_code or None,
             phi_ship=phi_ship,
+            vat_rate=vat_rate,
+            thue_vat=thue_vat,
             thanh_toan=thanh_toan,
             phuong_thuc_tt=phuong_thuc_tt,
             kenh_ban="Online",
@@ -663,6 +699,7 @@ def api_store_checkout():
                 "success": True,
                 "message": f"Đặt hàng thành công! Mã đơn của bạn là {order.ma_don_hang}.",
                 "order": order.to_dict(),
+                "auto_gift_bonus": auto_gift_bonus,
                 "bank_transfer": bank_transfer,
             }
         ), 201

@@ -1,9 +1,17 @@
 from datetime import datetime, timezone
+from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
+
+from datetime import datetime, timezone
+
+def utc_now_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 
 ROLES = ["admin", "manager", "employee"]
 ROLE_NAMES = {
@@ -59,7 +67,7 @@ class User(UserMixin, db.Model):
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
     last_login = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     @property
     def is_active(self):
@@ -153,7 +161,7 @@ class Customer(db.Model):
     so_dien_thoai = db.Column(db.String(20), nullable=True, index=True)
     email = db.Column(db.String(120), nullable=True)
     dia_chi = db.Column(db.Unicode(255), nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     def to_dict(self):
         valid_orders = [
@@ -192,6 +200,8 @@ class Order(db.Model):
     giam_gia = db.Column(db.Float, nullable=False, default=0.0)
     ma_giam_gia = db.Column(db.String(30), nullable=True)
     phi_ship = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    thue_vat = db.Column(db.Float, nullable=False, default=0.0)
     thanh_toan = db.Column(db.Float, nullable=False, default=0.0)
     phuong_thuc_tt = db.Column(
         db.Unicode(60), nullable=False, default="Thanh toán khi nhận hàng (COD)"
@@ -203,7 +213,7 @@ class Order(db.Model):
     goi_qua = db.Column(db.Boolean, nullable=False, default=False)
     loi_chuc_thiep = db.Column(db.UnicodeText, nullable=True)
     ghi_chu = db.Column(db.UnicodeText, nullable=True)
-    ngay_dat = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_dat = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     khach_hang = db.relationship("Customer", backref="don_hangs")
     items = db.relationship(
@@ -229,6 +239,8 @@ class Order(db.Model):
             "giam_gia": self.giam_gia,
             "ma_giam_gia": self.ma_giam_gia or "",
             "phi_ship": float(self.phi_ship or 0.0),
+            "vat_rate": float(self.vat_rate or 0.0),
+            "thue_vat": float(self.thue_vat or 0.0),
             "thanh_toan": self.thanh_toan,
             "phuong_thuc_tt": self.phuong_thuc_tt,
             "kenh_ban": self.kenh_ban,
@@ -290,7 +302,7 @@ class StockReceipt(db.Model):
     don_gia_nhap = db.Column(db.Float, nullable=False)
     tong_tien = db.Column(db.Float, nullable=False)
     ghi_chu = db.Column(db.UnicodeText, nullable=True)
-    ngay_nhap = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_nhap = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     san_pham = db.relationship("AoDaiProduct", backref="phieu_nhaps")
 
@@ -343,8 +355,45 @@ class Voucher(db.Model):
         return max(0, self.usage_limit - self.used_count)
 
     @property
+    def usage_percent(self) -> float:
+        if self.usage_limit is None or self.usage_limit <= 0:
+            return 0.0
+        return round(min(100.0, (int(self.used_count or 0) / self.usage_limit) * 100.0), 1)
+
+    @property
+    def is_almost_exhausted(self) -> bool:
+        if not self.is_available or self.usage_limit is None or self.usage_limit <= 0:
+            return False
+        rem = self.remaining_uses
+        return rem is not None and (rem <= 5 or self.usage_percent >= 80.0)
+
+    @property
+    def status_code(self) -> str:
+        if not self.is_active:
+            return "inactive"
+        if self.is_expired:
+            return "expired"
+        if self.is_exhausted:
+            return "exhausted"
+        if self.is_almost_exhausted:
+            return "almost_exhausted"
+        return "active"
+
+    @property
+    def status_label(self) -> str:
+        mapping = {
+            "active": "Còn hiệu lực",
+            "almost_exhausted": "Sắp hết lượt",
+            "exhausted": "Hết lượt",
+            "expired": "Hết hạn",
+            "inactive": "Tạm ngưng",
+        }
+        return mapping.get(self.status_code, "Còn hiệu lực")
+
+    @property
     def is_available(self) -> bool:
         return bool(self.is_active and not self.is_expired and not self.is_exhausted)
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -356,16 +405,21 @@ class Voucher(db.Model):
             "label": self.label or "",
             "usage_limit": self.usage_limit,
             "used_count": int(self.used_count or 0),
+            "usage_count": int(self.used_count or 0),
+            "usage_percent": self.usage_percent,
             "remaining_uses": self.remaining_uses,
             "expires_at": self.expires_at.strftime("%Y-%m-%d %H:%M") if self.expires_at else "",
             "expires_date": self.expires_at.strftime("%Y-%m-%d") if self.expires_at else "",
             "is_active": bool(self.is_active),
             "is_expired": self.is_expired,
             "is_exhausted": self.is_exhausted,
+            "is_almost_exhausted": self.is_almost_exhausted,
             "is_available": self.is_available,
+            "status_code": self.status_code,
+            "status_label": self.status_label,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M") if self.created_at else "",
         }
-    
+
 class StockLog(db.Model):
     __tablename__ = "stock_log"
 
@@ -403,7 +457,7 @@ class StockLog(db.Model):
     thoi_gian = db.Column(
         db.DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now_naive,
         index=True
     )
 
@@ -445,7 +499,7 @@ class ProductReview(db.Model):
     ten_khach = db.Column(db.Unicode(100), nullable=False)
     so_sao = db.Column(db.Integer, nullable=False)
     binh_luan = db.Column(db.Unicode(500), nullable=True)
-    ngay_tao = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_tao = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     san_pham = db.relationship("AoDaiProduct", backref="reviews")
 
@@ -566,8 +620,6 @@ class RevenueSummary(db.Model):
             "total_discount": round(float(self.total_discount or 0.0), 2),
             "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
         }
-
-
 class Appointment(db.Model):
     """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
 
@@ -624,7 +676,3 @@ class HeroBanner(db.Model):
             "sort_order": int(self.sort_order or 1),
             "is_active": bool(self.is_active),
         }
-
-
-
-

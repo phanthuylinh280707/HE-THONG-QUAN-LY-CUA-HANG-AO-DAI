@@ -1,5 +1,44 @@
 import importlib.util
 import os
+import subprocess
+import sys
+
+
+def _ensure_project_venv() -> None:
+    """Tự động chuyển sang Python trong venv/.venv nếu chạy `python app.py` bằng Python hệ thống."""
+    if __name__ != "__main__" or os.environ.get("AODAI_SKIP_VENV_REEXEC") == "1":
+        return
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        return
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    rel_python = (
+        os.path.join("Scripts", "python.exe")
+        if os.name == "nt"
+        else os.path.join("bin", "python")
+    )
+    for venv_name in ("venv", ".venv"):
+        candidate = os.path.join(base_dir, venv_name, rel_python)
+        if os.path.isfile(candidate) and os.path.normcase(
+            os.path.abspath(candidate)
+        ) != os.path.normcase(os.path.abspath(sys.executable)):
+            print(
+                f"[Venv] Tự động dùng môi trường ảo dự án: {candidate}",
+                flush=True,
+            )
+            env = os.environ.copy()
+            env["AODAI_SKIP_VENV_REEXEC"] = "1"
+            try:
+                proc = subprocess.run(
+                    [candidate, os.path.abspath(__file__), *sys.argv[1:]],
+                    env=env,
+                )
+                raise SystemExit(proc.returncode)
+            except KeyboardInterrupt:
+                raise SystemExit(0)
+
+
+_ensure_project_venv()
+
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
@@ -139,13 +178,18 @@ def _sanitize_database_url(raw_url: str) -> str:
             (parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment)
         )
 
-        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại
+        # Tự động chọn driver PostgreSQL khả dụng trong môi trường hiện tại (tương thích SQLAlchemy 2.0/2.1)
         has_psycopg2 = importlib.util.find_spec("psycopg2") is not None
         has_psycopg = importlib.util.find_spec("psycopg") is not None
-        if url.startswith("postgresql://") and not has_psycopg2 and has_psycopg:
-            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        if url.startswith("postgresql://"):
+            if has_psycopg:
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            elif has_psycopg2:
+                url = "postgresql+psycopg2://" + url[len("postgresql://"):]
         elif url.startswith("postgresql+psycopg://") and not has_psycopg and has_psycopg2:
-            url = "postgresql://" + url[len("postgresql+psycopg://"):]
+            url = "postgresql+psycopg2://" + url[len("postgresql+psycopg://"):]
+        elif url.startswith("postgresql+psycopg2://") and not has_psycopg2 and has_psycopg:
+            url = "postgresql+psycopg://" + url[len("postgresql+psycopg2://"):]
     return url
 
 
@@ -214,6 +258,18 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
+_db_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+if (
+    _db_uri.startswith("postgresql")
+    and importlib.util.find_spec("psycopg") is None
+    and importlib.util.find_spec("psycopg2") is None
+):
+    raise RuntimeError(
+        "Thiếu driver PostgreSQL (psycopg / psycopg2). "
+        "Hãy chạy bằng môi trường ảo `.\\venv\\Scripts\\python.exe app.py` "
+        "hoặc cài thư viện bằng `pip install -r requirements.txt`."
+    )
+
 db.init_app(app)
 def _get_security_db_conn():
     return db.engine.raw_connection()
@@ -272,7 +328,7 @@ def count_active_admins() -> int:
 
 
 def generate_code(prefix: str, model, column_name: str) -> str:
-    stamp = datetime.utcnow().strftime("%y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%y%m%d")
     base_count = model.query.count() + 1
     while True:
         candidate = f"{prefix}{stamp}{base_count:03d}"
@@ -709,7 +765,7 @@ def api_store_cancel_order(ma_don_hang):
             "order": order.to_dict(),
         }
     )
-           
+
 
 
 # =========================================================
@@ -1133,14 +1189,14 @@ def api_create_order():
     db.session.add(order)
     db.session.flush()
 
-    
+
     for prod, sl, line_total in parsed_items:
         # Lưu số lượng tồn trước khi bán
         ton_truoc = prod.so_luong_ton
 
         # Trừ số lượng sản phẩm trong kho
         prod.so_luong_ton -= sl
-        
+
         # Ghi lịch sử biến động kho
         ghi_nhan_bien_dong_kho(
             prod=prod,
@@ -1193,11 +1249,17 @@ def api_update_order_status(order_id):
         }), 400
 
     if new_status == old_status:
+        if old_status == "Đã hủy":
+            return jsonify({
+                "success": True,
+                "message": "Đơn hàng đã được hủy trước đó.",
+                "order": order.to_dict()
+            }), 200
+
         return jsonify({
             "success": True,
             "order": order.to_dict(),
         })
-
     # Hủy đơn: hoàn tồn kho
     if old_status != "Đã hủy" and new_status == "Đã hủy":
         for item in order.items:
@@ -1358,6 +1420,97 @@ def api_create_customer():
         }), 500
 
 
+@app.put("/api/customers/<int:customer_id>")
+@permission_required("manage_customers")
+def api_update_customer(customer_id):
+    khach_hang = db.session.get(Customer, customer_id)
+
+    if khach_hang is None:
+        return jsonify({
+            "success": False,
+            "message": "Không tìm thấy khách hàng cần cập nhật."
+        }), 404
+
+    data = json_body()
+
+    ho_ten = (data.get("ho_ten") or "").strip()
+    so_dien_thoai = (data.get("so_dien_thoai") or "").strip()
+    email = (data.get("email") or "").strip()
+    dia_chi = (data.get("dia_chi") or "").strip()
+
+    if not ho_ten:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên khách hàng không được để trống."
+        }), 400
+
+    if len(ho_ten) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Họ tên không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(so_dien_thoai) > 20:
+        return jsonify({
+            "success": False,
+            "message": "Số điện thoại không được vượt quá 20 ký tự."
+        }), 400
+
+    if len(email) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Email không được vượt quá 120 ký tự."
+        }), 400
+
+    if len(dia_chi) > 255:
+        return jsonify({
+            "success": False,
+            "message": "Địa chỉ không được vượt quá 255 ký tự."
+        }), 400
+
+    if so_dien_thoai:
+        khach_hang_trung = Customer.query.filter(
+            Customer.so_dien_thoai == so_dien_thoai,
+            Customer.id != customer_id
+        ).first()
+
+        if khach_hang_trung:
+            return jsonify({
+                "success": False,
+                "message": "Số điện thoại này đã được đăng ký bởi khách hàng khác."
+            }), 409
+
+    try:
+        khach_hang.ho_ten = ho_ten
+        khach_hang.so_dien_thoai = so_dien_thoai or None
+        khach_hang.email = email or None
+        khach_hang.dia_chi = dia_chi or None
+
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Cập nhật thông tin khách hàng thành công.",
+            "customer": khach_hang.to_dict()
+        }), 200
+
+    except IntegrityError:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Không thể cập nhật khách hàng do dữ liệu bị trùng."
+        }), 409
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Đã xảy ra lỗi khi cập nhật khách hàng."
+        }), 500
+
+
 # =========================================================
 # ADMIN ACCOUNT MANAGEMENT
 # =========================================================
@@ -1478,6 +1631,10 @@ def _ensure_missing_columns():
                 with db.engine.begin() as conn:
                     if "phi_ship" not in order_cols:
                         conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} phi_ship FLOAT NOT NULL DEFAULT 0"))
+                    if "vat_rate" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} vat_rate FLOAT NOT NULL DEFAULT 0"))
+                    if "thue_vat" not in order_cols:
+                        conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} thue_vat FLOAT NOT NULL DEFAULT 0"))
                     if "goi_qua" not in order_cols:
                         conn.execute(text(f"ALTER TABLE {order_tbl} {add_kw} goi_qua {bool_type} NOT NULL DEFAULT {bool_default}"))
                     if "loi_chuc_thiep" not in order_cols:
@@ -2349,3 +2506,4 @@ if __name__ == "__main__":
         port=port,
         debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true",
     )
+
