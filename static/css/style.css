@@ -2503,6 +2503,7 @@ body.drawer-open {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 15%;
   display: block;
 }
 
@@ -2510,6 +2511,76 @@ body.drawer-open {
   text-align: center;
   padding: 16px;
   font-size: 13px;
+}
+
+.aa-drop-zone {
+  margin-top: 10px;
+  border: 2px dashed var(--gold);
+  border-radius: 12px;
+  padding: 12px 10px;
+  text-align: center;
+  background: #fffdfb;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.aa-drop-zone * {
+  pointer-events: none;
+}
+
+.aa-drop-zone:hover,
+.aa-drop-zone.drag-over {
+  background: #fff3df;
+  border-color: var(--crimson);
+}
+
+.aa-compress-info {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.aa-compress-info.ok {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.admin-img-drop-zone {
+  border: 1.5px dashed var(--gold);
+  border-radius: 9px;
+  padding: 8px 10px;
+  text-align: center;
+  background: #fffdfb;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.admin-img-drop-zone * {
+  pointer-events: none;
+}
+
+.admin-img-drop-zone:hover,
+.admin-img-drop-zone.drag-over {
+  background: #fff3df;
+  border-color: var(--crimson);
+  color: var(--crimson);
+}
+
+.card-preview-stage {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+
+.card-preview-stage .product-card {
+  width: 100%;
+  max-width: 320px;
 }
 
 .admin-images-grid {
@@ -3260,7 +3331,64 @@ body.drawer-open {
 
 .folder-progress-stats {
   margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
 
+.folder-error-box {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #912018;
+}
+
+.folder-error-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.folder-error-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.folder-error-list li {
+  margin: 3px 0;
+}
+
+.folder-row-error {
+  background: #fff6f5;
+}
+
+.folder-row-done {
+  background: #f4fbf7;
+}
+
+.folder-row-detail {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.folder-row-detail.err {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.folder-row-detail.ok {
+  color: var(--success);
+}
 
 /* ==================== [TV2 CHECKOUT] SLIDE-OVER CART, 2-COL MODAL, VIETQR & VOUCHER PROGRESS ==================== */
 .freeship-progress-card {
@@ -3629,7 +3757,8 @@ body.drawer-open {
 @media (max-width: 820px) {
   .checkout-two-col {
     grid-template-columns: 1fr;
-
+  }
+}
 /* ==================== HERO SLIDER ==================== */
 .hero-slider {
   position: relative;

@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
@@ -66,12 +66,8 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
-<<<<<<< HEAD
-    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
-=======
     last_login = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
->>>>>>> origin/main
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     @property
     def is_active(self):
@@ -516,8 +512,6 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
-<<<<<<< HEAD
-=======
 
 class OrderStatusHistory(db.Model):
     __tablename__ = "order_status_history"
@@ -682,4 +676,3 @@ class HeroBanner(db.Model):
             "sort_order": int(self.sort_order or 1),
             "is_active": bool(self.is_active),
         }
->>>>>>> origin/main
