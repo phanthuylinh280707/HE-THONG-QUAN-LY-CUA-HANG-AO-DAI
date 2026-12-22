@@ -3651,13 +3651,15 @@ async function openFolderImageModal() {
   clearFolderImageRows();
   const folderIn = document.getElementById("folderImageInput");
   const multiIn = document.getElementById("multiImageInput");
+  const summaryEl = document.getElementById("folderImageSummary");
   if (folderIn) folderIn.value = "";
   if (multiIn) multiIn.value = "";
-  if (!allAdminProducts.length) {
-    try {
-      const data = await apiFetch("/api/products");
-      allAdminProducts = data.products || [];
-    } catch (err) {
+  if (summaryEl) summaryEl.textContent = "";
+  try {
+    const data = await apiFetch("/api/products");
+    allAdminProducts = data.products || [];
+  } catch (err) {
+    if (!allAdminProducts.length) {
       showToast(err.message, "error");
     }
   }
@@ -3670,16 +3672,48 @@ function closeFolderImageModal() {
   document.getElementById("folderImageModal").classList.remove("open");
 }
 
+function escapeRegexForCode(text) {
+  return String(text || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function matchProductForImageFilename(filename, products) {
-  const baseName = String(filename || "").replace(/\.[^.]+$/, "").toUpperCase();
-  const sorted = [...products].sort((a, b) => (b.ma_sp || "").length - (a.ma_sp || "").length);
+  const rawBase = String(filename || "").replace(/\.[^.]+$/, "").trim().toUpperCase();
+  if (!rawBase) return "";
+  const compactBase = rawBase.replace(/[\s_-]+/g, "");
+  const sorted = [...(products || [])].sort(
+    (a, b) => (b.ma_sp || "").trim().length - (a.ma_sp || "").trim().length
+  );
+
+  // Ưu tiên 1: Khớp chính xác mã SP (VD: AD001.jpg, ad001.png, AD 001.webp)
   for (const p of sorted) {
-    const code = (p.ma_sp || "").toUpperCase();
+    const code = (p.ma_sp || "").trim().toUpperCase();
     if (!code) continue;
-    if (baseName === code || baseName.startsWith(code + "_") || baseName.startsWith(code + "-") || baseName.includes(code)) {
+    const compactCode = code.replace(/[\s_-]+/g, "");
+    if (rawBase === code || compactBase === compactCode) {
       return p.id;
     }
   }
+
+  // Ưu tiên 2: Khớp theo ranh giới từ/ký tự phân tách (VD: AD001_1.jpg, AD001-do.png, AD001 (2).jpg, mau_AD001.jpg)
+  for (const p of sorted) {
+    const code = (p.ma_sp || "").trim().toUpperCase();
+    if (!code) continue;
+    const boundaryRe = new RegExp(`(^|[^A-Z0-9])${escapeRegexForCode(code)}([^A-Z0-9]|$)`);
+    if (boundaryRe.test(rawBase)) {
+      return p.id;
+    }
+  }
+
+  // Ưu tiên 3: Khớp tiền tố không nối tiếp bằng chữ số (VD: AD001sen.jpg khớp AD001, nhưng AD0010.jpg không khớp nhầm AD001)
+  for (const p of sorted) {
+    const code = (p.ma_sp || "").trim().toUpperCase();
+    if (!code || code.length < 3) continue;
+    const prefixRe = new RegExp(`^${escapeRegexForCode(code)}(?![0-9])`);
+    if (prefixRe.test(rawBase)) {
+      return p.id;
+    }
+  }
+
   return "";
 }
 
