@@ -715,6 +715,106 @@ def test_detail_modal_gallery_zoom_5meas_custom_and_sp_share(client):
     assert order_data["items"][0]["kich_co"] in ("MAY ĐO", "May đo")
 
 
+def test_folder_image_modal_progress_mapping_and_error_details(client):
+    import io
+    from pathlib import Path
+
+    html = client.get("/").get_data(as_text=True)
+    for elem_id in (
+        'id="folderImageModal"',
+        'id="folderUploadProgressWrap"',
+        'id="folderUploadProgressText"',
+        'id="folderUploadProgressPercent"',
+        'id="folderUploadProgressBar"',
+        'id="folderUploadProgressStats"',
+        'id="folderUploadErrorBox"',
+        'id="folderUploadErrorList"',
+        'id="btnRetryFailedFolderImages"',
+        'id="folderImageInput"',
+        'id="multiImageInput"',
+    ):
+        assert elem_id in html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (
+        ".folder-progress-wrap",
+        ".folder-progress-fill",
+        ".folder-error-box",
+        ".folder-row-error",
+        ".folder-row-done",
+        ".folder-row-detail",
+    ):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "matchProductForImageFilename",
+        "uploadSingleProductImageWithProgress",
+        "updateFolderUploadProgressUI",
+        "renderFolderUploadErrorSummary",
+        "retryFailedFolderImages",
+        "syncFolderDuplicateWarnings",
+    ):
+        assert fn_name in js_text
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    products = client.get("/api/products").get_json()["products"]
+    p1 = products[0]
+
+    uploaded_paths = []
+    try:
+        # 1. File hợp lệ map theo tên AD001.jpg
+        ok_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), f"{p1['ma_sp']}.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert ok_res.status_code == 200
+        ok_json = ok_res.get_json()
+        assert ok_json["success"] is True
+        assert p1["ma_sp"] in ok_json["message"]
+        uploaded_paths.append(Path(aodai_app.app.root_path) / ok_json["image_url"].lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # 2. File rỗng -> trả lỗi chi tiết
+        empty_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b""), "AD001_empty.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert empty_res.status_code == 400
+        assert "rỗng" in empty_res.get_json()["message"]
+
+        # 3. Định dạng không hỗ trợ -> trả lỗi chi tiết
+        bad_ext = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"BMPdata"), "AD001.bmp")},
+            content_type="multipart/form-data",
+        )
+        assert bad_ext.status_code == 400
+        assert "Chỉ hỗ trợ ảnh" in bad_ext.get_json()["message"]
+
+        # 4. Vượt dung lượng > 2MB -> trả lỗi chi tiết
+        oversize = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"0" * (2 * 1024 * 1024 + 10)), "AD001_big.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert oversize.status_code == 400
+        assert "2MB" in oversize.get_json()["message"]
+
+        # 5. Sản phẩm không tồn tại -> 404
+        missing = client.post(
+            "/api/products/999999/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), "AD999.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert missing.status_code == 404
+        assert "Không tìm thấy sản phẩm" in missing.get_json()["message"]
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
 def test_auto_venv_and_postgres_driver_selection(monkeypatch):
     # Đảm bảo helper _ensure_project_venv không re-exec khi import trong pytest
     assert hasattr(aodai_app, "_ensure_project_venv")
