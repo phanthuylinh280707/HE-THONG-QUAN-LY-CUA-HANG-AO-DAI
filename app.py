@@ -789,20 +789,48 @@ def api_reports_top_products():
 def api_get_orders():
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or request.args.get("keyword") or "").strip()
+    khach_hang_id_raw = (request.args.get("khach_hang_id") or "").strip()
+
     query = Order.query
+
+    # Lọc theo khách hàng nếu có truyền khach_hang_id
+    if khach_hang_id_raw:
+        try:
+            khach_hang_id = int(khach_hang_id_raw)
+            if khach_hang_id <= 0:
+                raise ValueError
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Mã khách hàng không hợp lệ."
+            }), 400
+
+        query = query.filter(Order.khach_hang_id == khach_hang_id)
+
+    # Lọc theo trạng thái đơn hàng
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
+
+    # Tìm kiếm theo mã đơn, số điện thoại hoặc tên khách hàng
     if q:
         pattern = f"%{q}%"
-        query = query.outerjoin(Customer, Order.khach_hang_id == Customer.id).filter(
+        query = query.outerjoin(
+            Customer,
+            Order.khach_hang_id == Customer.id
+        ).filter(
             or_(
                 Order.ma_don_hang.ilike(pattern),
                 Order.so_dien_thoai_nhan.ilike(pattern),
                 Customer.ho_ten.ilike(pattern),
             )
         )
+
     rows = query.order_by(Order.id.desc()).all()
-    return jsonify({"success": True, "orders": [o.to_dict() for o in rows]})
+
+    return jsonify({
+        "success": True,
+        "orders": [o.to_dict() for o in rows]
+    })
 
 
 @app.get("/api/orders/<int:order_id>")
