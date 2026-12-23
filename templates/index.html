@@ -374,6 +374,11 @@
                 <div id="kpiRevenue" class="kpi-value">0 đ</div>
                 <div id="kpiRevenueSub" class="kpi-sub"></div>
               </div>
+              <div id="kpiProfitCard" class="kpi-card kpi-profit-card" style="display:none;">
+                <div class="kpi-label">📈 Lợi nhuận ước tính</div>
+                <div id="kpiProfit" class="kpi-value">0 đ</div>
+                <div id="kpiProfitSub" class="kpi-sub"></div>
+              </div>
               <div class="kpi-card">
                 <div class="kpi-label">🛒 Doanh thu Online / Tại quầy</div>
                 <div id="kpiChannelRevenue" class="kpi-value" style="font-size:17px;">0 đ</div>
@@ -496,6 +501,56 @@
     </div>
   </div>
 </div>
+
+            <!-- Khu vực Lợi nhuận chi tiết (phân quyền quản trị viên) -->
+            <div id="adminProfitSection" class="panel admin-profit-panel" style="display:none; margin-top:16px;">
+              <div class="panel-head admin-profit-head">
+                <div>
+                  <h3>💹 Báo cáo Lợi nhuận ước tính</h3>
+                  <p class="muted small" style="margin:4px 0 0;">
+                    Tính theo công thức: Doanh thu thực thu − Giá vốn ước tính (ưu tiên giá nhập sản phẩm, tự fallback giá nhập bình quân từ phiếu nhập).
+                  </p>
+                </div>
+                <div class="admin-profit-filters">
+                  <label class="profit-filter-field">
+                    <span>Từ ngày</span>
+                    <input id="profitFromDate" type="date" />
+                  </label>
+                  <label class="profit-filter-field">
+                    <span>Đến ngày</span>
+                    <input id="profitToDate" type="date" />
+                  </label>
+                  <label class="profit-filter-check">
+                    <input id="profitOnlyCompleted" type="checkbox" />
+                    <span>Chỉ đơn hoàn thành</span>
+                  </label>
+                  <button type="button" class="btn-outline btn-sm" onclick="loadAdminProfitReport()">Lọc</button>
+                  <button type="button" class="btn-outline btn-sm" onclick="resetAdminProfitFilter()">Đặt lại</button>
+                </div>
+              </div>
+
+              <div id="profitSummaryCards" class="profit-mini-grid"></div>
+              <div id="profitCostNotice" class="profit-cost-notice" style="display:none;"></div>
+
+              <div class="table-wrap" style="margin-top:12px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã SP</th>
+                      <th>Tên Áo Dài</th>
+                      <th class="right">Đã bán</th>
+                      <th class="right">Doanh thu SP</th>
+                      <th class="right">Giá vốn ước tính</th>
+                      <th class="right">Lợi nhuận ước tính</th>
+                      <th class="right">Biên LN</th>
+                    </tr>
+                  </thead>
+                  <tbody id="profitProductsBody">
+                    <tr><td colspan="7" class="muted center">Chưa có dữ liệu lợi nhuận.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
 
           <!-- TỔNG QUAN DÀNH RIÊNG CHO NHÂN VIÊN BÁN HÀNG (ẨN DOANH THU) -->
