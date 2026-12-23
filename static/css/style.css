@@ -6041,4 +6041,106 @@ body.drawer-open {
     box-shadow: none;
   }
 }
+/* Commit 12 - Orders UI responsive polish */
+
+#posOrderModal,
+#adminOrderDetailModal {
+  -webkit-overflow-scrolling: touch;
+}
+
+#posOrderModal .modal,
+#adminOrderDetailModal .detail-modal {
+  box-sizing: border-box;
+}
+
+#posOrderModal input,
+#posOrderModal select,
+#posOrderModal textarea,
+#adminOrderDetailModal input,
+#adminOrderDetailModal select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#posOrderModal button,
+#adminOrderDetailModal button {
+  transition: background 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#posOrderModal button:focus-visible,
+#adminOrderDetailModal button:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  #posOrderModal .modal,
+  #adminOrderDetailModal .detail-modal {
+    max-width: 96% !important;
+    width: 96% !important;
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 18px;
+  }
+
+  #posOrderModal form {
+    gap: 12px;
+  }
+
+  #posOrderModal form > div {
+    min-width: 0;
+  }
+
+  #posOrderModal form input,
+  #posOrderModal form select,
+  #posOrderModal form textarea {
+    width: 100%;
+  }
+
+  #posOrderModal #posTotalText {
+    font-size: 20px;
+  }
+
+  #adminOrderDetailModal #adminOrderDetailContent {
+    overflow-wrap: anywhere;
+  }
+
+  #adminOrderDetailModal #adminOrderDetailContent table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  #posOrderModal .modal,
+  #adminOrderDetailModal .detail-modal {
+    width: 98% !important;
+    max-width: 98% !important;
+    padding: 14px;
+    border-radius: 12px;
+  }
+
+  #posOrderModal #posTotalText {
+    font-size: 18px;
+  }
+
+  #posOrderModal form > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #posOrderModal form > div:last-child .btn {
+    flex: 1 1 120px;
+  }
+
+  #adminOrderDetailModal .detail-close-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
