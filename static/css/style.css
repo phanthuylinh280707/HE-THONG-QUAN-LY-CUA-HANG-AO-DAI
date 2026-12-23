@@ -5578,5 +5578,48 @@ body.drawer-open {
     font-size: 11px;
   }
 }
+/* Commit 4 - Order status badges */
+#view-track .badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05);
+}
 
+#view-track .badge-warn {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+#view-track .badge-info {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+#view-track .badge-purple {
+  background: #faf5ff;
+  color: #7e22ce;
+  border-color: #d8b4fe;
+}
+
+#view-track .badge-ok {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+#view-track .badge-err {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
