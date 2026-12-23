@@ -8,13 +8,14 @@ try:
 except ImportError:
     pyodbc = None
 
-from dotenv import load_dotenv
-from contextlib import closing
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 from appointment import LichHen
 from models import Appointment, db
-
-load_dotenv()
 
 
 # Lop xu ly du lieu lich hen thu do

@@ -1,9 +1,17 @@
 from datetime import datetime, timezone
+from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
+
+from datetime import datetime, timezone
+
+def utc_now_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 
 ROLES = ["admin", "manager", "employee"]
 ROLE_NAMES = {
@@ -59,7 +67,7 @@ class User(UserMixin, db.Model):
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
     last_login = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     @property
     def is_active(self):
@@ -153,7 +161,7 @@ class Customer(db.Model):
     so_dien_thoai = db.Column(db.String(20), nullable=True, index=True)
     email = db.Column(db.String(120), nullable=True)
     dia_chi = db.Column(db.Unicode(255), nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     def to_dict(self):
         valid_orders = [
@@ -205,7 +213,7 @@ class Order(db.Model):
     goi_qua = db.Column(db.Boolean, nullable=False, default=False)
     loi_chuc_thiep = db.Column(db.UnicodeText, nullable=True)
     ghi_chu = db.Column(db.UnicodeText, nullable=True)
-    ngay_dat = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_dat = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     khach_hang = db.relationship("Customer", backref="don_hangs")
     items = db.relationship(
@@ -294,7 +302,7 @@ class StockReceipt(db.Model):
     don_gia_nhap = db.Column(db.Float, nullable=False)
     tong_tien = db.Column(db.Float, nullable=False)
     ghi_chu = db.Column(db.UnicodeText, nullable=True)
-    ngay_nhap = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_nhap = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     san_pham = db.relationship("AoDaiProduct", backref="phieu_nhaps")
 
@@ -449,7 +457,7 @@ class StockLog(db.Model):
     thoi_gian = db.Column(
         db.DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now_naive,
         index=True
     )
 
@@ -491,7 +499,7 @@ class ProductReview(db.Model):
     ten_khach = db.Column(db.Unicode(100), nullable=False)
     so_sao = db.Column(db.Integer, nullable=False)
     binh_luan = db.Column(db.Unicode(500), nullable=True)
-    ngay_tao = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ngay_tao = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     san_pham = db.relationship("AoDaiProduct", backref="reviews")
 

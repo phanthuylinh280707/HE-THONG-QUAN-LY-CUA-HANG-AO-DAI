@@ -844,5 +844,182 @@ def test_auto_venv_and_postgres_driver_selection(monkeypatch):
     )
 
 
+def test_folder_image_modal_progress_mapping_and_error_details(client):
+    import io
+    from pathlib import Path
+
+    html = client.get("/").get_data(as_text=True)
+    for elem_id in (
+        'id="folderImageModal"',
+        'id="folderUploadProgressWrap"',
+        'id="folderUploadProgressText"',
+        'id="folderUploadProgressPercent"',
+        'id="folderUploadProgressBar"',
+        'id="folderUploadProgressStats"',
+        'id="folderUploadErrorBox"',
+        'id="folderUploadErrorList"',
+        'id="btnRetryFailedFolderImages"',
+        'id="folderImageInput"',
+        'id="multiImageInput"',
+    ):
+        assert elem_id in html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (
+        ".folder-progress-wrap",
+        ".folder-progress-fill",
+        ".folder-error-box",
+        ".folder-row-error",
+        ".folder-row-done",
+        ".folder-row-detail",
+    ):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "matchProductForImageFilename",
+        "uploadSingleProductImageWithProgress",
+        "updateFolderUploadProgressUI",
+        "renderFolderUploadErrorSummary",
+        "retryFailedFolderImages",
+        "syncFolderDuplicateWarnings",
+    ):
+        assert fn_name in js_text
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    products = client.get("/api/products").get_json()["products"]
+    p1 = products[0]
+
+    uploaded_paths = []
+    try:
+        # 1. File hợp lệ map theo tên AD001.jpg
+        ok_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), f"{p1['ma_sp']}.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert ok_res.status_code == 200
+        ok_json = ok_res.get_json()
+        assert ok_json["success"] is True
+        assert p1["ma_sp"] in ok_json["message"]
+        uploaded_paths.append(Path(aodai_app.app.root_path) / ok_json["image_url"].lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # 2. File rỗng -> trả lỗi chi tiết
+        empty_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b""), "AD001_empty.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert empty_res.status_code == 400
+        assert "rỗng" in empty_res.get_json()["message"]
+
+        # 3. Định dạng không hỗ trợ -> trả lỗi chi tiết
+        bad_ext = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"BMPdata"), "AD001.bmp")},
+            content_type="multipart/form-data",
+        )
+        assert bad_ext.status_code == 400
+        assert "Chỉ hỗ trợ ảnh" in bad_ext.get_json()["message"]
+
+        # 4. Vượt dung lượng > 2MB -> trả lỗi chi tiết
+        oversize = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"0" * (2 * 1024 * 1024 + 10)), "AD001_big.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert oversize.status_code == 400
+        assert "2MB" in oversize.get_json()["message"]
+
+        # 5. Sản phẩm không tồn tại -> 404
+        missing = client.post(
+            "/api/products/999999/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), "AD999.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert missing.status_code == 404
+        assert "Không tìm thấy sản phẩm" in missing.get_json()["message"]
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
+
+
+def test_add_aodai_tab_and_standalone_page_drag_drop_compress_and_card_preview(client):
+    import io
+    from werkzeug.datastructures import FileStorage
+    import them_anh_ao_dai
+    from models import AoDaiProduct
+
+    # 1. Kiểm tra #admin-tab-add-aodai & #cardPreviewModal trong trang chủ
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in (
+        'id="admin-tab-add-aodai"',
+        'id="aaDropZone"',
+        'id="aaCompressInfo"',
+        'id="btnPreviewAddAoDaiCard"',
+        'id="cardPreviewModal"',
+        'id="cardPreviewStage"',
+        "handleAddAoDaiDrop",
+        "openHomepageCardPreviewFromAddForm",
+    ):
+        assert snippet in home_html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (".aa-drop-zone", ".aa-compress-info", ".admin-img-drop-zone", ".card-preview-stage"):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "processAddAoDaiFile",
+        "handleAddAoDaiDrop",
+        "compressProductImage",
+        "buildHomepageProductCardPreviewHtml",
+        "openHomepageCardPreviewFromAddForm",
+        "previewHomepageCardForProduct",
+        "handleAdminGridImageDrop",
+        'imageSmoothingQuality = "high"',
+    ):
+        assert fn_name in js_text
+
+    # 2. Kiểm tra trang /them-anh-ao-dai
+    page_res = client.get("/them-anh-ao-dai")
+    assert page_res.status_code == 200
+    page_html = page_res.get_data(as_text=True)
+    for snippet in (
+        "drop-zone",
+        "handleImageDrop",
+        "compressImage",
+        'imageSmoothingQuality = "high"',
+        "openCardPreviewModal",
+        "cardPreviewModal",
+        "aspect-ratio: 3 / 4",
+        "object-position: center 15%",
+    ):
+        assert snippet in page_html
+
+    # 3. Kiểm tra API /api/products/images trả đủ dữ liệu cho khung card trang chủ
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    img_res = client.get("/api/products/images")
+    assert img_res.status_code == 200
+    first_item = img_res.get_json()["products"][0]
+    for field in ("ma_sp", "ten_sp", "loai_sp", "chat_lieu", "kich_co", "mau_sac", "gia_ban", "so_luong_ton", "trang_thai_ton", "mo_ta"):
+        assert field in first_item
+
+    # 4. Kiểm tra helper lưu Data URL vào DB khi chạy môi trường cloud/Render
+    with aodai_app.app.app_context():
+        prod = db.session.get(AoDaiProduct, first_item["id"])
+        orig_flag = them_anh_ao_dai._should_use_inline_db_images
+        them_anh_ao_dai._should_use_inline_db_images = lambda: True
+        try:
+            fs = FileStorage(stream=io.BytesIO(b"RIFFfakewebp"), filename="ad001.webp", content_type="image/webp")
+            saved_url = them_anh_ao_dai.save_uploaded_file_for_product(prod, fs)
+            assert saved_url.startswith("data:image/webp;base64,")
+            assert prod.image_url == saved_url
+        finally:
+            them_anh_ao_dai._should_use_inline_db_images = orig_flag
+
+
 
 
