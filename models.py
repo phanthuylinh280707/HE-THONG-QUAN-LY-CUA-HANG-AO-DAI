@@ -58,6 +58,7 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
+    last_login = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     @property
@@ -82,6 +83,7 @@ class User(UserMixin, db.Model):
             "role_name": ROLE_NAMES.get(self.role, self.role),
             "permissions": sorted(ROLE_PERMISSIONS.get(self.role, set())),
             "is_active": self.is_active_account,
+            "last_login": self.last_login.strftime("%d/%m/%Y %H:%M:%S") if self.last_login else None,
         }
 
 
@@ -609,4 +611,60 @@ class RevenueSummary(db.Model):
             "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
             "total_discount": round(float(self.total_discount or 0.0), 2),
             "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
+        }
+class Appointment(db.Model):
+    """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
+
+    __tablename__ = "app_lich_hen"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ma_lich_hen = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    ma_kh = db.Column(db.String(30), nullable=False, index=True)
+    ngay_thu_do = db.Column(db.Date, nullable=False, index=True)
+    ngay_hen_giao_ao = db.Column(db.Date, nullable=True)
+    trang_thai = db.Column(db.Unicode(40), nullable=False, default="Đã đặt")
+    ghi_chu = db.Column(db.Unicode(500), nullable=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+BANNER_THEMES = ("theme-tet", "theme-wedding", "theme-heritage")
+
+
+class HeroBanner(db.Model):
+    """Lưu trữ các cảnh (slide) và hình ảnh Hero Banner trên trang chủ."""
+
+    __tablename__ = "banner_slides"
+
+    id = db.Column(db.Integer, primary_key=True)
+    badge = db.Column(db.Unicode(100), nullable=False, default="🌸 Bộ Sưu Tập Mới")
+    title = db.Column(db.Unicode(180), nullable=False)
+    description = db.Column(db.Unicode(500), nullable=False, default="")
+    cta_label = db.Column(db.Unicode(80), nullable=False, default="Khám phá ngay →")
+    cta_category = db.Column(db.Unicode(80), nullable=False, default="")
+    theme = db.Column(db.String(30), nullable=False, default="theme-tet")
+    image_url = db.Column(db.Text, nullable=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=1)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "badge": self.badge,
+            "title": self.title,
+            "description": self.description,
+            "cta_label": self.cta_label,
+            "cta_category": self.cta_category or "",
+            "theme": self.theme if self.theme in BANNER_THEMES else "theme-tet",
+            "image_url": self.image_url or "",
+            "sort_order": int(self.sort_order or 1),
+            "is_active": bool(self.is_active),
         }
