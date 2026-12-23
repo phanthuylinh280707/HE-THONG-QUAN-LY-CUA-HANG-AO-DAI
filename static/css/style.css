@@ -4856,3 +4856,28 @@ body.drawer-open {
     padding: 28px 16px;
   }
 }
+
+/* ==================== CRM VIP GOLD BADGE ==================== */
+
+.badge-vip-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 13px;
+    border-radius: 20px;
+    background: linear-gradient(
+        135deg,
+        #fff3bd 0%,
+        #f5d36b 45%,
+        #d6a62e 100%
+    );
+    color: #704900;
+    border: 1px solid #c99a28;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    box-shadow: 0 2px 6px rgba(184, 134, 11, 0.2);
+}
+
+/* ==================== END CRM VIP GOLD BADGE ==================== */
