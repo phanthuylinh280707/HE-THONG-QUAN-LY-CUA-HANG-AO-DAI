@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
@@ -66,12 +66,7 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
-<<<<<<< HEAD
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
-=======
-    last_login = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
->>>>>>> origin/main
 
     @property
     def is_active(self):
@@ -516,9 +511,6 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
-<<<<<<< HEAD
-=======
-
 class OrderStatusHistory(db.Model):
     __tablename__ = "order_status_history"
 
@@ -526,7 +518,7 @@ class OrderStatusHistory(db.Model):
 
     order_id = db.Column(
         db.Integer,
-        db.ForeignKey("app_don_hang.id"),
+        db.ForeignKey("don_hang.id"),
         nullable=False,
         index=True
     )
@@ -562,7 +554,7 @@ class OrderStatusHistory(db.Model):
             "trang_thai_cu": self.trang_thai_cu or "",
             "trang_thai_moi": self.trang_thai_moi,
             "user_id": self.user_id,
-            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Khách hàng",
+            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Kh?ch h?ng",
             "vai_tro": self.vai_tro or "customer",
             "ghi_chu": self.ghi_chu or "",
             "thoi_gian": (
@@ -572,62 +564,8 @@ class OrderStatusHistory(db.Model):
         }
 
 
-class RevenueSummary(db.Model):
-    """Lưu trữ vĩnh viễn bảng tổng hợp doanh thu theo ngày (YYYY-MM-DD) và theo tháng (YYYY-MM)."""
-
-    __tablename__ = "tong_hop_doanh_thu"
-    __table_args__ = (
-        db.UniqueConstraint("period_type", "period_key", name="uq_revenue_period"),
-    )
-
-    id = db.Column(db.Integer, primary_key=True)
-    period_type = db.Column(db.String(10), nullable=False, index=True)  # "day" | "month"
-    period_key = db.Column(db.String(20), nullable=False, index=True)  # "YYYY-MM-DD" | "YYYY-MM"
-    order_count = db.Column(db.Integer, nullable=False, default=0)
-    completed_order_count = db.Column(db.Integer, nullable=False, default=0)
-    online_order_count = db.Column(db.Integer, nullable=False, default=0)
-    pos_order_count = db.Column(db.Integer, nullable=False, default=0)
-    total_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    completed_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    online_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    pos_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    total_discount = db.Column(db.Float, nullable=False, default=0.0)
-    updated_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
-    )
-
-    def _display_label(self) -> str:
-        try:
-            if self.period_type == "day":
-                return datetime.strptime(self.period_key, "%Y-%m-%d").strftime("%d/%m/%Y")
-            if self.period_type == "month":
-                return datetime.strptime(self.period_key, "%Y-%m").strftime("Tháng %m/%Y")
-        except ValueError:
-            pass
-        return self.period_key
-
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "period_type": self.period_type,
-            "period": self.period_key,
-            "label": self._display_label(),
-            "order_count": int(self.order_count or 0),
-            "completed_order_count": int(self.completed_order_count or 0),
-            "online_order_count": int(self.online_order_count or 0),
-            "pos_order_count": int(self.pos_order_count or 0),
-            "revenue": round(float(self.total_revenue or 0.0), 2),
-            "total_revenue": round(float(self.total_revenue or 0.0), 2),
-            "completed_revenue": round(float(self.completed_revenue or 0.0), 2),
-            "online_revenue": round(float(self.online_revenue or 0.0), 2),
-            "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
-            "total_discount": round(float(self.total_discount or 0.0), 2),
-            "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
-        }
 class Appointment(db.Model):
-    """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
+    """L?ch h?n ?o v? th? ?o d?i c?a kh?ch h?ng (SQLite / PostgreSQL / SQL Server)."""
 
     __tablename__ = "app_lich_hen"
 
@@ -636,7 +574,7 @@ class Appointment(db.Model):
     ma_kh = db.Column(db.String(30), nullable=False, index=True)
     ngay_thu_do = db.Column(db.Date, nullable=False, index=True)
     ngay_hen_giao_ao = db.Column(db.Date, nullable=True)
-    trang_thai = db.Column(db.Unicode(40), nullable=False, default="Đã đặt")
+    trang_thai = db.Column(db.Unicode(40), nullable=False, default="?? ??t")
     ghi_chu = db.Column(db.Unicode(500), nullable=True)
     created_at = db.Column(
         db.DateTime,
@@ -649,15 +587,15 @@ BANNER_THEMES = ("theme-tet", "theme-wedding", "theme-heritage")
 
 
 class HeroBanner(db.Model):
-    """Lưu trữ các cảnh (slide) và hình ảnh Hero Banner trên trang chủ."""
+    """L?u tr? c?c c?nh (slide) v? h?nh ?nh Hero Banner tr?n trang ch?."""
 
     __tablename__ = "banner_slides"
 
     id = db.Column(db.Integer, primary_key=True)
-    badge = db.Column(db.Unicode(100), nullable=False, default="🌸 Bộ Sưu Tập Mới")
+    badge = db.Column(db.Unicode(100), nullable=False, default="?? B? S?u T?p M?i")
     title = db.Column(db.Unicode(180), nullable=False)
     description = db.Column(db.Unicode(500), nullable=False, default="")
-    cta_label = db.Column(db.Unicode(80), nullable=False, default="Khám phá ngay →")
+    cta_label = db.Column(db.Unicode(80), nullable=False, default="Kh?m ph? ngay ?")
     cta_category = db.Column(db.Unicode(80), nullable=False, default="")
     theme = db.Column(db.String(30), nullable=False, default="theme-tet")
     image_url = db.Column(db.Text, nullable=True)
@@ -682,4 +620,3 @@ class HeroBanner(db.Model):
             "sort_order": int(self.sort_order or 1),
             "is_active": bool(self.is_active),
         }
->>>>>>> origin/main
