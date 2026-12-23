@@ -5651,4 +5651,103 @@ body.drawer-open {
   outline: 3px solid rgba(239, 68, 68, 0.25);
   outline-offset: 3px;
 }
+/* Commit 6 - POS modal layout */
+#posOrderModal .modal {
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 26px;
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+#posOrderModal h3 {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--crimson);
+}
+
+#posOrderModal .field {
+  margin-bottom: 14px;
+}
+
+#posOrderModal label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+#posOrderModal input,
+#posOrderModal select {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 9px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#posOrderModal input:focus,
+#posOrderModal select:focus {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 3px rgba(153, 27, 27, 0.08);
+  outline: none;
+}
+
+#posOrderModal .table-wrap {
+  overflow-x: auto;
+  background: var(--card, #fff);
+}
+
+#posOrderModal table {
+  min-width: 560px;
+}
+
+#posOrderModal thead {
+  background: var(--cream, #faf7f2);
+}
+
+#posOrderModal th {
+  padding: 12px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#posOrderModal td {
+  padding: 10px;
+  vertical-align: middle;
+}
+
+#posOrderModal #posSubtotalText,
+#posOrderModal #posTotalText {
+  font-variant-numeric: tabular-nums;
+}
+
+#posOrderModal #posTotalText {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+#posOrderModal #posSubmitBtn {
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  #posOrderModal .modal {
+    width: 96% !important;
+    max-height: 94vh;
+    padding: 18px;
+  }
+
+  #posOrderModal .grid-2,
+  #posOrderModal .grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  #posOrderModal #posSubmitBtn {
+    flex: 1;
+  }
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
