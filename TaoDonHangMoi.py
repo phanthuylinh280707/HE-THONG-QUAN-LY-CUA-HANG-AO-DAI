@@ -26,9 +26,7 @@ def ket_noi_database():
         print("\nLoi ket noi database:", e)
         return None
 
-# ==========================================
 # 2. KIEM TRA KHACH HANG
-# ==========================================
 
 def kiem_tra_khach_hang(cursor, ma_kh):
     cursor.execute("""
@@ -40,9 +38,7 @@ def kiem_tra_khach_hang(cursor, ma_kh):
     return cursor.fetchone()
 
 
-# ==========================================
 # 3. HIEN THI SAN PHAM
-# ==========================================
 
 def hien_thi_san_pham(cursor):
     cursor.execute("""
@@ -91,7 +87,6 @@ def hien_thi_san_pham(cursor):
 
 def tao_ma_don_hang():
     return "DH" + uuid.uuid4().hex[:18].upper()
-
 
 # ==========================================
 # 5. TAO DON HANG MOI
