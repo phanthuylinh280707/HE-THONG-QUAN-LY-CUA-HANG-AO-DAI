@@ -3452,6 +3452,44 @@ function resetAdminProdFilters() {
   loadAdminProducts();
 }
 
+function renderAdminReplenishBanner(summary, products, activeStatus) {
+  const banner = document.getElementById("adminReplenishBanner");
+  if (!banner) return;
+  const needCount = Number(summary?.low_or_out || 0);
+  if (!needCount) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    return;
+  }
+
+  const outCount = Number(summary?.out_of_stock || 0);
+  const lowCount = Number(summary?.low_stock || 0);
+  const sourceList = allAdminProducts.length ? allAdminProducts : products;
+  const suggestedTotal = sourceList
+    .filter((p) => p.so_luong_ton <= p.nguong_toi_thieu)
+    .reduce((sum, p) => {
+      const target = Math.max((p.nguong_toi_thieu || 0) * 2, 1);
+      return sum + Math.max(0, p.goi_y_nhap || target - p.so_luong_ton);
+    }, 0);
+
+  const isFilteringLow = ["low_or_out", "low_stock", "out_of_stock"].includes(activeStatus);
+  banner.style.display = "flex";
+  banner.innerHTML = `
+    <div>
+      <strong>⚠️ Cảnh báo nhập bù:</strong>
+      Hiện có <strong>${outCount}</strong> mẫu hết hàng và <strong>${lowCount}</strong> mẫu sắp hết
+      (gợi ý nhập bù tổng cộng khoảng <strong>+${suggestedTotal}</strong> sản phẩm).
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${
+        !isFilteringLow
+          ? `<button type="button" class="btn btn-gold btn-sm" onclick="setAdminProdStockFilter('low_or_out')">🔍 Lọc ngay hàng cần nhập (${needCount})</button>`
+          : `<button type="button" class="btn btn-outline btn-sm" onclick="setAdminProdStockFilter('all')">Hiện tất cả sản phẩm</button>`
+      }
+    </div>
+  `;
+}
+
 async function loadAdminProducts() {
   const q = (document.getElementById("adminProdSearch")?.value || "").trim();
   const stockStatus = document.getElementById("adminProdStockFilter")?.value || "all";
@@ -3475,7 +3513,9 @@ async function loadAdminProducts() {
       allAdminProducts = adminProducts.slice();
     }
     renderAdminProdSummaryPills(data.summary, stockStatus);
+    renderAdminReplenishBanner(data.summary, adminProducts, stockStatus);
     const canManage = hasPerm("manage_products");
+    const canInv = hasPerm("manage_inventory");
 
     const tbody = document.getElementById("adminProductsBody");
     if (!adminProducts.length) {
@@ -3487,33 +3527,70 @@ async function loadAdminProducts() {
           const thumbHtml = p.image_url
             ? `<div class="admin-prod-thumb" style="background:${hex};"><img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.ten_sp)}" loading="lazy" onerror="this.style.display='none'" /></div>`
             : `<div class="admin-prod-thumb" style="background:${hex};">${escapeHtml((p.ma_sp || "").slice(0, 5))}</div>`;
+          const isOut = p.so_luong_ton <= 0;
+          const isLow = !isOut && p.so_luong_ton <= p.nguong_toi_thieu;
+          const rowCls = isOut ? "prod-row-out" : isLow ? "prod-row-low" : "";
+          const fillCls = isOut ? "out" : isLow ? "low" : "ok";
+          const targetBase = Math.max((Number(p.nguong_toi_thieu) || 1) * 2, 1);
+          const pct = isOut ? 0 : Math.min(100, Math.max(8, Math.round((p.so_luong_ton / targetBase) * 100)));
+          const replenishQty =
+            Number(p.goi_y_nhap) > 0
+              ? Number(p.goi_y_nhap)
+              : isOut || isLow
+              ? Math.max(1, targetBase - p.so_luong_ton)
+              : 0;
+          const replenishChip =
+            replenishQty > 0
+              ? `<div class="replenish-hint-chip ${isOut ? "urgent" : ""}">💡 Gợi ý nhập +${replenishQty}</div>`
+              : "";
+
           return `
-        <tr>
-          <td><strong>${escapeHtml(p.ma_sp)}</strong></td>
+        <tr class="${rowCls}">
+          <td><span class="ref-code-pill">${escapeHtml(p.ma_sp)}</span></td>
           <td>
             <div class="admin-prod-cell">
               ${thumbHtml}
               <div>
-                <div>${escapeHtml(p.ten_sp)}</div>
-                <small style="color:var(--muted);">${p.image_url ? "Có ảnh" : "Chưa có ảnh"}</small>
+                <div style="font-weight:600;">${escapeHtml(p.ten_sp)}</div>
+                <small style="color:var(--muted);">${p.image_url ? "✓ Có ảnh" : "Chưa có ảnh"}</small>
               </div>
             </div>
           </td>
           <td>${escapeHtml(p.loai_sp)}<br/><small style="color:var(--muted);">${escapeHtml(p.chat_lieu)}</small></td>
           <td>Size ${escapeHtml(p.kich_co)} • ${escapeHtml(p.mau_sac)}</td>
           <td><strong>${fmtMoney(p.gia_ban)}</strong></td>
-          <td><strong>${p.so_luong_ton}</strong> / <small>${p.nguong_toi_thieu}</small></td>
-          <td><span class="badge ${p.so_luong_ton <= 0 ? "badge-err" : p.can_canh_bao ? "badge-warn" : "badge-ok"}">${escapeHtml(p.trang_thai_ton)}</span></td>
           <td>
-            ${
-              canManage
-                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
-                    <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">Nhân bản</button>
-                    <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>
-                  </div>`
-                : `<small style="color:var(--muted);">Chỉ xem</small>`
-            }
+            <div class="stock-cell-wrap">
+              <div class="stock-cell-numbers">
+                <strong>${p.so_luong_ton}</strong>
+                <small style="color:var(--muted);">/ ngưỡng ${p.nguong_toi_thieu}</small>
+              </div>
+              <div class="stock-level-bar" title="Mức tồn kho so với mục tiêu ${targetBase}">
+                <div class="stock-level-fill ${fillCls}" style="width:${pct}%;"></div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <span class="badge ${isOut ? "badge-err" : p.can_canh_bao || isLow ? "badge-warn" : "badge-ok"}">${escapeHtml(p.trang_thai_ton)}</span>
+            ${replenishChip}
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${
+                canInv && replenishQty > 0
+                  ? `<button type="button" class="btn btn-gold btn-sm" onclick="quickReceipt(${p.id}, ${replenishQty})">📦 Nhập bù +${replenishQty}</button>`
+                  : ""
+              }
+              ${
+                canManage
+                  ? `<button class="btn btn-outline btn-sm" onclick="openProductModal(${p.id})">Sửa</button>
+                     <button class="btn btn-primary btn-sm" onclick="openDuplicateProductModal(${p.id})">Nhân bản</button>
+                     <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">Xóa</button>`
+                  : !canInv || replenishQty === 0
+                  ? `<small style="color:var(--muted);">Chỉ xem</small>`
+                  : ""
+              }
+            </div>
           </td>
         </tr>`;
         })
@@ -4552,7 +4629,34 @@ async function loadReceipts() {
     const data = await apiFetch(url);
 
     const tbody = document.getElementById("receiptsBody");
+    const summaryBar = document.getElementById("receiptsSummaryBar");
     const rows = data.receipts || [];
+    const summary = data.summary || {};
+
+    if (summaryBar) {
+      if (rows.length) {
+        const totalQty = summary.total_quantity ?? rows.reduce((s, r) => s + Number(r.so_luong_nhap || 0), 0);
+        const totalAmt = summary.total_amount ?? rows.reduce((s, r) => s + Number(r.tong_tien || 0), 0);
+        summaryBar.style.display = "grid";
+        summaryBar.innerHTML = `
+          <div class="admin-mini-stat">
+            <div class="admin-mini-stat-label">Số phiếu nhập hiển thị</div>
+            <div class="admin-mini-stat-value">${summary.total_receipts ?? rows.length} phiếu</div>
+          </div>
+          <div class="admin-mini-stat">
+            <div class="admin-mini-stat-label">Tổng số lượng đã nhập</div>
+            <div class="admin-mini-stat-value" style="color:var(--success);">+${totalQty} sản phẩm</div>
+          </div>
+          <div class="admin-mini-stat">
+            <div class="admin-mini-stat-label">Tổng giá trị nhập kho</div>
+            <div class="admin-mini-stat-value">${fmtMoney(totalAmt)}</div>
+          </div>
+        `;
+      } else {
+        summaryBar.style.display = "none";
+        summaryBar.innerHTML = "";
+      }
+    }
 
     // Không có dữ liệu
     if (!rows.length) {
@@ -4565,29 +4669,29 @@ async function loadReceipts() {
       return;
     }
 
-    const canManageInv = hasPerm("manage_inventory");
-
     // Hiển thị danh sách phiếu nhập
     tbody.innerHTML = rows
       .map(
         (r) => `
         <tr>
           <td>
-            <strong>${escapeHtml(r.ma_phieu)}</strong>
+            <span class="ref-code-pill">📦 ${escapeHtml(r.ma_phieu)}</span>
           </td>
 
           <td>${escapeHtml(r.ngay_nhap)}</td>
 
-          <td>${escapeHtml(r.nha_cung_cap)}</td>
+          <td><strong>${escapeHtml(r.nha_cung_cap)}</strong></td>
 
           <td>
-            ${escapeHtml(r.ma_sp)} — ${escapeHtml(r.ten_sp)}
+            <span class="badge badge-info">${escapeHtml(r.ma_sp)}</span>
+            <span style="margin-left:4px;">${escapeHtml(r.ten_sp)}</span>
+            ${r.ghi_chu ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">📝 ${escapeHtml(r.ghi_chu)}</div>` : ""}
           </td>
 
-          <td>+${r.so_luong_nhap}</td>
+          <td style="text-align:right;"><span class="delta-pill plus">+${r.so_luong_nhap}</span></td>
 
-          <td>${fmtMoney(r.don_gia_nhap)}</td>
-          <td><strong>${fmtMoney(r.tong_tien)}</strong></td>
+          <td style="text-align:right;">${fmtMoney(r.don_gia_nhap)}</td>
+          <td style="text-align:right;"><strong style="color:var(--crimson);">${fmtMoney(r.tong_tien)}</strong></td>
           <td>
             ${
               hasPerm("manage_inventory")
@@ -7107,6 +7211,61 @@ function escapeStockLog(value) {
     );
 }
 
+const STOCK_LOG_BADGE_MAP = {
+    "NHAP_KHO": { label: "📦 Nhập kho", cls: "badge-log-nhap" },
+    "BAN_ONLINE": { label: "🛒 Bán online", cls: "badge-log-online" },
+    "BAN_TAI_QUAY": { label: "🏪 Bán tại quầy", cls: "badge-log-pos" },
+    "HUY_DON": { label: "↩️ Hủy đơn", cls: "badge-log-cancel" },
+    "HOAN_KHO_HUY_DON": { label: "↩️ Khách hủy đơn", cls: "badge-log-cancel" },
+    "HUY_NHAP_KHO": { label: "🗑️ Hủy nhập kho", cls: "badge-log-cancel-import" },
+    "XOA_PHIEU_NHAP": { label: "🗑️ Hủy nhập kho", cls: "badge-log-cancel-import" },
+};
+
+function renderStockLogBadge(loaiBienDong) {
+    const info = STOCK_LOG_BADGE_MAP[loaiBienDong] || {
+        label: loaiBienDong || "Khác",
+        cls: "badge-info",
+    };
+    return `<span class="badge-movement ${info.cls}">${escapeStockLog(info.label)}</span>`;
+}
+
+function renderStockLogTypePills(summary, activeType) {
+    const container = document.getElementById("stockLogTypePills");
+    if (!container || !summary) return;
+    const pills = [
+        { key: "", label: `Tất cả (${summary.total ?? 0})`, cls: "" },
+        { key: "NHAP_KHO", label: `📦 Nhập kho (${summary.NHAP_KHO ?? 0})`, cls: "ok" },
+        { key: "BAN_ONLINE", label: `🛒 Bán online (${summary.BAN_ONLINE ?? 0})`, cls: "" },
+        { key: "BAN_TAI_QUAY", label: `🏪 Bán tại quầy (${summary.BAN_TAI_QUAY ?? 0})`, cls: "" },
+        { key: "HUY_DON", label: `↩️ Hủy đơn (${summary.HUY_DON ?? 0})`, cls: "warn" },
+        { key: "HUY_NHAP_KHO", label: `🗑️ Hủy nhập kho (${summary.HUY_NHAP_KHO ?? 0})`, cls: "err" },
+    ];
+    container.innerHTML = pills
+        .map(
+            (p) =>
+                `<button type="button" class="admin-pill-btn ${p.cls} ${activeType === p.key ? "active" : ""}" onclick="setStockLogTypeFilter('${p.key}')">${escapeStockLog(p.label)}</button>`
+        )
+        .join("");
+}
+
+function setStockLogTypeFilter(loai) {
+    const sel = document.getElementById("stockLogType");
+    if (sel) sel.value = loai;
+    loadStockLogs(1);
+}
+
+function resetStockLogFilters() {
+    const qEl = document.getElementById("stockLogSearch");
+    const typeEl = document.getElementById("stockLogType");
+    const fromEl = document.getElementById("stockLogFrom");
+    const toEl = document.getElementById("stockLogTo");
+    if (qEl) qEl.value = "";
+    if (typeEl) typeEl.value = "";
+    if (fromEl) fromEl.value = "";
+    if (toEl) toEl.value = "";
+    loadStockLogs(1);
+}
+
 async function loadStockLogs(page = 1) {
     try {
         const q = document.getElementById("stockLogSearch").value;
@@ -7133,38 +7292,43 @@ async function loadStockLogs(page = 1) {
             throw new Error(data.message || "Không thể tải lịch sử kho.");
         }
 
+        if (data.summary) {
+            renderStockLogTypePills(data.summary, loai);
+        }
+
         if (data.logs.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="10">Không tìm thấy lịch sử biến động kho.</td>
+                    <td colspan="9" class="empty-state">Không tìm thấy lịch sử biến động kho phù hợp.</td>
                 </tr>
             `;
+            const paginationDiv = document.getElementById("stockLogsPagination");
+            if (paginationDiv) paginationDiv.innerHTML = "";
             return;
         }
 
-        const tenLoai = {
-            "NHAP_KHO": "Nhập kho",
-            "BAN_ONLINE": "Bán online",
-            "BAN_TAI_QUAY": "Bán tại quầy",
-            "HUY_DON": "Hủy đơn",
-            "HUY_NHAP_KHO": "Hủy phiếu nhập",
-        };
-
         tbody.innerHTML = data.logs.map(log => {
             const soLuong = Number(log.so_luong_thay_doi) || 0;
+            const deltaCls = soLuong >= 0 ? "plus" : "minus";
+            const deltaText = `${soLuong > 0 ? "+" : ""}${soLuong}`;
 
             return `
                 <tr>
-                    <td>${escapeStockLog(log.thoi_gian)}</td>
-                    <td>${escapeStockLog(log.ma_sp)}</td>
-                    <td>${escapeStockLog(log.ten_sp)}</td>
-                    <td>${escapeStockLog(tenLoai[log.loai_bien_dong] || log.loai_bien_dong)}</td>
-                    <td>${soLuong > 0 ? "+" : ""}${soLuong}</td>
-                    <td>${escapeStockLog(log.ton_truoc)}</td>
-                    <td>${escapeStockLog(log.ton_sau)}</td>
-                    <td>${escapeStockLog(log.ma_tham_chieu)}</td>
+                    <td><small style="color:var(--muted);">${escapeStockLog(log.thoi_gian)}</small></td>
+                    <td><span class="ref-code-pill">${escapeStockLog(log.ma_sp)}</span></td>
+                    <td><strong>${escapeStockLog(log.ten_sp)}</strong></td>
+                    <td>${renderStockLogBadge(log.loai_bien_dong)}</td>
+                    <td style="text-align:right;"><span class="delta-pill ${deltaCls}">${deltaText}</span></td>
+                    <td style="text-align:center;">
+                        <span class="stock-transition-pill">
+                            <span>${escapeStockLog(log.ton_truoc)}</span>
+                            <span>→</span>
+                            <strong>${escapeStockLog(log.ton_sau)}</strong>
+                        </span>
+                    </td>
+                    <td>${log.ma_tham_chieu ? `<span class="ref-code-pill">${escapeStockLog(log.ma_tham_chieu)}</span>` : "—"}</td>
                     <td>${escapeStockLog(log.nguoi_thuc_hien)}</td>
-                    <td>${escapeStockLog(log.ghi_chu)}</td>
+                    <td><small style="color:var(--muted);">${escapeStockLog(log.ghi_chu)}</small></td>
                 </tr>
             `;
         }).join("");
@@ -7175,14 +7339,14 @@ async function loadStockLogs(page = 1) {
         paginationDiv.innerHTML = `
             <button type="button" ${pagination.page <= 1 ? "disabled" : ""}
                 onclick="loadStockLogs(${pagination.page - 1})">
-                Trang trước
+                « Trang trước
             </button>
 
-            <span>Trang ${pagination.page} / ${pagination.pages}</span>
+            <span>Trang <strong>${pagination.page}</strong> / ${Math.max(1, pagination.pages)} (${pagination.total} bản ghi)</span>
 
             <button type="button" ${pagination.page >= pagination.pages ? "disabled" : ""}
                 onclick="loadStockLogs(${pagination.page + 1})">
-                Trang sau
+                Trang sau »
             </button>
         `;
 
@@ -7191,7 +7355,7 @@ async function loadStockLogs(page = 1) {
 
         document.getElementById("stockLogsTableBody").innerHTML = `
             <tr>
-                <td colspan="10">Không thể tải lịch sử kho.</td>
+                <td colspan="9" class="empty-state">Không thể tải lịch sử kho.</td>
             </tr>
         `;
     }

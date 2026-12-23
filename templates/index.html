@@ -853,9 +853,10 @@
             </div>
 
             <div id="adminProdSummaryPills" class="admin-prod-pills"></div>
+            <div id="adminReplenishBanner" class="admin-replenish-banner" style="display:none;"></div>
 
-            <div class="table-wrap">
-              <table data-export="products">
+            <div class="table-wrap admin-table-shell">
+              <table class="admin-data-table" data-export="products">
                 <thead>
                   <tr>
                     <th>Mã SP</th>
@@ -1235,19 +1236,22 @@
 
             </div>
 
-            <!-- BẢNG LỊCH SỬ PHIẾU NHẬP -->
-            <div class="table-wrap">
+            <!-- THỐNG KÊ NHANH PHIẾU NHẬP -->
+            <div id="receiptsSummaryBar" class="admin-mini-stats" style="display:none;"></div>
 
-              <table>
+            <!-- BẢNG LỊCH SỬ PHIẾU NHẬP -->
+            <div class="table-wrap admin-table-shell">
+
+              <table class="admin-data-table">
                 <thead>
                   <tr>
                     <th>Mã phiếu</th>
                     <th>Ngày nhập</th>
                     <th>Nhà cung cấp</th>
                     <th>Sản phẩm</th>
-                    <th>SL</th>
-                    <th>Đơn giá</th>
-                    <th>Tổng tiền</th>
+                    <th style="text-align:right;">SL nhập</th>
+                    <th style="text-align:right;">Đơn giá</th>
+                    <th style="text-align:right;">Tổng tiền</th>
                     <th>Thao tác</th>
                   </tr>
                 </thead>
@@ -1263,43 +1267,53 @@
             <section id="stockLogsSection">
                 <div class="panel">
                     <div class="panel-head">
-                        <h3>Lịch sử biến động kho</h3>
+                        <div>
+                          <h3>📋 Lịch sử biến động kho</h3>
+                          <p style="font-size:12px;color:var(--muted);margin-top:2px;">Theo dõi toàn bộ hoạt động nhập kho, bán online, bán tại quầy, hủy đơn và hủy phiếu nhập.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="loadStockLogs()">↻ Làm mới</button>
                     </div>
 
-                    <p>Theo dõi toàn bộ hoạt động nhập kho, bán hàng và hủy đơn.</p>
+                    <div id="stockLogTypePills" class="stock-log-pills"></div>
 
                     <div class="stock-log-filters">
                         <input type="text" id="stockLogSearch"
-                              placeholder="Tìm mã SP, tên SP hoặc mã đơn hàng">
+                              placeholder="🔍 Tìm mã SP, tên SP hoặc mã tham chiếu..."
+                              onkeydown="if(event.key==='Enter'){event.preventDefault();loadStockLogs();}">
 
-                        <select id="stockLogType">
+                        <select id="stockLogType" onchange="loadStockLogs()">
                             <option value="">Tất cả biến động</option>
-                            <option value="NHAP_KHO">Nhập kho</option>
-                            <option value="BAN_ONLINE">Bán online</option>
-                            <option value="BAN_TAI_QUAY">Bán tại quầy</option>
-                            <option value="HUY_DON">Hủy đơn</option>
+                            <option value="NHAP_KHO">📦 Nhập kho</option>
+                            <option value="BAN_ONLINE">🛒 Bán online</option>
+                            <option value="BAN_TAI_QUAY">🏪 Bán tại quầy</option>
+                            <option value="HUY_DON">↩️ Hủy đơn</option>
+                            <option value="HUY_NHAP_KHO">🗑️ Hủy nhập kho</option>
                         </select>
 
-                        <input type="date" id="stockLogFrom">
-                        <input type="date" id="stockLogTo">
+                        <input type="date" id="stockLogFrom" title="Từ ngày">
+                        <input type="date" id="stockLogTo" title="Đến ngày">
 
-                        <button type="button" class="btn btn-primary"
+                        <button type="button" class="btn btn-primary btn-sm"
                                 onclick="loadStockLogs()">
-                            Tìm kiếm
+                            🔍 Tìm kiếm
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm"
+                                id="btnResetStockLogs"
+                                onclick="resetStockLogFilters()">
+                            ✕ Xóa lọc
                         </button>
                     </div>
 
-                    <div class="table-wrap">
-                        <table class="stock-log-table">
+                    <div class="table-wrap admin-table-shell">
+                        <table class="stock-log-table admin-data-table">
                             <thead>
                                 <tr>
                                     <th>Thời gian</th>
                                     <th>Mã SP</th>
                                     <th>Tên sản phẩm</th>
                                     <th>Loại biến động</th>
-                                    <th>Số lượng thay đổi</th>
-                                    <th>Tồn trước</th>
-                                    <th>Tồn sau</th>
+                                    <th style="text-align:right;">Thay đổi</th>
+                                    <th style="text-align:center;">Tồn kho (Trước → Sau)</th>
                                     <th>Mã tham chiếu</th>
                                     <th>Người thực hiện</th>
                                     <th>Ghi chú</th>
@@ -1308,13 +1322,13 @@
 
                             <tbody id="stockLogsTableBody">
                                 <tr>
-                                    <td colspan="10">Chưa có dữ liệu.</td>
+                                    <td colspan="9" class="empty-state">Chưa có dữ liệu biến động kho.</td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
 
-                    <div id="stockLogsPagination"></div>
+                    <div id="stockLogsPagination" class="stock-log-pagination"></div>
                 </div>
             </section>
 

@@ -367,3 +367,77 @@ def test_stock_receipt_validation_and_threshold_alerts(client):
     assert updated["can_canh_bao"] is True
     assert updated["trang_thai_ton"] == "Sắp hết hàng"
     assert updated["goi_y_nhap"] == (initial_stock + 10) * 2 - (initial_stock + 3)
+
+
+def test_delete_receipt_logs_huy_nhap_kho_and_ui_badges_replenish(client):
+    """Kiểm tra xóa phiếu nhập ghi nhận HUY_NHAP_KHO, API summary và các badge/gợi ý nhập bù trên UI."""
+    login_as(client, "admin", "Admin@123")
+    p1 = client.get("/api/products").get_json()["products"][0]
+
+    # Tạo phiếu nhập rồi kiểm tra summary
+    create_res = client.post(
+        "/api/stock-receipts",
+        json={
+            "ma_phieu": "PN_HUY_01",
+            "nha_cung_cap": "Xưởng Lụa Test",
+            "product_id": p1["id"],
+            "so_luong_nhap": 6,
+            "don_gia_nhap": 500000,
+        },
+    )
+    assert create_res.status_code == 201
+    receipt_id = create_res.get_json()["receipt"]["id"]
+
+    rc_list = client.get("/api/stock-receipts").get_json()
+    assert rc_list["summary"]["total_receipts"] >= 1
+    assert rc_list["summary"]["total_quantity"] >= 6
+    assert rc_list["summary"]["total_amount"] >= 3000000
+
+    # Xóa phiếu nhập -> ghi nhận StockLog loại HUY_NHAP_KHO
+    del_res = client.delete(f"/api/stock-receipts/{receipt_id}")
+    assert del_res.status_code == 200
+
+    logs_res = client.get("/api/stock-logs?loai=HUY_NHAP_KHO")
+    assert logs_res.status_code == 200
+    logs_data = logs_res.get_json()
+    assert len(logs_data["logs"]) == 1
+    assert logs_data["logs"][0]["loai_bien_dong"] == "HUY_NHAP_KHO"
+    assert logs_data["logs"][0]["so_luong_thay_doi"] == -6
+    assert logs_data["summary"]["HUY_NHAP_KHO"] == 1
+    assert logs_data["summary"]["NHAP_KHO"] == 1
+
+    # Kiểm tra HTML, CSS và JS có đủ badge màu và gợi ý nhập bù trực quan
+    html = client.get("/").get_data(as_text=True)
+    for snippet in (
+        'id="adminReplenishBanner"',
+        'id="receiptsSummaryBar"',
+        'id="stockLogTypePills"',
+        'value="HUY_NHAP_KHO"',
+    ):
+        assert snippet in html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (
+        ".badge-log-nhap",
+        ".badge-log-online",
+        ".badge-log-pos",
+        ".badge-log-cancel",
+        ".badge-log-cancel-import",
+        ".stock-level-bar",
+        ".replenish-hint-chip",
+        ".admin-replenish-banner",
+    ):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "renderStockLogBadge",
+        "renderStockLogTypePills",
+        "renderAdminReplenishBanner",
+        "HUY_NHAP_KHO",
+        "BAN_ONLINE",
+        "BAN_TAI_QUAY",
+        "HUY_DON",
+        "NHAP_KHO",
+    ):
+        assert fn_name in js_text

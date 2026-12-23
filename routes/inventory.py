@@ -639,9 +639,17 @@ def api_get_receipts():
         StockReceipt.id.desc()
     ).all()
 
+    total_qty = sum(int(r.so_luong_nhap or 0) for r in rows)
+    total_amount = round(sum(float(r.tong_tien or 0) for r in rows), 2)
+
     return jsonify({
         "success": True,
-        "receipts": [r.to_dict() for r in rows]
+        "receipts": [r.to_dict() for r in rows],
+        "summary": {
+            "total_receipts": len(rows),
+            "total_quantity": total_qty,
+            "total_amount": total_amount,
+        },
     })
 
 
@@ -780,11 +788,11 @@ def api_delete_receipt(receipt_id):
     # Ghi nhận lịch sử điều chỉnh kho
     ghi_nhan_bien_dong_kho(
         prod=prod,
-        loai_bien_dong="XOA_PHIEU_NHAP",
+        loai_bien_dong="HUY_NHAP_KHO",
         so_luong_thay_doi=-so_luong,
         ton_truoc=ton_truoc,
         ma_tham_chieu=ma_phieu,
-        ghi_chu=f"Xóa phiếu nhập {ma_phieu}",
+        ghi_chu=f"Hủy phiếu nhập {ma_phieu}",
         user_id=current_user.id
     )
 
@@ -824,7 +832,11 @@ def api_get_stock_logs():
     page = max(parse_int(request.args.get("page")) or 1, 1)
     per_page = min(max(parse_int(request.args.get("per_page")) or 20, 1), 100)
 
-    if loai:
+    if loai == "HUY_NHAP_KHO":
+        query = query.filter(StockLog.loai_bien_dong.in_(["HUY_NHAP_KHO", "XOA_PHIEU_NHAP"]))
+    elif loai == "HUY_DON":
+        query = query.filter(StockLog.loai_bien_dong.in_(["HUY_DON", "HOAN_KHO_HUY_DON"]))
+    elif loai:
         query = query.filter(StockLog.loai_bien_dong == loai)
 
     if q:
@@ -869,9 +881,27 @@ def api_get_stock_logs():
         error_out=False
     )
 
+    all_logs = StockLog.query.with_entities(StockLog.loai_bien_dong).all()
+    type_counts = {
+        "total": len(all_logs),
+        "NHAP_KHO": 0,
+        "BAN_ONLINE": 0,
+        "BAN_TAI_QUAY": 0,
+        "HUY_DON": 0,
+        "HUY_NHAP_KHO": 0,
+    }
+    for (kind,) in all_logs:
+        if kind in ("HUY_DON", "HOAN_KHO_HUY_DON"):
+            type_counts["HUY_DON"] += 1
+        elif kind in ("HUY_NHAP_KHO", "XOA_PHIEU_NHAP"):
+            type_counts["HUY_NHAP_KHO"] += 1
+        elif kind in type_counts:
+            type_counts[kind] += 1
+
     return jsonify({
         "success": True,
         "logs": [log.to_dict() for log in pagination.items],
+        "summary": type_counts,
         "pagination": {
             "page": pagination.page,
             "per_page": pagination.per_page,
