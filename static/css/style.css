@@ -5622,4 +5622,33 @@ body.drawer-open {
   color: #b91c1c;
   border-color: #fca5a5;
 }
+/* Commit 5 - Tracking cancel order button */
+#view-track #trackResults .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.2s ease;
+  box-shadow: 0 3px 8px rgba(220, 38, 38, 0.12);
+}
+
+#view-track #trackResults .btn-danger:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(220, 38, 38, 0.2);
+  filter: brightness(0.95);
+}
+
+#view-track #trackResults .btn-danger:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+#view-track #trackResults .btn-danger:focus-visible {
+  outline: 3px solid rgba(239, 68, 68, 0.25);
+  outline-offset: 3px;
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
