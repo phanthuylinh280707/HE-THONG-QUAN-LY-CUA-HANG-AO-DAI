@@ -5482,5 +5482,101 @@ body.drawer-open {
   font-weight: 700;
   color: #1e293b;
 }
+/* Commit 3 - Order tracking timeline */
+#view-track .order-stepper {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 28px 0;
+  padding: 24px 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+#view-track .stepper-step {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  min-width: 0;
+}
+
+#view-track .stepper-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  border: 2px solid #cbd5e1;
+  background: #fff;
+  color: #64748b;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+#view-track .stepper-step.done .stepper-dot {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+#view-track .stepper-step.active .stepper-dot {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.12);
+}
+
+#view-track .stepper-label {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+#view-track .stepper-step.done .stepper-label {
+  color: #15803d;
+}
+
+#view-track .stepper-step.active .stepper-label {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+#view-track .order-cancelled-banner {
+  margin: 20px 0;
+  padding: 16px 20px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  #view-track .order-stepper {
+    gap: 6px;
+    padding: 18px 10px;
+  }
+
+  #view-track .stepper-dot {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  #view-track .stepper-label {
+    font-size: 11px;
+  }
+}
 
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
