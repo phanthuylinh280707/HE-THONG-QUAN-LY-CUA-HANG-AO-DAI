@@ -1,7 +1,3 @@
-<<<<<<< HEAD
-﻿import os
-from datetime import datetime, timedelta, date 
-=======
 import importlib.util
 import os
 import subprocess
@@ -44,18 +40,15 @@ def _ensure_project_venv() -> None:
 _ensure_project_venv()
 
 from datetime import date, datetime, timedelta, timezone
->>>>>>> origin/main
 from functools import wraps
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
+from customer import KhachHang
+from customer_service import DichVuKhachHang
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
-<<<<<<< HEAD
-from account_security_blueprint import create_account_security_blueprint
-from last_login_tracker import LastLoginTracker
-=======
 from revenue_service import (
     get_channel_breakdown,
     get_persisted_revenue_rows,
@@ -66,7 +59,6 @@ from account_security_blueprint import create_account_security_blueprint
 from security.last_login_tracker import LastLoginTracker
 from routes.inventory import inventory_bp
 from routes.banners import banners_bp, seed_default_banners
->>>>>>> origin/main
 
 try:
     from dotenv import load_dotenv
@@ -338,7 +330,7 @@ def count_active_admins() -> int:
 
 
 def generate_code(prefix: str, model, column_name: str) -> str:
-stamp = datetime.now(timezone.utc).strftime("%y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%y%m%d")
     base_count = model.query.count() + 1
     while True:
         candidate = f"{prefix}{stamp}{base_count:03d}"
@@ -937,19 +929,36 @@ def api_dashboard():
             reverse=True,
         )[:5]
 
-    return jsonify(
-        {
-            "success": True,
-            "role": current_user.role,
-            "can_view_reports": can_view_reports,
-            "kpi": kpi,
-            "revenue_by_day": revenue_by_day,
-            "daily_history": daily_history,
-            "revenue_by_month": revenue_by_month,
-            "top_products": top_products,
-            "alerts": alerts,
-        }
+    can_view_profit = (
+        current_user.role == "admin" and current_user.has_permission("view_profit")
     )
+    payload = {
+        "success": True,
+        "role": current_user.role,
+        "can_view_reports": can_view_reports,
+        "can_view_profit": can_view_profit,
+        "kpi": kpi,
+        "revenue_by_day": revenue_by_day,
+        "daily_history": daily_history,
+        "revenue_by_month": revenue_by_month,
+        "top_products": top_products,
+        "alerts": alerts,
+    }
+    if can_view_profit:
+        profit_report = _compute_profit_report()
+        profit_summary = profit_report["summary"]
+        kpi.update(
+            {
+                "estimated_cost": profit_summary["total_cost"],
+                "estimated_profit": profit_summary["profit"],
+                "completed_profit": profit_summary["completed_profit"],
+                "profit_margin": profit_summary["profit_margin"],
+                "products_without_cost": profit_summary["products_without_cost"],
+            }
+        )
+        payload["profit_summary"] = profit_summary
+        payload["profit_by_product"] = profit_report["by_product"]
+    return jsonify(payload)
 
 
 # =========================================================
@@ -1017,6 +1026,171 @@ def api_reports_channels():
     return jsonify({"success": True, "data": result})
 
 
+def _compute_profit_report(from_date=None, to_date=None, only_completed=False):
+    """Tính báo cáo doanh thu, giá vốn ước tính và lợi nhuận (chỉ dành cho Admin)."""
+    products = AoDaiProduct.query.all()
+    product_map = {p.id: p for p in products}
+
+    receipt_totals = {}
+    for rec in StockReceipt.query.all():
+        qty = int(rec.so_luong_nhap or 0)
+        if qty <= 0:
+            continue
+        entry = receipt_totals.setdefault(rec.product_id, {"qty": 0, "total": 0.0})
+        entry["qty"] += qty
+        entry["total"] += float(rec.tong_tien or 0)
+
+    cost_map = {}
+    for p in products:
+        raw_cost = float(p.gia_nhap or 0)
+        if raw_cost > 0:
+            cost_map[p.id] = (raw_cost, "gia_nhap")
+        else:
+            rec_info = receipt_totals.get(p.id)
+            if rec_info and rec_info["qty"] > 0:
+                cost_map[p.id] = (rec_info["total"] / rec_info["qty"], "stock_receipt_avg")
+            else:
+                cost_map[p.id] = (0.0, "missing")
+
+    order_query = Order.query.filter(Order.trang_thai != "Đã hủy")
+    if only_completed:
+        order_query = order_query.filter(Order.trang_thai == "Hoàn thành")
+    if from_date is not None:
+        order_query = order_query.filter(
+            Order.ngay_dat >= datetime.combine(from_date, datetime.min.time())
+        )
+    if to_date is not None:
+        order_query = order_query.filter(
+            Order.ngay_dat < datetime.combine(to_date + timedelta(days=1), datetime.min.time())
+        )
+    orders = order_query.all()
+
+    order_ids = [o.id for o in orders]
+    items_by_order = {}
+    if order_ids:
+        for it in OrderItem.query.filter(OrderItem.order_id.in_(order_ids)).all():
+            items_by_order.setdefault(it.order_id, []).append(it)
+
+    revenue = 0.0
+    total_discount = 0.0
+    total_cost = 0.0
+    completed_revenue = 0.0
+    completed_cost = 0.0
+    completed_order_count = 0
+    by_product_map = {}
+
+    for o in orders:
+        o_rev = float(o.thanh_toan or 0)
+        o_discount = float(o.giam_gia or 0)
+        revenue += o_rev
+        total_discount += o_discount
+
+        o_cost = 0.0
+        for it in items_by_order.get(o.id, []):
+            qty = int(it.so_luong or 0)
+            if qty <= 0:
+                continue
+            unit_cost, cost_source = cost_map.get(it.product_id, (0.0, "missing"))
+            line_cost = unit_cost * qty
+            line_rev = float(
+                it.thanh_tien
+                if it.thanh_tien is not None
+                else float(it.don_gia or 0) * qty
+            )
+            o_cost += line_cost
+
+            prod = product_map.get(it.product_id)
+            row = by_product_map.setdefault(
+                it.product_id,
+                {
+                    "product_id": it.product_id,
+                    "ma_sp": prod.ma_sp if prod else f"SP{it.product_id}",
+                    "ten_sp": prod.ten_sp if prod else "Sản phẩm đã xóa",
+                    "so_luong": 0,
+                    "doanh_thu": 0.0,
+                    "gia_von": 0.0,
+                    "don_gia_von": round(unit_cost, 2),
+                    "has_cost": unit_cost > 0,
+                    "cost_source": cost_source,
+                },
+            )
+            row["so_luong"] += qty
+            row["doanh_thu"] += line_rev
+            row["gia_von"] += line_cost
+
+        total_cost += o_cost
+        if o.trang_thai == "Hoàn thành":
+            completed_order_count += 1
+            completed_revenue += o_rev
+            completed_cost += o_cost
+
+    revenue = round(revenue, 2)
+    total_discount = round(total_discount, 2)
+    total_cost = round(total_cost, 2)
+    profit = round(revenue - total_cost, 2)
+    completed_revenue = round(completed_revenue, 2)
+    completed_cost = round(completed_cost, 2)
+    completed_profit = round(completed_revenue - completed_cost, 2)
+    profit_margin = round((profit / revenue) * 100, 1) if revenue > 0 else 0.0
+
+    by_product = []
+    for row in by_product_map.values():
+        row_rev = round(row["doanh_thu"], 2)
+        row_cost = round(row["gia_von"], 2)
+        row_profit = round(row_rev - row_cost, 2)
+        row_margin = round((row_profit / row_rev) * 100, 1) if row_rev > 0 else 0.0
+        by_product.append(
+            {
+                **row,
+                "doanh_thu": row_rev,
+                "gia_von": row_cost,
+                "loi_nhuan": row_profit,
+                "bien_loi_nhuan": row_margin,
+            }
+        )
+
+    by_product.sort(key=lambda item: (-item["loi_nhuan"], -item["doanh_thu"]))
+    products_without_cost = sum(1 for item in by_product if not item["has_cost"])
+
+    return {
+        "summary": {
+            "revenue": revenue,
+            "completed_revenue": completed_revenue,
+            "total_cost": total_cost,
+            "completed_cost": completed_cost,
+            "profit": profit,
+            "completed_profit": completed_profit,
+            "profit_margin": profit_margin,
+            "total_discount": total_discount,
+            "order_count": len(orders),
+            "completed_order_count": completed_order_count,
+            "products_without_cost": products_without_cost,
+        },
+        "by_product": by_product,
+    }
+
+
+@app.get("/api/reports/profit")
+@permission_required("view_profit")
+def api_reports_profit():
+    """Báo cáo lợi nhuận ước tính — chỉ tài khoản Admin mới được phép xem."""
+    if current_user.role != "admin":
+        return jsonify({"success": False, "message": "Chỉ Admin mới được xem báo cáo lợi nhuận."}), 403
+
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+    if from_date and to_date and from_date > to_date:
+        return jsonify({"success": False, "message": "Từ ngày phải nhỏ hơn hoặc bằng Đến ngày."}), 400
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
+
+    report = _compute_profit_report(
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
+    return jsonify({"success": True, **report})
+
+
 @app.get("/api/reports/top-products")
 @permission_required("view_reports")
 def api_reports_top_products():
@@ -1057,30 +1231,56 @@ def api_get_orders():
 
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or request.args.get("keyword") or "").strip()
+    khach_hang_id_raw = (request.args.get("khach_hang_id") or "").strip()
     channel = (request.args.get("channel") or "").strip()
     from_date = (request.args.get("from_date") or "").strip()
     to_date = (request.args.get("to_date") or "").strip()
 
     query = Order.query
 
+    # Loc theo khach hang
+    if khach_hang_id_raw:
+        try:
+            khach_hang_id = int(khach_hang_id_raw)
+            if khach_hang_id <= 0:
+                raise ValueError
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Mã khách hàng không hợp lệ."
+            }), 400
+
+        query = query.filter(Order.khach_hang_id == khach_hang_id)
+
+    # Loc theo trang thai don hang
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
 
+    # Loc theo kenh ban
     if channel:
         query = query.filter(Order.kenh_ban == channel)
 
-    if from_date:
-        start = datetime.strptime(from_date, "%Y-%m-%d")
-        query = query.filter(Order.ngay_dat >= start)
+    # Loc theo ngay bat dau
+    try:
+        if from_date:
+            start = datetime.strptime(from_date, "%Y-%m-%d")
+            query = query.filter(Order.ngay_dat >= start)
 
-    if to_date:
-        end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
-        query = query.filter(Order.ngay_dat < end)
+        if to_date:
+            end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
+            query = query.filter(Order.ngay_dat < end)
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Ngày lọc không hợp lệ."
+        }), 400
 
+    # Tim kiem theo ma don, so dien thoai hoac ten khach hang
     if q:
         pattern = f"%{q}%"
         query = query.outerjoin(
-            Customer, Order.khach_hang_id == Customer.id
+            Customer,
+            Order.khach_hang_id == Customer.id
         ).filter(
             or_(
                 Order.ma_don_hang.ilike(pattern),
@@ -1091,6 +1291,7 @@ def api_get_orders():
 
     rows = query.order_by(Order.id.desc()).all()
 
+    # Dem so don dang cho xac nhan
     pending_count = Order.query.filter(
         Order.trang_thai == "Chờ xác nhận"
     ).count()
@@ -1962,17 +2163,70 @@ TRANG_THAI_LICH_HEN = [
 
 # Chuyen doi doi tuong lich hen thanh JSON
 def lich_hen_to_dict(lich_hen):
+    ghi_chu_goc = lich_hen.ghi_chu or ""
+
+    khung_gio = ""
+    ma_sp = ""
+    cac_dong_con_lai = []
+
+    # Tach thong tin khung gio va ma san pham
+    for dong in ghi_chu_goc.splitlines():
+        if dong.startswith("[KHUNG_GIO]:"):
+            khung_gio = dong.replace(
+                "[KHUNG_GIO]:", "", 1
+            ).strip()
+
+        elif dong.startswith("[MA_SP]:"):
+            ma_sp = dong.replace(
+                "[MA_SP]:", "", 1
+            ).strip()
+
+        else:
+            cac_dong_con_lai.append(dong)
+
+    ghi_chu_khach = "\n".join(cac_dong_con_lai).strip()
+
+    # Lay thong tin khach hang
+    khach_hang = Customer.query.filter_by(
+        ma_kh=lich_hen.ma_kh
+    ).first()
+
+    # Lay thong tin mau ao dai
+    san_pham = None
+
+    if ma_sp:
+        san_pham = AoDaiProduct.query.filter_by(
+            ma_sp=ma_sp
+        ).first()
 
     return {
         "ma_lich_hen": lich_hen.ma_lich_hen,
         "ma_kh": lich_hen.ma_kh,
+
+        "ho_ten": (
+            khach_hang.ho_ten if khach_hang else ""
+        ),
+
+        "so_dien_thoai": (
+            khach_hang.so_dien_thoai if khach_hang else ""
+        ),
+
         "ngay_thu_do": lich_hen.ngay_thu_do.isoformat(),
+
+        "khung_gio": khung_gio,
+        "ma_sp": ma_sp,
+
+        "ten_sp": (
+            san_pham.ten_sp if san_pham else ""
+        ),
+
         "ngay_hen_giao_ao": (
             lich_hen.ngay_hen_giao_ao.isoformat()
             if lich_hen.ngay_hen_giao_ao else None
         ),
+
         "trang_thai": lich_hen.trang_thai,
-        "ghi_chu": lich_hen.ghi_chu
+        "ghi_chu": ghi_chu_khach
     }
 
 
@@ -1980,13 +2234,28 @@ def lich_hen_to_dict(lich_hen):
 @app.get("/api/appointments")
 @permission_required("manage_customers")
 def api_get_appointments():
-
     ngay_loc = request.args.get("date")
-
+    ma_kh = (request.args.get("ma_kh") or "").strip()
     try:
+        if ma_kh:
+            ket_qua, danh_sach = (
+                dich_vu_lich_hen.lay_lich_hen_theo_ma_kh(ma_kh)
+            )
 
-        if ngay_loc:
+            if not ket_qua:
+                return jsonify({
+                    "success": False,
+                    "message": danh_sach
+                }), 400
 
+            if ngay_loc:
+                ngay_thu_do = date.fromisoformat(ngay_loc)
+                danh_sach = [
+                    lich_hen for lich_hen in danh_sach
+                    if lich_hen.ngay_thu_do == ngay_thu_do
+                ]
+
+        elif ngay_loc:
             ngay_thu_do = date.fromisoformat(ngay_loc)
 
             ket_qua, danh_sach = (
@@ -2082,20 +2351,18 @@ def api_public_create_appointment():
         data = request.get_json(silent=True) or {}
 
         ho_ten = str(data.get("ho_ten") or "").strip()
-        so_dien_thoai = str(
-            data.get("so_dien_thoai") or ""
-        ).strip()
+        so_dien_thoai = str(data.get("so_dien_thoai") or "").strip()
         email = str(data.get("email") or "").strip()
-        ngay_thu_do_text = str(
-            data.get("ngay_thu_do") or ""
-        ).strip()
+        ngay_thu_do_text = str(data.get("ngay_thu_do") or "").strip()
+        khung_gio = str(data.get("khung_gio") or "").strip()
+        ma_sp = str(data.get("ma_sp") or "").strip()
         ghi_chu = str(data.get("ghi_chu") or "").strip()
 
         # 1. Kiem tra thong tin bat buoc
-        if not ho_ten or not so_dien_thoai or not ngay_thu_do_text:
+        if not ho_ten or not so_dien_thoai or not ngay_thu_do_text or not khung_gio:
             return jsonify({
                 "success": False,
-                "message": "Vui lòng nhập họ tên, số điện thoại và ngày thử đồ."
+                "message": "Vui lòng nhập họ tên, số điện thoại, ngày và khung giờ thử đồ."
             }), 400
 
         if len(ho_ten) > 120:
@@ -2117,13 +2384,31 @@ def api_public_create_appointment():
 
         # 3. Kiem tra email
         if email:
-            if len(email) > 120 or "@" not in email or "." not in email.split("@")[-1]:
+            if (
+                len(email) > 120
+                or "@" not in email
+                or "." not in email.split("@")[-1]
+            ):
                 return jsonify({
                     "success": False,
                     "message": "Email không hợp lệ."
                 }), 400
 
-        # 4. Kiem tra ngay thu do
+        # 4. Kiem tra khung gio
+        khung_gio_hop_le = {
+            "08:00 - 10:00",
+            "10:00 - 12:00",
+            "14:00 - 16:00",
+            "16:00 - 18:00"
+        }
+
+        if khung_gio not in khung_gio_hop_le:
+            return jsonify({
+                "success": False,
+                "message": "Khung giờ thử đồ không hợp lệ."
+            }), 400
+
+        # 5. Kiem tra ngay thu do
         ngay_thu_do = date.fromisoformat(ngay_thu_do_text)
 
         if ngay_thu_do < date.today():
@@ -2138,14 +2423,32 @@ def api_public_create_appointment():
                 "message": "Ghi chú không được vượt quá 500 ký tự."
             }), 400
 
-        # 5. Tim khach hang theo so dien thoai
+        # 6. Kiem tra mau ao dai neu khach hang da chon
+        san_pham = None
+
+        if ma_sp:
+            if len(ma_sp) > 50:
+                return jsonify({
+                    "success": False,
+                    "message": "Mã mẫu áo dài không hợp lệ."
+                }), 400
+
+            san_pham = AoDaiProduct.query.filter_by(
+                ma_sp=ma_sp
+            ).first()
+
+            if san_pham is None:
+                return jsonify({
+                    "success": False,
+                    "message": "Mẫu áo dài đã chọn không tồn tại."
+                }), 400
+
+        # 7. Tim khach hang theo so dien thoai
         khach_hang = Customer.query.filter_by(
             so_dien_thoai=so_dien_thoai
         ).first()
 
         khach_hang_moi = False
-
-        # 6. Neu chua co thi tao khach hang moi
         if khach_hang is None:
             ma_kh = generate_code(
                 "KH",
@@ -2166,19 +2469,70 @@ def api_public_create_appointment():
 
             khach_hang_moi = True
 
-        # 7. Tao ma lich hen rieng
+        # 7.1 Dong bo khach hang sang dbo.khach_hang
+        dich_vu_khach_hang = DichVuKhachHang()
+
+        khach_hang_legacy = (
+            dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
+                khach_hang.ma_kh
+            )
+        )
+
+        if khach_hang_legacy is None:
+            khach_hang_dong_bo = KhachHang(
+                ma_kh=khach_hang.ma_kh,
+                ho_ten=khach_hang.ho_ten,
+                so_dien_thoai=khach_hang.so_dien_thoai,
+                email=khach_hang.email,
+                dia_chi=khach_hang.dia_chi
+            )
+
+            dong_bo_thanh_cong, thong_bao_dong_bo = (
+                dich_vu_khach_hang.them_khach_hang(
+                    khach_hang_dong_bo
+                )
+            )
+
+            if not dong_bo_thanh_cong:
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "Không thể đồng bộ thông tin khách hàng: "
+                        + thong_bao_dong_bo
+                    )
+                }), 500
+        # 8. Luu thong tin khung gio va mau ao dai trong GhiChu
+        cac_dong_ghi_chu = [
+            f"[KHUNG_GIO]:{khung_gio}"
+        ]
+
+        if ma_sp:
+            cac_dong_ghi_chu.append(f"[MA_SP]:{ma_sp}")
+
+        if ghi_chu:
+            cac_dong_ghi_chu.append(ghi_chu)
+
+        ghi_chu_luu = "\n".join(cac_dong_ghi_chu)
+
+        if len(ghi_chu_luu) > 1000:
+            return jsonify({
+                "success": False,
+                "message": "Thông tin đặt lịch vượt quá giới hạn lưu trữ."
+            }), 400
+
+        # 9. Tao lich hen
         ma_lich_hen = datetime.utcnow().strftime(
             "LH%y%m%d%H%M%S%f"
         )
 
-        # 8. Tao lich hen cho khach hang
+
         lich_hen = LichHen(
             ma_lich_hen=ma_lich_hen,
             ma_kh=khach_hang.ma_kh,
             ngay_thu_do=ngay_thu_do,
             ngay_hen_giao_ao=None,
             trang_thai="Đã đặt",
-            ghi_chu=ghi_chu or None
+            ghi_chu=ghi_chu_luu
         )
 
         ket_qua, thong_bao = (
@@ -2200,7 +2554,14 @@ def api_public_create_appointment():
                 "ho_ten": khach_hang.ho_ten,
                 "so_dien_thoai": khach_hang.so_dien_thoai
             },
-            "appointment": lich_hen_to_dict(lich_hen)
+            "appointment": lich_hen_to_dict(lich_hen),
+            "product": (
+                {
+                    "ma_sp": san_pham.ma_sp,
+                    "ten_sp": san_pham.ten_sp
+                }
+                if san_pham else None
+            )
         }), 201
 
     except ValueError:

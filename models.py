@@ -27,6 +27,7 @@ ROLE_PERMISSIONS = {
         "manage_customers",
         "manage_orders",
         "view_reports",
+        "view_profit",
     },
     "manager": {
         "manage_products",
@@ -66,6 +67,10 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.Unicode(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="employee")
     is_active_account = db.Column(db.Boolean, nullable=False, default=True)
+<<<<<<< HEAD
+=======
+    last_login = db.Column(db.DateTime, nullable=True)
+>>>>>>> origin/main
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
 
     @property
@@ -511,6 +516,10 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
+<<<<<<< HEAD
+=======
+
+>>>>>>> origin/main
 class OrderStatusHistory(db.Model):
     __tablename__ = "order_status_history"
 

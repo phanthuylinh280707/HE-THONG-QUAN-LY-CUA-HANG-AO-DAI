@@ -8,13 +8,14 @@ try:
 except ImportError:
     pyodbc = None
 
-from dotenv import load_dotenv
-from contextlib import closing
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 from appointment import LichHen
 from models import Appointment, db
-
-load_dotenv()
 
 
 # Lop xu ly du lieu lich hen thu do
@@ -153,6 +154,31 @@ class KhoLichHen:
 
             con_tro = ket_noi.cursor()
             con_tro.execute(cau_lenh)
+
+            danh_sach = [
+                self.chuyen_doi_lich_hen(dong_du_lieu)
+                for dong_du_lieu in con_tro.fetchall()
+            ]
+
+            con_tro.close()
+
+        return danh_sach
+
+    # Lay danh sach lich hen theo ma khach hang
+    def lay_lich_hen_theo_ma_kh(self, ma_kh):
+
+        cau_lenh = """
+            SELECT MaLichHen, MaKH, NgayThuDo,
+                   NgayHenGiaoAo, TrangThai, GhiChu
+            FROM dbo.APPOINTMENT
+            WHERE MaKH = ?
+            ORDER BY NgayThuDo DESC
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+
+            con_tro = ket_noi.cursor()
+            con_tro.execute(cau_lenh, (ma_kh,))
 
             danh_sach = [
                 self.chuyen_doi_lich_hen(dong_du_lieu)

@@ -715,6 +715,106 @@ def test_detail_modal_gallery_zoom_5meas_custom_and_sp_share(client):
     assert order_data["items"][0]["kich_co"] in ("MAY ĐO", "May đo")
 
 
+def test_folder_image_modal_progress_mapping_and_error_details(client):
+    import io
+    from pathlib import Path
+
+    html = client.get("/").get_data(as_text=True)
+    for elem_id in (
+        'id="folderImageModal"',
+        'id="folderUploadProgressWrap"',
+        'id="folderUploadProgressText"',
+        'id="folderUploadProgressPercent"',
+        'id="folderUploadProgressBar"',
+        'id="folderUploadProgressStats"',
+        'id="folderUploadErrorBox"',
+        'id="folderUploadErrorList"',
+        'id="btnRetryFailedFolderImages"',
+        'id="folderImageInput"',
+        'id="multiImageInput"',
+    ):
+        assert elem_id in html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (
+        ".folder-progress-wrap",
+        ".folder-progress-fill",
+        ".folder-error-box",
+        ".folder-row-error",
+        ".folder-row-done",
+        ".folder-row-detail",
+    ):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "matchProductForImageFilename",
+        "uploadSingleProductImageWithProgress",
+        "updateFolderUploadProgressUI",
+        "renderFolderUploadErrorSummary",
+        "retryFailedFolderImages",
+        "syncFolderDuplicateWarnings",
+    ):
+        assert fn_name in js_text
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    products = client.get("/api/products").get_json()["products"]
+    p1 = products[0]
+
+    uploaded_paths = []
+    try:
+        # 1. File hợp lệ map theo tên AD001.jpg
+        ok_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), f"{p1['ma_sp']}.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert ok_res.status_code == 200
+        ok_json = ok_res.get_json()
+        assert ok_json["success"] is True
+        assert p1["ma_sp"] in ok_json["message"]
+        uploaded_paths.append(Path(aodai_app.app.root_path) / ok_json["image_url"].lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # 2. File rỗng -> trả lỗi chi tiết
+        empty_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b""), "AD001_empty.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert empty_res.status_code == 400
+        assert "rỗng" in empty_res.get_json()["message"]
+
+        # 3. Định dạng không hỗ trợ -> trả lỗi chi tiết
+        bad_ext = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"BMPdata"), "AD001.bmp")},
+            content_type="multipart/form-data",
+        )
+        assert bad_ext.status_code == 400
+        assert "Chỉ hỗ trợ ảnh" in bad_ext.get_json()["message"]
+
+        # 4. Vượt dung lượng > 2MB -> trả lỗi chi tiết
+        oversize = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"0" * (2 * 1024 * 1024 + 10)), "AD001_big.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert oversize.status_code == 400
+        assert "2MB" in oversize.get_json()["message"]
+
+        # 5. Sản phẩm không tồn tại -> 404
+        missing = client.post(
+            "/api/products/999999/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), "AD999.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert missing.status_code == 404
+        assert "Không tìm thấy sản phẩm" in missing.get_json()["message"]
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
 def test_auto_venv_and_postgres_driver_selection(monkeypatch):
     # Đảm bảo helper _ensure_project_venv không re-exec khi import trong pytest
     assert hasattr(aodai_app, "_ensure_project_venv")
@@ -742,6 +842,355 @@ def test_auto_venv_and_postgres_driver_selection(monkeypatch):
     assert "channel_binding" not in aodai_app._sanitize_database_url(
         "postgres://user:pw@host:5432/db?sslmode=require&channel_binding=require"
     )
+
+
+def test_folder_image_modal_progress_mapping_and_error_details(client):
+    import io
+    from pathlib import Path
+
+    html = client.get("/").get_data(as_text=True)
+    for elem_id in (
+        'id="folderImageModal"',
+        'id="folderUploadProgressWrap"',
+        'id="folderUploadProgressText"',
+        'id="folderUploadProgressPercent"',
+        'id="folderUploadProgressBar"',
+        'id="folderUploadProgressStats"',
+        'id="folderUploadErrorBox"',
+        'id="folderUploadErrorList"',
+        'id="btnRetryFailedFolderImages"',
+        'id="folderImageInput"',
+        'id="multiImageInput"',
+    ):
+        assert elem_id in html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (
+        ".folder-progress-wrap",
+        ".folder-progress-fill",
+        ".folder-error-box",
+        ".folder-row-error",
+        ".folder-row-done",
+        ".folder-row-detail",
+    ):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "matchProductForImageFilename",
+        "uploadSingleProductImageWithProgress",
+        "updateFolderUploadProgressUI",
+        "renderFolderUploadErrorSummary",
+        "retryFailedFolderImages",
+        "syncFolderDuplicateWarnings",
+    ):
+        assert fn_name in js_text
+
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    products = client.get("/api/products").get_json()["products"]
+    p1 = products[0]
+
+    uploaded_paths = []
+    try:
+        # 1. File hợp lệ map theo tên AD001.jpg
+        ok_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), f"{p1['ma_sp']}.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert ok_res.status_code == 200
+        ok_json = ok_res.get_json()
+        assert ok_json["success"] is True
+        assert p1["ma_sp"] in ok_json["message"]
+        uploaded_paths.append(Path(aodai_app.app.root_path) / ok_json["image_url"].lstrip("/"))
+        assert uploaded_paths[-1].is_file()
+
+        # 2. File rỗng -> trả lỗi chi tiết
+        empty_res = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b""), "AD001_empty.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert empty_res.status_code == 400
+        assert "rỗng" in empty_res.get_json()["message"]
+
+        # 3. Định dạng không hỗ trợ -> trả lỗi chi tiết
+        bad_ext = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"BMPdata"), "AD001.bmp")},
+            content_type="multipart/form-data",
+        )
+        assert bad_ext.status_code == 400
+        assert "Chỉ hỗ trợ ảnh" in bad_ext.get_json()["message"]
+
+        # 4. Vượt dung lượng > 2MB -> trả lỗi chi tiết
+        oversize = client.post(
+            f"/api/products/{p1['id']}/image",
+            data={"image": (io.BytesIO(b"0" * (2 * 1024 * 1024 + 10)), "AD001_big.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert oversize.status_code == 400
+        assert "2MB" in oversize.get_json()["message"]
+
+        # 5. Sản phẩm không tồn tại -> 404
+        missing = client.post(
+            "/api/products/999999/image",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff\xe0fakejpg"), "AD999.jpg")},
+            content_type="multipart/form-data",
+        )
+        assert missing.status_code == 404
+        assert "Không tìm thấy sản phẩm" in missing.get_json()["message"]
+    finally:
+        for p in uploaded_paths:
+            if p.is_file():
+                p.unlink()
+
+
+def test_add_aodai_tab_and_standalone_page_drag_drop_compress_and_card_preview(client):
+    import io
+    from werkzeug.datastructures import FileStorage
+    import them_anh_ao_dai
+    from models import AoDaiProduct
+
+    # 1. Kiểm tra #admin-tab-add-aodai & #cardPreviewModal trong trang chủ
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in (
+        'id="admin-tab-add-aodai"',
+        'id="aaDropZone"',
+        'id="aaCompressInfo"',
+        'id="btnPreviewAddAoDaiCard"',
+        'id="cardPreviewModal"',
+        'id="cardPreviewStage"',
+        "handleAddAoDaiDrop",
+        "openHomepageCardPreviewFromAddForm",
+    ):
+        assert snippet in home_html
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (".aa-drop-zone", ".aa-compress-info", ".admin-img-drop-zone", ".card-preview-stage"):
+        assert cls_name in css_text
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in (
+        "processAddAoDaiFile",
+        "handleAddAoDaiDrop",
+        "compressProductImage",
+        "buildHomepageProductCardPreviewHtml",
+        "openHomepageCardPreviewFromAddForm",
+        "previewHomepageCardForProduct",
+        "handleAdminGridImageDrop",
+        'imageSmoothingQuality = "high"',
+    ):
+        assert fn_name in js_text
+
+    # 2. Kiểm tra trang /them-anh-ao-dai
+    page_res = client.get("/them-anh-ao-dai")
+    assert page_res.status_code == 200
+    page_html = page_res.get_data(as_text=True)
+    for snippet in (
+        "drop-zone",
+        "handleImageDrop",
+        "compressImage",
+        'imageSmoothingQuality = "high"',
+        "openCardPreviewModal",
+        "cardPreviewModal",
+        "aspect-ratio: 3 / 4",
+        "object-position: center 15%",
+    ):
+        assert snippet in page_html
+
+    # 3. Kiểm tra API /api/products/images trả đủ dữ liệu cho khung card trang chủ
+    client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    img_res = client.get("/api/products/images")
+    assert img_res.status_code == 200
+    first_item = img_res.get_json()["products"][0]
+    for field in ("ma_sp", "ten_sp", "loai_sp", "chat_lieu", "kich_co", "mau_sac", "gia_ban", "so_luong_ton", "trang_thai_ton", "mo_ta"):
+        assert field in first_item
+
+    # 4. Kiểm tra helper lưu Data URL vào DB khi chạy môi trường cloud/Render
+    with aodai_app.app.app_context():
+        prod = db.session.get(AoDaiProduct, first_item["id"])
+        orig_flag = them_anh_ao_dai._should_use_inline_db_images
+        them_anh_ao_dai._should_use_inline_db_images = lambda: True
+        try:
+            fs = FileStorage(stream=io.BytesIO(b"RIFFfakewebp"), filename="ad001.webp", content_type="image/webp")
+            saved_url = them_anh_ao_dai.save_uploaded_file_for_product(prod, fs)
+            assert saved_url.startswith("data:image/webp;base64,")
+            assert prod.image_url == saved_url
+        finally:
+            them_anh_ao_dai._should_use_inline_db_images = orig_flag
+
+
+def test_admin_only_profit_report_and_dashboard_visibility(client):
+    from datetime import datetime, timezone
+    from models import AoDaiProduct, Customer, Order, OrderItem, User
+
+    # 1. Chưa đăng nhập -> 401
+    assert client.get("/api/reports/profit").status_code == 401
+
+    # 2. Tạo tài khoản manager (có view_reports nhưng KHÔNG có view_profit) & dữ liệu đơn hàng mẫu
+    with aodai_app.app.app_context():
+        mgr = User(
+            username="manager_profit_test",
+            full_name="Quản Lý Test",
+            role="manager",
+            is_active_account=True,
+        )
+        mgr.set_password("Manager@123")
+        db.session.add(mgr)
+
+        prod = AoDaiProduct.query.filter_by(ma_sp="AD001").first()
+        assert prod is not None
+        prod.gia_nhap = 500000
+
+        cust = Customer.query.first()
+        assert cust is not None
+
+        order_done = Order(
+            ma_don_hang="DH_PROFIT_1",
+            khach_hang_id=cust.id,
+            kenh_ban="Tại quầy",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112223",
+            trang_thai="Hoàn thành",
+            tong_tien=1500000,
+            giam_gia=100000,
+            phi_ship=0,
+            thanh_toan=1400000,
+            ngay_dat=datetime(2026, 5, 10, 10, 0, tzinfo=timezone.utc),
+        )
+        order_pending = Order(
+            ma_don_hang="DH_PROFIT_2",
+            khach_hang_id=cust.id,
+            kenh_ban="Online",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112224",
+            trang_thai="Chờ xác nhận",
+            tong_tien=1500000,
+            giam_gia=0,
+            phi_ship=0,
+            thanh_toan=1500000,
+            ngay_dat=datetime(2026, 5, 11, 10, 0, tzinfo=timezone.utc),
+        )
+        order_cancelled = Order(
+            ma_don_hang="DH_PROFIT_CANCEL",
+            khach_hang_id=cust.id,
+            kenh_ban="Online",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112225",
+            trang_thai="Đã hủy",
+            tong_tien=1500000,
+            giam_gia=0,
+            phi_ship=0,
+            thanh_toan=1500000,
+            ngay_dat=datetime(2026, 5, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        db.session.add_all([order_done, order_pending, order_cancelled])
+        db.session.flush()
+        db.session.add_all(
+            [
+                OrderItem(
+                    order_id=order_done.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+                OrderItem(
+                    order_id=order_pending.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+                OrderItem(
+                    order_id=order_cancelled.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    # 3. Nhân viên (employee): bị chặn 403 và dashboard không lộ dữ liệu lợi nhuận
+    assert client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"}).status_code == 200
+    assert client.get("/api/reports/profit").status_code == 403
+    staff_dash = client.get("/api/dashboard").get_json()
+    assert staff_dash["can_view_profit"] is False
+    assert "profit_summary" not in staff_dash
+    assert "profit_by_product" not in staff_dash
+    assert "estimated_profit" not in staff_dash["kpi"]
+    assert "estimated_cost" not in staff_dash["kpi"]
+
+    # 4. Quản lý (manager - có view_reports): xem được doanh thu nhưng KHÔNG xem được lợi nhuận
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "manager_profit_test", "password": "Manager@123"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/reports/profit").status_code == 403
+    mgr_dash = client.get("/api/dashboard").get_json()
+    assert mgr_dash["can_view_reports"] is True
+    assert mgr_dash["can_view_profit"] is False
+    assert "profit_summary" not in mgr_dash
+    assert "profit_by_product" not in mgr_dash
+    assert "estimated_profit" not in mgr_dash["kpi"]
+    assert "estimated_cost" not in mgr_dash["kpi"]
+
+    # 5. Admin: xem được cả dashboard profit lẫn /api/reports/profit & lọc ngày/trạng thái
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"}).status_code == 200
+    adm_dash = client.get("/api/dashboard").get_json()
+    assert adm_dash["can_view_profit"] is True
+    assert "profit_summary" in adm_dash
+    assert "profit_by_product" in adm_dash
+    assert adm_dash["kpi"]["estimated_profit"] == adm_dash["profit_summary"]["profit"]
+    assert adm_dash["profit_summary"]["profit"] == pytest.approx(
+        adm_dash["profit_summary"]["revenue"] - adm_dash["profit_summary"]["total_cost"],
+        rel=1e-6,
+    )
+
+    rep_res = client.get("/api/reports/profit?from_date=2026-05-01&to_date=2026-05-31")
+    assert rep_res.status_code == 200
+    rep = rep_res.get_json()
+    assert rep["summary"]["revenue"] == pytest.approx(2900000.0)
+    assert rep["summary"]["total_cost"] == pytest.approx(1000000.0)
+    assert rep["summary"]["profit"] == pytest.approx(1900000.0)
+    assert rep["summary"]["order_count"] == 2
+    assert rep["summary"]["completed_order_count"] == 1
+    assert rep["summary"]["completed_profit"] == pytest.approx(900000.0)
+
+    rep_done = client.get("/api/reports/profit?from_date=2026-05-01&to_date=2026-05-31&only_completed=true").get_json()
+    assert rep_done["summary"]["revenue"] == pytest.approx(1400000.0)
+    assert rep_done["summary"]["total_cost"] == pytest.approx(500000.0)
+    assert rep_done["summary"]["profit"] == pytest.approx(900000.0)
+
+    bad_range = client.get("/api/reports/profit?from_date=2026-06-01&to_date=2026-05-01")
+    assert bad_range.status_code == 400
+
+    # 6. Kiểm tra UI assets cho card & bảng lợi nhuận chỉ Admin
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in ('id="kpiProfitCard"', 'id="adminProfitSection"', 'id="profitProductsBody"'):
+        assert snippet in home_html
+    assert "Chỉ Admin" not in home_html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in ("clearAdminProfitUI", "renderAdminProfitReportData", "loadAdminProfitReport", "resetAdminProfitFilter"):
+        assert fn_name in js_text
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (".kpi-profit-card", ".admin-profit-panel", ".profit-mini-grid"):
+        assert cls_name in css_text
+
 
 
 
