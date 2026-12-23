@@ -5800,4 +5800,82 @@ body.drawer-open {
   outline: none;
   box-shadow: 0 0 0 3px rgba(153, 27, 27, 0.08);
 }
+/* Commit 8 - POS customer and cart */
+#posOrderModal #posCustomerId,
+#posOrderModal #posCustomerName,
+#posOrderModal #posCustomerPhone,
+#posOrderModal #posAddress,
+#posOrderModal #posPayment,
+#posOrderModal #posDiscount,
+#posOrderModal #posNote {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+#posOrderModal #posCustomerName {
+  font-weight: 700;
+}
+
+#posOrderModal #posCustomerPhone {
+  letter-spacing: 0.4px;
+}
+
+#posOrderModal #posPayment {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#posOrderModal #posOrderItemsBody .pos-qty-input {
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+#posOrderModal #posOrderItemsBody .pos-qty-input:hover {
+  border-color: #cbd5e1;
+}
+
+#posOrderModal #posOrderItemsBody .pos-line-total {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+#posOrderModal #posOrderItemsBody .btn-outline {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+#posOrderModal #posDiscount,
+#posOrderModal #posNote {
+  min-height: 42px;
+}
+
+#posOrderModal #posSubtotalText {
+  color: var(--text);
+  font-weight: 700;
+}
+
+#posOrderModal #posTotalText {
+  color: var(--crimson);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+#posOrderModal form > div:last-child {
+  padding-top: 4px;
+}
+
+#posOrderModal form > div:last-child .btn {
+  min-height: 42px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-weight: 700;
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
