@@ -330,7 +330,7 @@ def count_active_admins() -> int:
 
 
 def generate_code(prefix: str, model, column_name: str) -> str:
-    stamp = datetime.utcnow().strftime("%y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%y%m%d")
     base_count = model.query.count() + 1
     while True:
         candidate = f"{prefix}{stamp}{base_count:03d}"
@@ -2695,3 +2695,4 @@ if __name__ == "__main__":
         port=port,
         debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true",
     )
+

@@ -46,7 +46,25 @@ from models import AoDaiProduct, db
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "static" / "images" / "aodai"
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+IMAGE_MIME_MAP = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+}
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
+
+
+def _should_use_inline_db_images() -> bool:
+    """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
+    is_cloud_or_pg = (
+        os.name != "nt"
+        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+    )
+    is_testing = bool(has_app_context() and current_app.config.get("TESTING"))
+    return is_cloud_or_pg and not is_testing
 
 ao_dai_image_bp = Blueprint("ao_dai_image_manager", __name__)
 
@@ -116,9 +134,11 @@ def _remove_local_image_if_managed(image_url: str | None) -> None:
 
 
 def save_uploaded_file_for_product(product: AoDaiProduct, file_storage) -> str:
-    """Kiểm tra, lưu file upload vào static/images/aodai/ và cập nhật product.image_url."""
-    filename = secure_filename(file_storage.filename or "")
-    if not filename or not _is_allowed_filename(filename):
+    """Kiểm tra, lưu file upload (DB Data URL trên Render hoặc static/images/aodai/ local) và cập nhật product.image_url."""
+    raw_name = file_storage.filename or ""
+    ext = Path(raw_name).suffix.lower()
+    filename = secure_filename(raw_name)
+    if not filename or not _is_allowed_filename(raw_name):
         raise ValueError("Chỉ hỗ trợ ảnh định dạng .jpg, .jpeg, .png, .webp, .gif hoặc .svg.")
 
     content = file_storage.read()
@@ -127,15 +147,19 @@ def save_uploaded_file_for_product(product: AoDaiProduct, file_storage) -> str:
     if len(content) > MAX_UPLOAD_BYTES:
         raise ValueError("Dung lượng ảnh vượt quá giới hạn 2MB.")
 
-    _ensure_upload_dir()
-    ext = Path(filename).suffix.lower()
-    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
-    unique_name = f"{safe_code}_{uuid.uuid4().hex[:8]}{ext}"
-    dest = UPLOAD_DIR / unique_name
-    dest.write_bytes(content)
+    if _should_use_inline_db_images():
+        mime = IMAGE_MIME_MAP.get(ext, "image/jpeg")
+        b64 = base64.b64encode(content).decode("ascii")
+        new_url = f"data:{mime};base64,{b64}"
+    else:
+        _ensure_upload_dir()
+        safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
+        unique_name = f"{safe_code}_{uuid.uuid4().hex[:8]}{ext}"
+        dest = UPLOAD_DIR / unique_name
+        dest.write_bytes(content)
+        new_url = f"/static/images/aodai/{unique_name}"
 
     old_url = product.image_url
-    new_url = f"/static/images/aodai/{unique_name}"
     product.image_url = new_url
     db.session.commit()
     if old_url != new_url:
@@ -308,6 +332,11 @@ def api_list_product_images():
             "mau_sac": p.mau_sac,
             "mau_hex": p.mau_hex,
             "gia_ban": p.gia_ban,
+            "so_luong_ton": p.so_luong_ton,
+            "nguong_toi_thieu": p.nguong_toi_thieu,
+            "trang_thai_ton": p.trang_thai_ton,
+            "can_canh_bao": p.can_canh_bao,
+            "mo_ta": p.mo_ta or "",
             "image_url": p.image_url or "",
             "has_image": bool(p.image_url),
         }
@@ -526,6 +555,10 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
         transition: 0.2s;
     }
 
+    .drop-zone * {
+        pointer-events: none;
+    }
+
     .drop-zone.drag-over {
         background: #fff1dc;
         border-color: var(--crimson);
@@ -542,7 +575,7 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     .drop-zone input {
         display: none;
     }
-    input[type="url"], input[type="file"] {
+    input[type="text"], input[type="url"], input[type="file"] {
       width: 100%;
       font-size: 12px;
       padding: 8px 10px;
@@ -569,6 +602,100 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
     .btn-danger { background: #fee2e2; color: var(--err); }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .compress-note { font-size: 11px; color: var(--ok); font-weight: 600; margin-top: 4px; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 12, 11, 0.58);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 120;
+    }
+    .modal-backdrop.open { display: flex; }
+    .preview-modal {
+      background: #fff;
+      border-radius: 18px;
+      width: 100%;
+      max-width: 420px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+    }
+    .preview-modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .preview-modal-head h3 { font-size: 16px; color: var(--crimson); }
+    .product-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 12px 28px rgba(42, 30, 28, 0.08);
+    }
+    .product-visual {
+      aspect-ratio: 3 / 4;
+      width: 100%;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      color: #fff;
+      position: relative;
+      overflow: hidden;
+    }
+    .product-visual-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 15%;
+      z-index: 0;
+    }
+    .product-visual-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(20, 8, 10, 0.44) 0%, rgba(20, 8, 10, 0.04) 40%, rgba(20, 8, 10, 0.74) 100%);
+      z-index: 1;
+    }
+    .product-visual-top, .product-motif {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .product-code {
+      background: rgba(18, 8, 10, 0.72);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .product-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .product-badge.warn { background: #fef3c7; color: #92400e; }
+    .product-badge.err { background: #fee2e2; color: #991b1b; }
+    .product-motif { font-size: 18px; font-weight: 700; text-shadow: 0 2px 10px rgba(0,0,0,0.45); }
+    .product-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .product-cat { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #8c6730; }
+    .product-title { font-size: 17px; font-weight: 700; color: var(--text); }
+    .product-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
+    .meta-tag { background: #faf6f0; border: 1px solid var(--border); padding: 3px 8px; border-radius: 999px; }
+    .product-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .product-price { font-size: 18px; font-weight: 700; color: var(--crimson); }
     .toast {
       position: fixed;
       right: 18px;
@@ -579,7 +706,7 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
       font-size: 13px;
       font-weight: 600;
       display: none;
-      z-index: 99;
+      z-index: 150;
       box-shadow: 0 10px 24px rgba(0,0,0,0.2);
     }
     .toast.show { display: block; }
@@ -591,7 +718,7 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
   <header>
     <div>
       <h1>🖼️ Thêm Ảnh Minh Họa Cho Từng Bộ Áo Dài</h1>
-      <p>Upload ảnh từ máy tính, dán URL ảnh hoặc tạo ảnh minh họa SVG tự động — cập nhật trực tiếp lên Cửa hàng</p>
+      <p>Kéo thả hoặc upload ảnh (tự nén nét &lt; 2MB lưu bền vào DB trên Render), dán URL hoặc tạo ảnh SVG — xem trước đúng khung card trang chủ</p>
     </div>
     <div class="top-actions">
       <a class="btn btn-gold" href="/">🛍️ Xem trang Cửa hàng</a>
@@ -609,9 +736,23 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     <div id="grid" class="grid"></div>
   </main>
 
+  <div id="cardPreviewModal" class="modal-backdrop" onclick="if(event.target===this) closeCardPreviewModal()">
+    <div class="preview-modal">
+      <div class="preview-modal-head">
+        <h3>👁️ Xem trước khung card trang chủ (3:4)</h3>
+        <button type="button" class="btn btn-outline" onclick="closeCardPreviewModal()">✕</button>
+      </div>
+      <div id="cardPreviewBody"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
+    let itemsCache = [];
+    const compressedFileCache = {};
+    const pendingPreviewUrlCache = {};
+
     function showToast(msg, isErr = false) {
       const el = document.getElementById("toast");
       el.textContent = msg;
@@ -626,44 +767,58 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
       return d.innerHTML;
     }
 
+    function fmtMoney(val) {
+      return new Intl.NumberFormat("vi-VN").format(Number(val) || 0) + " đ";
+    }
+
+    function withCacheBust(url) {
+      if (!url || url.startsWith("data:")) return url || "";
+      return url + (url.includes("?") ? "&" : "?") + "v=" + Date.now();
+    }
+
     async function loadList() {
       const res = await fetch("/api/products/images");
       const data = await res.json();
       const items = data.products || [];
+      itemsCache = items;
       const hasCount = items.filter(p => p.has_image).length;
       document.getElementById("statsText").textContent =
         `Tổng ${items.length} bộ áo dài • Đã có ảnh: ${hasCount}/${items.length}`;
 
-      document.getElementById("grid").innerHTML = items.map(p => `
+      document.getElementById("grid").innerHTML = items.map(p => {
+        const displayImg = withCacheBust(p.image_url);
+        return `
         <article class="card">
           <div class="preview" style="background:linear-gradient(135deg, ${esc(p.mau_hex || '#8b1e24')}, #2b1817);">
             <span class="pill">${esc(p.ma_sp)}</span>
             <span class="status-pill ${p.has_image ? 'status-ok' : 'status-no'}">
               ${p.has_image ? '✓ Đã có ảnh' : 'Chưa có ảnh'}
             </span>
-            ${p.image_url
-              ? `<img src="${esc(p.image_url)}?v=${Date.now()}" alt="${esc(p.ten_sp)}" onerror="this.style.display='none'" />`
-              : `<div class="preview-empty">Chưa có ảnh minh họa<br/><small>Chọn ảnh từ máy hoặc dán URL bên dưới</small></div>`}
+            ${displayImg
+              ? `<img id="card-top-img-${p.id}" src="${esc(displayImg)}" alt="${esc(p.ten_sp)}" onerror="this.style.display='none'" />`
+              : `<div id="card-top-empty-${p.id}" class="preview-empty">Chưa có ảnh minh họa<br/><small>Kéo thả ảnh hoặc dán URL bên dưới</small></div>`}
           </div>
           <div class="body">
             <div class="title">${esc(p.ten_sp)}</div>
             <div class="meta">${esc(p.loai_sp)} • ${esc(p.chat_lieu)} • Size ${esc(p.kich_co)} • ${esc(p.mau_sac)}</div>
 
             <div class="input-row">
-              <input id="url-${p.id}" type="url" value="${esc(p.image_url)}" placeholder="Dán link ảnh https://..." />
+              <input id="url-${p.id}" type="text" value="${esc(p.image_url)}" placeholder="Dán link ảnh https://... hoặc /static/..." />
               <button class="btn btn-primary" onclick="saveUrl(${p.id})">Lưu link</button>
             </div>
 
             <div class="drop-zone"
                 id="drop-${p.id}"
                 onclick="document.getElementById('file-${p.id}').click()"
+                ondragenter="event.preventDefault(); this.classList.add('drag-over')"
                 ondragover="event.preventDefault(); this.classList.add('drag-over')"
                 ondragleave="this.classList.remove('drag-over')"
                 ondrop="handleImageDrop(event, ${p.id})">
 
             <div id="drop-text-${p.id}">
-                📁 Nhấn hoặc kéo thả ảnh vào đây
+                📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (tự nén &lt; 2MB)
             </div>
+            <div id="drop-note-${p.id}" class="compress-note"></div>
 
             <img id="drop-preview-${p.id}" style="display:none;" />
 
@@ -677,11 +832,12 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
             </div>
 
             <div class="input-row">
-            <button class="btn btn-gold"
-                    style="width:100%;"
-                    onclick="uploadFile(${p.id})">
-                Tải ảnh lên
-            </button>
+              <button class="btn btn-outline" style="flex:1;" onclick="openCardPreviewModal(${p.id})">
+                👁️ Xem trước card trang chủ
+              </button>
+              <button class="btn btn-gold" style="flex:1;" onclick="uploadFile(${p.id})">
+                ⬆️ Tải ảnh lên
+              </button>
             </div>
 
             ${p.has_image
@@ -689,7 +845,52 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
               : ""}
           </div>
         </article>
-      `).join("");
+      `;
+      }).join("");
+    }
+
+    function openCardPreviewModal(id) {
+      const p = itemsCache.find(x => x.id === id);
+      if (!p) return;
+      const typedUrl = (document.getElementById("url-" + id)?.value || "").trim();
+      const imgSrc = pendingPreviewUrlCache[id] || typedUrl || p.image_url || "";
+      const stock = Number(p.so_luong_ton ?? 10);
+      const badgeCls = stock <= 0 ? "err" : p.can_canh_bao ? "warn" : "";
+      const badgeText = stock <= 0 ? "Hết hàng" : p.can_canh_bao ? `Sắp hết (${stock})` : `Còn hàng (${stock})`;
+      const hex = esc(p.mau_hex || "#8b1e24");
+
+      document.getElementById("cardPreviewBody").innerHTML = `
+        <article class="product-card">
+          <div class="product-visual" style="background:linear-gradient(135deg, ${hex} 0%, #2b1817 100%);">
+            ${imgSrc ? `<img class="product-visual-img" src="${esc(imgSrc)}" alt="${esc(p.ten_sp)}" onerror="this.style.display='none'" />` : ""}
+            <div class="product-visual-overlay"></div>
+            <div class="product-visual-top">
+              <span class="product-code">${esc(p.ma_sp)}</span>
+              <span class="product-badge ${badgeCls}">${esc(badgeText)}</span>
+            </div>
+            <div class="product-motif">
+              <span>${esc(p.mau_sac)}</span>
+              <span class="product-code">👁️ Khung trang chủ</span>
+            </div>
+          </div>
+          <div class="product-body">
+            <div class="product-cat">${esc(p.loai_sp)}</div>
+            <div class="product-title">${esc(p.ten_sp)}</div>
+            <div class="product-meta">
+              <span class="meta-tag">🧵 ${esc(p.chat_lieu)}</span>
+              <span class="meta-tag">📏 Size ${esc(p.kich_co)}</span>
+              <span class="meta-tag">🎨 ${esc(p.mau_sac)}</span>
+            </div>
+            <p class="product-desc">${esc(p.mo_ta || "Thiết kế tinh tế, tôn dáng truyền thống Việt Nam.")}</p>
+            <div class="product-price">${fmtMoney(p.gia_ban)}</div>
+          </div>
+        </article>
+      `;
+      document.getElementById("cardPreviewModal").classList.add("open");
+    }
+
+    function closeCardPreviewModal() {
+      document.getElementById("cardPreviewModal").classList.remove("open");
     }
 
     async function saveUrl(id) {
@@ -706,33 +907,29 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
     }
 
     async function compressImage(file) {
-    const maxBytes = 2 * 1024 * 1024;
-    const targetBytes = 1.8 * 1024 * 1024;
-    const allowedExt = /\\.(jpg|jpeg|png|webp|gif|svg)$/i;
+      const maxBytes = 2 * 1024 * 1024;
+      const targetBytes = 1.8 * 1024 * 1024;
+      const allowedExt = /\\.(jpg|jpeg|png|webp|gif|svg)$/i;
 
-    if (!allowedExt.test(file.name) || file.size === 0) {
-     throw new Error("File ảnh không hợp lệ.");
-    }
+      if (!allowedExt.test(file.name) || file.size === 0) {
+        throw new Error("File ảnh không hợp lệ.");
+      }
 
-    if (file.size <= targetBytes) return file;
+      if (file.size <= targetBytes) return file;
 
-    const ext = file.name.split(".").pop().toLowerCase();
-
-    if (["gif", "svg"].includes(ext)) {
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (["gif", "svg"].includes(ext)) {
         if (file.size <= maxBytes) return file;
-
         throw new Error("Ảnh GIF và SVG không được vượt quá 2MB.");
-    }
+      }
 
-    const url = URL.createObjectURL(file);
-
-    try {
+      const url = URL.createObjectURL(file);
+      try {
         const img = new Image();
-
         await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = () => reject(new Error("Không thể đọc ảnh."));
-        img.src = url;
+          img.onload = resolve;
+          img.onerror = () => reject(new Error("Không thể đọc ảnh."));
+          img.src = url;
         });
 
         const canvas = document.createElement("canvas");
@@ -740,102 +937,127 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
         let result = null;
 
         for (let i = 0; i < 8; i++) {
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
 
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        result = await new Promise(resolve =>
+          result = await new Promise(resolve =>
             canvas.toBlob(resolve, "image/webp", 0.9 - i * 0.06)
-        );
+          );
 
-        if (result && result.size <= targetBytes) break;
-
-        scale *= 0.85;
+          if (result && result.size <= targetBytes) break;
+          scale *= 0.85;
         }
 
         if (!result || result.size > maxBytes) {
-        throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+          throw new Error("Không thể nén ảnh xuống dưới 2MB.");
         }
 
         return new File(
-        [result],
-        file.name.replace(/\\.[^.]+$/, "") + ".webp",
-        { type: "image/webp" }
+          [result],
+          file.name.replace(/\\.[^.]+$/, "") + ".webp",
+          { type: "image/webp" }
         );
-    } finally {
+      } finally {
         URL.revokeObjectURL(url);
+      }
     }
-    }
 
-    function previewSelectedImage(id) {
-    const input = document.getElementById("file-" + id);
-    const file = input.files?.[0];
+    async function previewSelectedImage(id) {
+      const input = document.getElementById("file-" + id);
+      const file = input.files?.[0];
+      if (!file) return;
 
-    if (!file) return;
+      const preview = document.getElementById("drop-preview-" + id);
+      const text = document.getElementById("drop-text-" + id);
+      const note = document.getElementById("drop-note-" + id);
 
-    const preview = document.getElementById("drop-preview-" + id);
-    const text = document.getElementById("drop-text-" + id);
+      if (pendingPreviewUrlCache[id]) {
+        URL.revokeObjectURL(pendingPreviewUrlCache[id]);
+        delete pendingPreviewUrlCache[id];
+      }
 
-    preview.src = URL.createObjectURL(file);
-    preview.style.display = "block";
-    text.textContent = `Đã chọn: ${file.name}`;
+      text.textContent = `⏳ Đang tối ưu ảnh: ${file.name}...`;
+      note.textContent = "";
+
+      try {
+        const compressed = await compressImage(file);
+        compressedFileCache[id] = compressed;
+        const previewUrl = URL.createObjectURL(compressed);
+        pendingPreviewUrlCache[id] = previewUrl;
+        preview.src = previewUrl;
+        preview.style.display = "block";
+        text.textContent = `✅ Đã sẵn sàng: ${compressed.name}`;
+        const origKB = Math.round(file.size / 1024);
+        const finalKB = Math.round(compressed.size / 1024);
+        note.textContent = compressed !== file
+          ? `Đã nén giữ nét: ${origKB} KB → ${finalKB} KB (< 2MB)`
+          : `Dung lượng đạt chuẩn: ${finalKB} KB (< 2MB)`;
+      } catch (err) {
+        delete compressedFileCache[id];
+        preview.style.display = "none";
+        text.textContent = "❌ " + (err.message || "Không thể xử lý ảnh.");
+        showToast(err.message || "Không thể xử lý ảnh.", true);
+      }
     }
 
     function handleImageDrop(event, id) {
-    event.preventDefault();
-    event.stopPropagation();
+      event.preventDefault();
+      event.stopPropagation();
 
-    const zone = document.getElementById("drop-" + id);
-    zone.classList.remove("drag-over");
+      const zone = document.getElementById("drop-" + id);
+      zone.classList.remove("drag-over");
 
-    const file = event.dataTransfer.files?.[0];
-    if (!file) return;
+      const file = event.dataTransfer.files?.[0];
+      if (!file) return;
 
-    const input = document.getElementById("file-" + id);
+      const input = document.getElementById("file-" + id);
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
 
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    input.files = transfer.files;
-
-    previewSelectedImage(id);
+      previewSelectedImage(id);
     }
 
     async function uploadFile(id) {
-        const input = document.getElementById("file-" + id);
-        const file = input.files?.[0];
+      const input = document.getElementById("file-" + id);
+      const rawFile = input.files?.[0];
 
-        if (!file) {
-            return showToast("Vui lòng chọn ảnh trước!", true);
+      if (!compressedFileCache[id] && !rawFile) {
+        return showToast("Vui lòng kéo thả hoặc chọn ảnh trước!", true);
+      }
+
+      try {
+        showToast("Đang tải ảnh lên...");
+        const compressedFile = compressedFileCache[id] || (await compressImage(rawFile));
+        const fd = new FormData();
+        fd.append("image", compressedFile);
+
+        const res = await fetch(`/api/products/${id}/image`, {
+          method: "POST",
+          body: fd
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.message || "Lỗi tải ảnh");
         }
 
-        try {
-            showToast("Đang tối ưu dung lượng ảnh...");
-
-            const compressedFile = await compressImage(file);
-
-            const fd = new FormData();
-            fd.append("image", compressedFile);
-
-            const res = await fetch(`/api/products/${id}/image`, {
-                method: "POST",
-                body: fd
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.message || "Lỗi tải ảnh");
-            }
-
-            showToast(data.message || "Tải ảnh thành công!");
-            loadList();
-
-            } catch (err) {
-                showToast(err.message || "Không thể tải ảnh.", true);
-            }
+        delete compressedFileCache[id];
+        if (pendingPreviewUrlCache[id]) {
+          URL.revokeObjectURL(pendingPreviewUrlCache[id]);
+          delete pendingPreviewUrlCache[id];
         }
+        showToast(data.message || "Tải ảnh thành công!");
+        loadList();
+      } catch (err) {
+        showToast(err.message || "Không thể tải ảnh.", true);
+      }
+    }
 
     async function deleteImg(id) {
       if (!confirm("Bạn muốn xóa ảnh minh họa của bộ áo dài này?")) return;
