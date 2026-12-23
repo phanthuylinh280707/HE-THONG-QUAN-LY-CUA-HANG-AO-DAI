@@ -5447,3 +5447,700 @@ body.drawer-open {
   font-size: 10.5px;
   font-weight: 700;
 }
+/* ===== TV4 - ORDERS & TRACKING UI POLISH START ===== */
+/* ===== TV4 - ORDERS & TRACKING UI POLISH START ===== */
+
+/* Khu vực tra cứu đơn hàng */
+#view-track {
+  --orders-primary: #2563eb;
+  --orders-primary-hover: #1d4ed8;
+  --orders-border: #e2e8f0;
+  --orders-surface: #f8fafc;
+  --orders-radius: 12px;
+  padding: 28px 16px;
+}
+
+#view-track .panel {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 28px;
+  border: 1px solid var(--orders-border);
+  border-radius: var(--orders-radius);
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+#view-track .panel-head {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--orders-border);
+}
+
+#view-track .panel-head h3 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #1e293b;
+}
+/* Commit 3 - Order tracking timeline */
+#view-track .order-stepper {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 28px 0;
+  padding: 24px 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+#view-track .stepper-step {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  min-width: 0;
+}
+
+#view-track .stepper-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  border: 2px solid #cbd5e1;
+  background: #fff;
+  color: #64748b;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+#view-track .stepper-step.done .stepper-dot {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+#view-track .stepper-step.active .stepper-dot {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.12);
+}
+
+#view-track .stepper-label {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+#view-track .stepper-step.done .stepper-label {
+  color: #15803d;
+}
+
+#view-track .stepper-step.active .stepper-label {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+#view-track .order-cancelled-banner {
+  margin: 20px 0;
+  padding: 16px 20px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  #view-track .order-stepper {
+    gap: 6px;
+    padding: 18px 10px;
+  }
+
+  #view-track .stepper-dot {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  #view-track .stepper-label {
+    font-size: 11px;
+  }
+}
+/* Commit 4 - Order status badges */
+#view-track .badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05);
+}
+
+#view-track .badge-warn {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+#view-track .badge-info {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+#view-track .badge-purple {
+  background: #faf5ff;
+  color: #7e22ce;
+  border-color: #d8b4fe;
+}
+
+#view-track .badge-ok {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+#view-track .badge-err {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+/* Commit 5 - Tracking cancel order button */
+#view-track #trackResults .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.2s ease;
+  box-shadow: 0 3px 8px rgba(220, 38, 38, 0.12);
+}
+
+#view-track #trackResults .btn-danger:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(220, 38, 38, 0.2);
+  filter: brightness(0.95);
+}
+
+#view-track #trackResults .btn-danger:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+#view-track #trackResults .btn-danger:focus-visible {
+  outline: 3px solid rgba(239, 68, 68, 0.25);
+  outline-offset: 3px;
+}
+/* Commit 6 - POS modal layout */
+#posOrderModal .modal {
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 26px;
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+#posOrderModal h3 {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--crimson);
+}
+
+#posOrderModal .field {
+  margin-bottom: 14px;
+}
+
+#posOrderModal label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+#posOrderModal input,
+#posOrderModal select {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 9px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#posOrderModal input:focus,
+#posOrderModal select:focus {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 3px rgba(153, 27, 27, 0.08);
+  outline: none;
+}
+
+#posOrderModal .table-wrap {
+  overflow-x: auto;
+  background: var(--card, #fff);
+}
+
+#posOrderModal table {
+  min-width: 560px;
+}
+
+#posOrderModal thead {
+  background: var(--cream, #faf7f2);
+}
+
+#posOrderModal th {
+  padding: 12px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#posOrderModal td {
+  padding: 10px;
+  vertical-align: middle;
+}
+
+#posOrderModal #posSubtotalText,
+#posOrderModal #posTotalText {
+  font-variant-numeric: tabular-nums;
+}
+
+#posOrderModal #posTotalText {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+#posOrderModal #posSubmitBtn {
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  #posOrderModal .modal {
+    width: 96% !important;
+    max-height: 94vh;
+    padding: 18px;
+  }
+
+  #posOrderModal .grid-2,
+  #posOrderModal .grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  #posOrderModal #posSubmitBtn {
+    flex: 1;
+  }
+}
+/* Commit 7 - POS product list */
+#posOrderModal #posOrderItemsBody tr {
+  transition: background 0.18s ease;
+}
+
+#posOrderModal #posOrderItemsBody tr:hover {
+  background: var(--cream, #faf7f2);
+}
+
+#posOrderModal #posOrderItemsBody td {
+  padding: 12px 10px;
+}
+
+#posOrderModal .pos-prod-select {
+  min-width: 220px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#posOrderModal .pos-qty-input {
+  min-width: 70px;
+  text-align: center;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+#posOrderModal .pos-line-total {
+  font-weight: 700;
+  color: var(--crimson);
+  white-space: nowrap;
+}
+
+#posOrderModal #posOrderItemsBody .btn-danger {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+
+#posOrderModal #posOrderItemsBody select,
+#posOrderModal #posOrderItemsBody input {
+  min-height: 40px;
+}
+
+#posOrderModal #posOrderItemsBody select:focus,
+#posOrderModal #posOrderItemsBody input:focus {
+  border-color: var(--crimson);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(153, 27, 27, 0.08);
+}
+/* Commit 8 - POS customer and cart */
+#posOrderModal #posCustomerId,
+#posOrderModal #posCustomerName,
+#posOrderModal #posCustomerPhone,
+#posOrderModal #posAddress,
+#posOrderModal #posPayment,
+#posOrderModal #posDiscount,
+#posOrderModal #posNote {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+#posOrderModal #posCustomerName {
+  font-weight: 700;
+}
+
+#posOrderModal #posCustomerPhone {
+  letter-spacing: 0.4px;
+}
+
+#posOrderModal #posPayment {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#posOrderModal #posOrderItemsBody .pos-qty-input {
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+#posOrderModal #posOrderItemsBody .pos-qty-input:hover {
+  border-color: #cbd5e1;
+}
+
+#posOrderModal #posOrderItemsBody .pos-line-total {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+#posOrderModal #posOrderItemsBody .btn-outline {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+#posOrderModal #posDiscount,
+#posOrderModal #posNote {
+  min-height: 42px;
+}
+
+#posOrderModal #posSubtotalText {
+  color: var(--text);
+  font-weight: 700;
+}
+
+#posOrderModal #posTotalText {
+  color: var(--crimson);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+#posOrderModal form > div:last-child {
+  padding-top: 4px;
+}
+
+#posOrderModal form > div:last-child .btn {
+  min-height: 42px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+/* Commit 9 - Admin order detail modal */
+#adminOrderDetailModal .detail-modal {
+  position: relative;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 28px;
+  border-radius: 18px;
+  background: var(--card, #fff);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+#adminOrderDetailModal #adminOrderDetailContent {
+  color: var(--text);
+  line-height: 1.65;
+}
+
+#adminOrderDetailModal #adminOrderDetailContent h3,
+#adminOrderDetailModal #adminOrderDetailContent h4 {
+  margin: 0 0 14px;
+  color: var(--crimson);
+}
+
+#adminOrderDetailModal #adminOrderDetailContent table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+#adminOrderDetailModal #adminOrderDetailContent thead {
+  background: var(--cream, #faf7f2);
+}
+
+#adminOrderDetailModal #adminOrderDetailContent th {
+  padding: 12px;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+#adminOrderDetailModal #adminOrderDetailContent td {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+#adminOrderDetailModal #adminOrderDetailContent tbody tr:hover {
+  background: var(--cream, #faf7f2);
+}
+
+#adminOrderDetailModal .detail-close-btn {
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+#adminOrderDetailModal .detail-close-btn:hover {
+  background: var(--crimson);
+  color: #fff;
+}
+
+@media (max-width: 600px) {
+  #adminOrderDetailModal .detail-modal {
+    width: 96% !important;
+    max-height: 94vh;
+    padding: 18px;
+  }
+
+  #adminOrderDetailModal #adminOrderDetailContent table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+/* Commit 10 - Invoice print UI polish */
+#printInvoiceArea {
+  display: none;
+}
+
+#printInvoiceArea .invoice-print {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 32px;
+  background: #fff;
+  color: #222;
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+#printInvoiceArea .invoice-print h1,
+#printInvoiceArea .invoice-print h2,
+#printInvoiceArea .invoice-print h3 {
+  margin: 0 0 16px;
+  color: #7b2638;
+  text-align: center;
+}
+
+#printInvoiceArea .invoice-print table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 20px 0;
+}
+
+#printInvoiceArea .invoice-print th,
+#printInvoiceArea .invoice-print td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+}
+
+#printInvoiceArea .invoice-print th {
+  background: #f8f3f0;
+  color: #7b2638;
+  font-weight: 600;
+}
+
+#printInvoiceArea .invoice-print .invoice-total {
+  margin-top: 20px;
+  text-align: right;
+  font-size: 18px;
+  font-weight: 700;
+  color: #7b2638;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #printInvoiceArea,
+  #printInvoiceArea * {
+    visibility: visible;
+  }
+
+  #printInvoiceArea {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #fff;
+  }
+
+  #printInvoiceArea .invoice-print {
+    max-width: none;
+    padding: 12mm;
+    box-shadow: none;
+  }
+}
+/* Commit 12 - Orders UI responsive polish */
+
+#posOrderModal,
+#adminOrderDetailModal {
+  -webkit-overflow-scrolling: touch;
+}
+
+#posOrderModal .modal,
+#adminOrderDetailModal .detail-modal {
+  box-sizing: border-box;
+}
+
+#posOrderModal input,
+#posOrderModal select,
+#posOrderModal textarea,
+#adminOrderDetailModal input,
+#adminOrderDetailModal select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#posOrderModal button,
+#adminOrderDetailModal button {
+  transition: background 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#posOrderModal button:focus-visible,
+#adminOrderDetailModal button:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  #posOrderModal .modal,
+  #adminOrderDetailModal .detail-modal {
+    max-width: 96% !important;
+    width: 96% !important;
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 18px;
+  }
+
+  #posOrderModal form {
+    gap: 12px;
+  }
+
+  #posOrderModal form > div {
+    min-width: 0;
+  }
+
+  #posOrderModal form input,
+  #posOrderModal form select,
+  #posOrderModal form textarea {
+    width: 100%;
+  }
+
+  #posOrderModal #posTotalText {
+    font-size: 20px;
+  }
+
+  #adminOrderDetailModal #adminOrderDetailContent {
+    overflow-wrap: anywhere;
+  }
+
+  #adminOrderDetailModal #adminOrderDetailContent table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  #posOrderModal .modal,
+  #adminOrderDetailModal .detail-modal {
+    width: 98% !important;
+    max-width: 98% !important;
+    padding: 14px;
+    border-radius: 12px;
+  }
+
+  #posOrderModal #posTotalText {
+    font-size: 18px;
+  }
+
+  #posOrderModal form > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #posOrderModal form > div:last-child .btn {
+    flex: 1 1 120px;
+  }
+
+  #adminOrderDetailModal .detail-close-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+/* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
