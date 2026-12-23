@@ -5594,10 +5594,14 @@ async function loadCustomers() {
           <td>
             <span class="badge ${
               c.hang_khach_hang === "VIP"
-                ? "badge-success"
+                ? "badge-vip-gold"
                 : "badge-secondary"
             }">
-              ${escapeHtml(c.hang_khach_hang)}
+              ${
+                c.hang_khach_hang === "VIP"
+                  ? "★ VIP"
+                  : "Thường"
+              }
             </span>
           </td>
           <td>
