@@ -45,6 +45,8 @@ from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 from appointment import LichHen
 from appointment_repository import KhoLichHen
 from appointment_service import DichVuLichHen
+from customer import KhachHang
+from customer_service import DichVuKhachHang
 from sqlalchemy.exc import IntegrityError
 from stock_log_service import ghi_nhan_bien_dong_kho
 from revenue_service import (
@@ -1979,17 +1981,70 @@ TRANG_THAI_LICH_HEN = [
 
 # Chuyen doi doi tuong lich hen thanh JSON
 def lich_hen_to_dict(lich_hen):
+    ghi_chu_goc = lich_hen.ghi_chu or ""
+
+    khung_gio = ""
+    ma_sp = ""
+    cac_dong_con_lai = []
+
+    # Tach thong tin khung gio va ma san pham
+    for dong in ghi_chu_goc.splitlines():
+        if dong.startswith("[KHUNG_GIO]:"):
+            khung_gio = dong.replace(
+                "[KHUNG_GIO]:", "", 1
+            ).strip()
+
+        elif dong.startswith("[MA_SP]:"):
+            ma_sp = dong.replace(
+                "[MA_SP]:", "", 1
+            ).strip()
+
+        else:
+            cac_dong_con_lai.append(dong)
+
+    ghi_chu_khach = "\n".join(cac_dong_con_lai).strip()
+
+    # Lay thong tin khach hang
+    khach_hang = Customer.query.filter_by(
+        ma_kh=lich_hen.ma_kh
+    ).first()
+
+    # Lay thong tin mau ao dai
+    san_pham = None
+
+    if ma_sp:
+        san_pham = AoDaiProduct.query.filter_by(
+            ma_sp=ma_sp
+        ).first()
 
     return {
         "ma_lich_hen": lich_hen.ma_lich_hen,
         "ma_kh": lich_hen.ma_kh,
+
+        "ho_ten": (
+            khach_hang.ho_ten if khach_hang else ""
+        ),
+
+        "so_dien_thoai": (
+            khach_hang.so_dien_thoai if khach_hang else ""
+        ),
+
         "ngay_thu_do": lich_hen.ngay_thu_do.isoformat(),
+
+        "khung_gio": khung_gio,
+        "ma_sp": ma_sp,
+
+        "ten_sp": (
+            san_pham.ten_sp if san_pham else ""
+        ),
+
         "ngay_hen_giao_ao": (
             lich_hen.ngay_hen_giao_ao.isoformat()
             if lich_hen.ngay_hen_giao_ao else None
         ),
+
         "trang_thai": lich_hen.trang_thai,
-        "ghi_chu": lich_hen.ghi_chu
+        "ghi_chu": ghi_chu_khach
     }
 
 
@@ -2114,20 +2169,18 @@ def api_public_create_appointment():
         data = request.get_json(silent=True) or {}
 
         ho_ten = str(data.get("ho_ten") or "").strip()
-        so_dien_thoai = str(
-            data.get("so_dien_thoai") or ""
-        ).strip()
+        so_dien_thoai = str(data.get("so_dien_thoai") or "").strip()
         email = str(data.get("email") or "").strip()
-        ngay_thu_do_text = str(
-            data.get("ngay_thu_do") or ""
-        ).strip()
+        ngay_thu_do_text = str(data.get("ngay_thu_do") or "").strip()
+        khung_gio = str(data.get("khung_gio") or "").strip()
+        ma_sp = str(data.get("ma_sp") or "").strip()
         ghi_chu = str(data.get("ghi_chu") or "").strip()
 
         # 1. Kiem tra thong tin bat buoc
-        if not ho_ten or not so_dien_thoai or not ngay_thu_do_text:
+        if not ho_ten or not so_dien_thoai or not ngay_thu_do_text or not khung_gio:
             return jsonify({
                 "success": False,
-                "message": "Vui lòng nhập họ tên, số điện thoại và ngày thử đồ."
+                "message": "Vui lòng nhập họ tên, số điện thoại, ngày và khung giờ thử đồ."
             }), 400
 
         if len(ho_ten) > 120:
@@ -2149,13 +2202,31 @@ def api_public_create_appointment():
 
         # 3. Kiem tra email
         if email:
-            if len(email) > 120 or "@" not in email or "." not in email.split("@")[-1]:
+            if (
+                len(email) > 120
+                or "@" not in email
+                or "." not in email.split("@")[-1]
+            ):
                 return jsonify({
                     "success": False,
                     "message": "Email không hợp lệ."
                 }), 400
 
-        # 4. Kiem tra ngay thu do
+        # 4. Kiem tra khung gio
+        khung_gio_hop_le = {
+            "08:00 - 10:00",
+            "10:00 - 12:00",
+            "14:00 - 16:00",
+            "16:00 - 18:00"
+        }
+
+        if khung_gio not in khung_gio_hop_le:
+            return jsonify({
+                "success": False,
+                "message": "Khung giờ thử đồ không hợp lệ."
+            }), 400
+
+        # 5. Kiem tra ngay thu do
         ngay_thu_do = date.fromisoformat(ngay_thu_do_text)
 
         if ngay_thu_do < date.today():
@@ -2170,14 +2241,32 @@ def api_public_create_appointment():
                 "message": "Ghi chú không được vượt quá 500 ký tự."
             }), 400
 
-        # 5. Tim khach hang theo so dien thoai
+        # 6. Kiem tra mau ao dai neu khach hang da chon
+        san_pham = None
+
+        if ma_sp:
+            if len(ma_sp) > 50:
+                return jsonify({
+                    "success": False,
+                    "message": "Mã mẫu áo dài không hợp lệ."
+                }), 400
+
+            san_pham = AoDaiProduct.query.filter_by(
+                ma_sp=ma_sp
+            ).first()
+
+            if san_pham is None:
+                return jsonify({
+                    "success": False,
+                    "message": "Mẫu áo dài đã chọn không tồn tại."
+                }), 400
+
+        # 7. Tim khach hang theo so dien thoai
         khach_hang = Customer.query.filter_by(
             so_dien_thoai=so_dien_thoai
         ).first()
 
         khach_hang_moi = False
-
-        # 6. Neu chua co thi tao khach hang moi
         if khach_hang is None:
             ma_kh = generate_code(
                 "KH",
@@ -2198,19 +2287,70 @@ def api_public_create_appointment():
 
             khach_hang_moi = True
 
-        # 7. Tao ma lich hen rieng
+        # 7.1 Dong bo khach hang sang dbo.khach_hang
+        dich_vu_khach_hang = DichVuKhachHang()
+
+        khach_hang_legacy = (
+            dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
+                khach_hang.ma_kh
+            )
+        )
+
+        if khach_hang_legacy is None:
+            khach_hang_dong_bo = KhachHang(
+                ma_kh=khach_hang.ma_kh,
+                ho_ten=khach_hang.ho_ten,
+                so_dien_thoai=khach_hang.so_dien_thoai,
+                email=khach_hang.email,
+                dia_chi=khach_hang.dia_chi
+            )
+
+            dong_bo_thanh_cong, thong_bao_dong_bo = (
+                dich_vu_khach_hang.them_khach_hang(
+                    khach_hang_dong_bo
+                )
+            )
+
+            if not dong_bo_thanh_cong:
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "Không thể đồng bộ thông tin khách hàng: "
+                        + thong_bao_dong_bo
+                    )
+                }), 500
+        # 8. Luu thong tin khung gio va mau ao dai trong GhiChu
+        cac_dong_ghi_chu = [
+            f"[KHUNG_GIO]:{khung_gio}"
+        ]
+
+        if ma_sp:
+            cac_dong_ghi_chu.append(f"[MA_SP]:{ma_sp}")
+
+        if ghi_chu:
+            cac_dong_ghi_chu.append(ghi_chu)
+
+        ghi_chu_luu = "\n".join(cac_dong_ghi_chu)
+
+        if len(ghi_chu_luu) > 1000:
+            return jsonify({
+                "success": False,
+                "message": "Thông tin đặt lịch vượt quá giới hạn lưu trữ."
+            }), 400
+
+        # 9. Tao lich hen
         ma_lich_hen = datetime.utcnow().strftime(
             "LH%y%m%d%H%M%S%f"
         )
 
-        # 8. Tao lich hen cho khach hang
+
         lich_hen = LichHen(
             ma_lich_hen=ma_lich_hen,
             ma_kh=khach_hang.ma_kh,
             ngay_thu_do=ngay_thu_do,
             ngay_hen_giao_ao=None,
             trang_thai="Đã đặt",
-            ghi_chu=ghi_chu or None
+            ghi_chu=ghi_chu_luu
         )
 
         ket_qua, thong_bao = (
@@ -2232,7 +2372,14 @@ def api_public_create_appointment():
                 "ho_ten": khach_hang.ho_ten,
                 "so_dien_thoai": khach_hang.so_dien_thoai
             },
-            "appointment": lich_hen_to_dict(lich_hen)
+            "appointment": lich_hen_to_dict(lich_hen),
+            "product": (
+                {
+                    "ma_sp": san_pham.ma_sp,
+                    "ten_sp": san_pham.ten_sp
+                }
+                if san_pham else None
+            )
         }), 201
 
     except ValueError:
