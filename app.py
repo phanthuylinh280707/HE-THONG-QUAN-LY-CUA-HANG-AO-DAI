@@ -1047,30 +1047,56 @@ def api_get_orders():
 
     status = (request.args.get("status") or "").strip()
     q = (request.args.get("q") or request.args.get("keyword") or "").strip()
+    khach_hang_id_raw = (request.args.get("khach_hang_id") or "").strip()
     channel = (request.args.get("channel") or "").strip()
     from_date = (request.args.get("from_date") or "").strip()
     to_date = (request.args.get("to_date") or "").strip()
 
     query = Order.query
 
+    # Loc theo khach hang
+    if khach_hang_id_raw:
+        try:
+            khach_hang_id = int(khach_hang_id_raw)
+            if khach_hang_id <= 0:
+                raise ValueError
+        except ValueError:
+            return jsonify({
+                "success": False,
+                "message": "Mã khách hàng không hợp lệ."
+            }), 400
+
+        query = query.filter(Order.khach_hang_id == khach_hang_id)
+
+    # Loc theo trang thai don hang
     if status and status != "Tất cả":
         query = query.filter(Order.trang_thai == status)
 
+    # Loc theo kenh ban
     if channel:
         query = query.filter(Order.kenh_ban == channel)
 
-    if from_date:
-        start = datetime.strptime(from_date, "%Y-%m-%d")
-        query = query.filter(Order.ngay_dat >= start)
+    # Loc theo ngay bat dau
+    try:
+        if from_date:
+            start = datetime.strptime(from_date, "%Y-%m-%d")
+            query = query.filter(Order.ngay_dat >= start)
 
-    if to_date:
-        end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
-        query = query.filter(Order.ngay_dat < end)
+        if to_date:
+            end = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
+            query = query.filter(Order.ngay_dat < end)
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Ngày lọc không hợp lệ."
+        }), 400
 
+    # Tim kiem theo ma don, so dien thoai hoac ten khach hang
     if q:
         pattern = f"%{q}%"
         query = query.outerjoin(
-            Customer, Order.khach_hang_id == Customer.id
+            Customer,
+            Order.khach_hang_id == Customer.id
         ).filter(
             or_(
                 Order.ma_don_hang.ilike(pattern),
@@ -1081,6 +1107,7 @@ def api_get_orders():
 
     rows = query.order_by(Order.id.desc()).all()
 
+    # Dem so don dang cho xac nhan
     pending_count = Order.query.filter(
         Order.trang_thai == "Chờ xác nhận"
     ).count()
@@ -1970,13 +1997,28 @@ def lich_hen_to_dict(lich_hen):
 @app.get("/api/appointments")
 @permission_required("manage_customers")
 def api_get_appointments():
-
     ngay_loc = request.args.get("date")
-
+    ma_kh = (request.args.get("ma_kh") or "").strip()
     try:
+        if ma_kh:
+            ket_qua, danh_sach = (
+                dich_vu_lich_hen.lay_lich_hen_theo_ma_kh(ma_kh)
+            )
 
-        if ngay_loc:
+            if not ket_qua:
+                return jsonify({
+                    "success": False,
+                    "message": danh_sach
+                }), 400
 
+            if ngay_loc:
+                ngay_thu_do = date.fromisoformat(ngay_loc)
+                danh_sach = [
+                    lich_hen for lich_hen in danh_sach
+                    if lich_hen.ngay_thu_do == ngay_thu_do
+                ]
+
+        elif ngay_loc:
             ngay_thu_do = date.fromisoformat(ngay_loc)
 
             ket_qua, danh_sach = (
