@@ -5447,3 +5447,15 @@ body.drawer-open {
   font-size: 10.5px;
   font-weight: 700;
 }
+/* ===== TV4 - ORDERS & TRACKING UI POLISH START ===== */
+
+/* Khu vực tra cứu đơn hàng */
+#view-track {
+  --orders-primary: #2563eb;
+  --orders-primary-hover: #1d4ed8;
+  --orders-border: #e2e8f0;
+  --orders-surface: #f8fafc;
+  --orders-radius: 12px;
+}
+
+/* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
