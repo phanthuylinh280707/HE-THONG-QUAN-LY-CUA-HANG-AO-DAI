@@ -163,6 +163,31 @@ class KhoLichHen:
 
         return danh_sach
 
+    # Lay danh sach lich hen theo ma khach hang
+    def lay_lich_hen_theo_ma_kh(self, ma_kh):
+
+        cau_lenh = """
+            SELECT MaLichHen, MaKH, NgayThuDo,
+                   NgayHenGiaoAo, TrangThai, GhiChu
+            FROM dbo.APPOINTMENT
+            WHERE MaKH = ?
+            ORDER BY NgayThuDo DESC
+        """
+
+        with closing(self.ket_noi()) as ket_noi:
+
+            con_tro = ket_noi.cursor()
+            con_tro.execute(cau_lenh, (ma_kh,))
+
+            danh_sach = [
+                self.chuyen_doi_lich_hen(dong_du_lieu)
+                for dong_du_lieu in con_tro.fetchall()
+            ]
+
+            con_tro.close()
+
+        return danh_sach
+
     # Tim lich hen theo ma
     def tim_lich_hen_theo_ma(self, ma_lich_hen):
         if self._use_sqlalchemy():

@@ -106,10 +106,24 @@ class DichVuLichHen:
 
         return True, "Cap nhat lich hen thanh cong!"
 
-        # Lay danh sach lich hen
+    # Lay danh sach lich hen
     def lay_danh_sach_lich_hen(self):
 
         return self.kho_lich_hen.lay_danh_sach_lich_hen()
+    # Lay danh sach lich hen theo ma khach hang
+    def lay_lich_hen_theo_ma_kh(self, ma_kh):
+
+        if not isinstance(ma_kh, str):
+            return False, "Ma khach hang khong hop le!"
+
+        if not ma_kh.strip():
+            return False, "Ma khach hang khong duoc de trong!"
+
+        danh_sach = self.kho_lich_hen.lay_lich_hen_theo_ma_kh(
+            ma_kh.strip()
+        )
+
+        return True, danh_sach
 
     # Loc lich hen theo ngay
     def loc_lich_hen_theo_ngay(self, ngay_thu_do):
