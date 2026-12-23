@@ -318,7 +318,6 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 # =========================================================
 
 @ao_dai_image_bp.get("/api/products/images")
-@login_required
 def api_list_product_images():
     products = AoDaiProduct.query.order_by(AoDaiProduct.id.asc()).all()
     items = [
