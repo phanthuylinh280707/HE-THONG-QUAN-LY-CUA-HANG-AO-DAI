@@ -27,6 +27,7 @@ ROLE_PERMISSIONS = {
         "manage_customers",
         "manage_orders",
         "view_reports",
+        "view_profit",
     },
     "manager": {
         "manage_products",

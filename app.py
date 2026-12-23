@@ -929,19 +929,36 @@ def api_dashboard():
             reverse=True,
         )[:5]
 
-    return jsonify(
-        {
-            "success": True,
-            "role": current_user.role,
-            "can_view_reports": can_view_reports,
-            "kpi": kpi,
-            "revenue_by_day": revenue_by_day,
-            "daily_history": daily_history,
-            "revenue_by_month": revenue_by_month,
-            "top_products": top_products,
-            "alerts": alerts,
-        }
+    can_view_profit = (
+        current_user.role == "admin" and current_user.has_permission("view_profit")
     )
+    payload = {
+        "success": True,
+        "role": current_user.role,
+        "can_view_reports": can_view_reports,
+        "can_view_profit": can_view_profit,
+        "kpi": kpi,
+        "revenue_by_day": revenue_by_day,
+        "daily_history": daily_history,
+        "revenue_by_month": revenue_by_month,
+        "top_products": top_products,
+        "alerts": alerts,
+    }
+    if can_view_profit:
+        profit_report = _compute_profit_report()
+        profit_summary = profit_report["summary"]
+        kpi.update(
+            {
+                "estimated_cost": profit_summary["total_cost"],
+                "estimated_profit": profit_summary["profit"],
+                "completed_profit": profit_summary["completed_profit"],
+                "profit_margin": profit_summary["profit_margin"],
+                "products_without_cost": profit_summary["products_without_cost"],
+            }
+        )
+        payload["profit_summary"] = profit_summary
+        payload["profit_by_product"] = profit_report["by_product"]
+    return jsonify(payload)
 
 
 # =========================================================
@@ -1007,6 +1024,171 @@ def api_reports_channels():
         only_completed=only_completed,
     )
     return jsonify({"success": True, "data": result})
+
+
+def _compute_profit_report(from_date=None, to_date=None, only_completed=False):
+    """Tính báo cáo doanh thu, giá vốn ước tính và lợi nhuận (chỉ dành cho Admin)."""
+    products = AoDaiProduct.query.all()
+    product_map = {p.id: p for p in products}
+
+    receipt_totals = {}
+    for rec in StockReceipt.query.all():
+        qty = int(rec.so_luong_nhap or 0)
+        if qty <= 0:
+            continue
+        entry = receipt_totals.setdefault(rec.product_id, {"qty": 0, "total": 0.0})
+        entry["qty"] += qty
+        entry["total"] += float(rec.tong_tien or 0)
+
+    cost_map = {}
+    for p in products:
+        raw_cost = float(p.gia_nhap or 0)
+        if raw_cost > 0:
+            cost_map[p.id] = (raw_cost, "gia_nhap")
+        else:
+            rec_info = receipt_totals.get(p.id)
+            if rec_info and rec_info["qty"] > 0:
+                cost_map[p.id] = (rec_info["total"] / rec_info["qty"], "stock_receipt_avg")
+            else:
+                cost_map[p.id] = (0.0, "missing")
+
+    order_query = Order.query.filter(Order.trang_thai != "Đã hủy")
+    if only_completed:
+        order_query = order_query.filter(Order.trang_thai == "Hoàn thành")
+    if from_date is not None:
+        order_query = order_query.filter(
+            Order.ngay_dat >= datetime.combine(from_date, datetime.min.time())
+        )
+    if to_date is not None:
+        order_query = order_query.filter(
+            Order.ngay_dat < datetime.combine(to_date + timedelta(days=1), datetime.min.time())
+        )
+    orders = order_query.all()
+
+    order_ids = [o.id for o in orders]
+    items_by_order = {}
+    if order_ids:
+        for it in OrderItem.query.filter(OrderItem.order_id.in_(order_ids)).all():
+            items_by_order.setdefault(it.order_id, []).append(it)
+
+    revenue = 0.0
+    total_discount = 0.0
+    total_cost = 0.0
+    completed_revenue = 0.0
+    completed_cost = 0.0
+    completed_order_count = 0
+    by_product_map = {}
+
+    for o in orders:
+        o_rev = float(o.thanh_toan or 0)
+        o_discount = float(o.giam_gia or 0)
+        revenue += o_rev
+        total_discount += o_discount
+
+        o_cost = 0.0
+        for it in items_by_order.get(o.id, []):
+            qty = int(it.so_luong or 0)
+            if qty <= 0:
+                continue
+            unit_cost, cost_source = cost_map.get(it.product_id, (0.0, "missing"))
+            line_cost = unit_cost * qty
+            line_rev = float(
+                it.thanh_tien
+                if it.thanh_tien is not None
+                else float(it.don_gia or 0) * qty
+            )
+            o_cost += line_cost
+
+            prod = product_map.get(it.product_id)
+            row = by_product_map.setdefault(
+                it.product_id,
+                {
+                    "product_id": it.product_id,
+                    "ma_sp": prod.ma_sp if prod else f"SP{it.product_id}",
+                    "ten_sp": prod.ten_sp if prod else "Sản phẩm đã xóa",
+                    "so_luong": 0,
+                    "doanh_thu": 0.0,
+                    "gia_von": 0.0,
+                    "don_gia_von": round(unit_cost, 2),
+                    "has_cost": unit_cost > 0,
+                    "cost_source": cost_source,
+                },
+            )
+            row["so_luong"] += qty
+            row["doanh_thu"] += line_rev
+            row["gia_von"] += line_cost
+
+        total_cost += o_cost
+        if o.trang_thai == "Hoàn thành":
+            completed_order_count += 1
+            completed_revenue += o_rev
+            completed_cost += o_cost
+
+    revenue = round(revenue, 2)
+    total_discount = round(total_discount, 2)
+    total_cost = round(total_cost, 2)
+    profit = round(revenue - total_cost, 2)
+    completed_revenue = round(completed_revenue, 2)
+    completed_cost = round(completed_cost, 2)
+    completed_profit = round(completed_revenue - completed_cost, 2)
+    profit_margin = round((profit / revenue) * 100, 1) if revenue > 0 else 0.0
+
+    by_product = []
+    for row in by_product_map.values():
+        row_rev = round(row["doanh_thu"], 2)
+        row_cost = round(row["gia_von"], 2)
+        row_profit = round(row_rev - row_cost, 2)
+        row_margin = round((row_profit / row_rev) * 100, 1) if row_rev > 0 else 0.0
+        by_product.append(
+            {
+                **row,
+                "doanh_thu": row_rev,
+                "gia_von": row_cost,
+                "loi_nhuan": row_profit,
+                "bien_loi_nhuan": row_margin,
+            }
+        )
+
+    by_product.sort(key=lambda item: (-item["loi_nhuan"], -item["doanh_thu"]))
+    products_without_cost = sum(1 for item in by_product if not item["has_cost"])
+
+    return {
+        "summary": {
+            "revenue": revenue,
+            "completed_revenue": completed_revenue,
+            "total_cost": total_cost,
+            "completed_cost": completed_cost,
+            "profit": profit,
+            "completed_profit": completed_profit,
+            "profit_margin": profit_margin,
+            "total_discount": total_discount,
+            "order_count": len(orders),
+            "completed_order_count": completed_order_count,
+            "products_without_cost": products_without_cost,
+        },
+        "by_product": by_product,
+    }
+
+
+@app.get("/api/reports/profit")
+@permission_required("view_profit")
+def api_reports_profit():
+    """Báo cáo lợi nhuận ước tính — chỉ tài khoản Admin mới được phép xem."""
+    if current_user.role != "admin":
+        return jsonify({"success": False, "message": "Chỉ Admin mới được xem báo cáo lợi nhuận."}), 403
+
+    from_date = _parse_query_date(request.args.get("from_date"))
+    to_date = _parse_query_date(request.args.get("to_date"))
+    if from_date and to_date and from_date > to_date:
+        return jsonify({"success": False, "message": "Từ ngày phải nhỏ hơn hoặc bằng Đến ngày."}), 400
+    only_completed = (request.args.get("only_completed") or "").strip().lower() == "true"
+
+    report = _compute_profit_report(
+        from_date=from_date,
+        to_date=to_date,
+        only_completed=only_completed,
+    )
+    return jsonify({"success": True, **report})
 
 
 @app.get("/api/reports/top-products")

@@ -2970,6 +2970,7 @@ document.getElementById("adminLoginForm").addEventListener("submit", async (e) =
 async function adminLogout() {
   await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   currentUser = null;
+  if (typeof clearAdminProfitUI === "function") clearAdminProfitUI();
   document.getElementById("adminAppBox").style.display = "none";
   document.getElementById("adminLoginBox").style.display = "block";
   showToast("Đã đăng xuất quản trị.");
@@ -3087,11 +3088,163 @@ async function refreshAdminData() {
 }
 
 // ==================== ADMIN DASHBOARD ====================
+function clearAdminProfitUI() {
+  const kpiCard = document.getElementById("kpiProfitCard");
+  const section = document.getElementById("adminProfitSection");
+  if (kpiCard) kpiCard.style.display = "none";
+  if (section) section.style.display = "none";
+  const kpiVal = document.getElementById("kpiProfit");
+  const kpiSub = document.getElementById("kpiProfitSub");
+  const summaryEl = document.getElementById("profitSummaryCards");
+  const noticeEl = document.getElementById("profitCostNotice");
+  const bodyEl = document.getElementById("profitProductsBody");
+  if (kpiVal) kpiVal.textContent = "0 đ";
+  if (kpiSub) kpiSub.textContent = "";
+  if (summaryEl) summaryEl.innerHTML = "";
+  if (noticeEl) {
+    noticeEl.style.display = "none";
+    noticeEl.textContent = "";
+  }
+  if (bodyEl) {
+    bodyEl.innerHTML = `<tr><td colspan="7" class="muted center">Chưa có dữ liệu lợi nhuận.</td></tr>`;
+  }
+}
+
+function renderAdminProfitReportData(summary = {}, byProduct = [], updateKpiCard = true) {
+  const isAdmin = currentUser?.role === "admin" && hasPerm("view_profit");
+  if (!isAdmin) {
+    clearAdminProfitUI();
+    return;
+  }
+
+  const profit = Number(summary.profit || 0);
+  const cost = Number(summary.total_cost || 0);
+  const margin = Number(summary.profit_margin || 0);
+
+  const kpiCard = document.getElementById("kpiProfitCard");
+  if (updateKpiCard && kpiCard) {
+    kpiCard.style.display = "";
+    const kpiVal = document.getElementById("kpiProfit");
+    const kpiSub = document.getElementById("kpiProfitSub");
+    if (kpiVal) {
+      kpiVal.textContent = fmtMoney(profit);
+      kpiVal.className = `kpi-value ${profit < 0 ? "profit-negative" : ""}`;
+    }
+    if (kpiSub) {
+      kpiSub.textContent = `Biên LN: ${margin.toFixed(1)}% • Giá vốn: ${fmtMoney(cost)}`;
+    }
+  }
+
+  const section = document.getElementById("adminProfitSection");
+  if (section) section.style.display = "block";
+
+  const summaryEl = document.getElementById("profitSummaryCards");
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="profit-mini-card">
+        <div class="profit-mini-label">Doanh thu đơn hàng</div>
+        <div class="profit-mini-value">${fmtMoney(summary.revenue || 0)}</div>
+        <div class="profit-mini-sub">${summary.order_count || 0} đơn (${summary.completed_order_count || 0} hoàn thành)</div>
+      </div>
+      <div class="profit-mini-card">
+        <div class="profit-mini-label">Giá vốn ước tính</div>
+        <div class="profit-mini-value">${fmtMoney(cost)}</div>
+        <div class="profit-mini-sub">Đơn hoàn thành: ${fmtMoney(summary.completed_cost || 0)}</div>
+      </div>
+      <div class="profit-mini-card profit-highlight">
+        <div class="profit-mini-label">Lợi nhuận ước tính</div>
+        <div class="profit-mini-value ${profit < 0 ? "negative" : ""}">${fmtMoney(profit)}</div>
+        <div class="profit-mini-sub">Đơn hoàn thành: ${fmtMoney(summary.completed_profit || 0)}</div>
+      </div>
+      <div class="profit-mini-card">
+        <div class="profit-mini-label">Biên lợi nhuận</div>
+        <div class="profit-mini-value">${margin.toFixed(1)}%</div>
+        <div class="profit-mini-sub">Giảm giá/CK: ${fmtMoney(summary.total_discount || 0)}</div>
+      </div>
+    `;
+  }
+
+  const noticeEl = document.getElementById("profitCostNotice");
+  const missingCount = Number(summary.products_without_cost || 0);
+  if (noticeEl) {
+    if (missingCount > 0) {
+      noticeEl.style.display = "block";
+      noticeEl.textContent = `⚠️ Có ${missingCount} sản phẩm đã bán chưa có giá nhập (đang tính giá vốn = 0 đ). Vui lòng cập nhật Giá nhập trong tab Sản phẩm hoặc tạo Phiếu nhập kho để số liệu chính xác hơn.`;
+    } else {
+      noticeEl.style.display = "none";
+      noticeEl.textContent = "";
+    }
+  }
+
+  const bodyEl = document.getElementById("profitProductsBody");
+  if (bodyEl) {
+    if (!byProduct.length) {
+      bodyEl.innerHTML = `<tr><td colspan="7" class="muted center">Không có dữ liệu bán hàng trong khoảng lọc đã chọn.</td></tr>`;
+    } else {
+      bodyEl.innerHTML = byProduct
+        .map((item) => {
+          const itemProfit = Number(item.loi_nhuan || 0);
+          const itemMargin = Number(item.bien_loi_nhuan || 0);
+          const costNote = item.has_cost
+            ? ""
+            : `<span class="profit-missing-cost">Chưa có giá nhập</span>`;
+          return `
+            <tr>
+              <td><strong>${escapeHtml(item.ma_sp || "")}</strong></td>
+              <td>${escapeHtml(item.ten_sp || "")}${costNote}</td>
+              <td class="right">${Number(item.so_luong || 0)}</td>
+              <td class="right">${fmtMoney(item.doanh_thu || 0)}</td>
+              <td class="right">${fmtMoney(item.gia_von || 0)}</td>
+              <td class="right ${itemProfit < 0 ? "profit-negative" : "profit-positive"}">${fmtMoney(itemProfit)}</td>
+              <td class="right">${itemMargin.toFixed(1)}%</td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+  }
+}
+
+async function loadAdminProfitReport() {
+  if (currentUser?.role !== "admin" || !hasPerm("view_profit")) {
+    clearAdminProfitUI();
+    return;
+  }
+  const fromDate = document.getElementById("profitFromDate")?.value || "";
+  const toDate = document.getElementById("profitToDate")?.value || "";
+  const onlyCompleted = Boolean(document.getElementById("profitOnlyCompleted")?.checked);
+  if (fromDate && toDate && fromDate > toDate) {
+    showToast("Từ ngày phải nhỏ hơn hoặc bằng Đến ngày.", true);
+    return;
+  }
+  const params = new URLSearchParams();
+  if (fromDate) params.set("from_date", fromDate);
+  if (toDate) params.set("to_date", toDate);
+  if (onlyCompleted) params.set("only_completed", "true");
+  try {
+    const res = await apiFetch(`/api/reports/profit?${params.toString()}`);
+    renderAdminProfitReportData(res.summary || {}, res.by_product || [], false);
+  } catch (err) {
+    showToast(err.message || "Không thể tải báo cáo lợi nhuận.", true);
+  }
+}
+
+function resetAdminProfitFilter() {
+  const fromEl = document.getElementById("profitFromDate");
+  const toEl = document.getElementById("profitToDate");
+  const completedEl = document.getElementById("profitOnlyCompleted");
+  if (fromEl) fromEl.value = "";
+  if (toEl) toEl.value = "";
+  if (completedEl) completedEl.checked = false;
+  loadAdminProfitReport();
+}
+
 async function loadDashboard() {
   try {
     const data = await apiFetch("/api/dashboard");
     const k = data.kpi || {};
     const canReports = Boolean(data.can_view_reports);
+    const canProfit = Boolean(data.can_view_profit && currentUser?.role === "admin");
 
     const revSec = document.getElementById("revenueDashboardSection");
     const staffSec = document.getElementById("staffDashboardSection");
@@ -3135,6 +3288,16 @@ async function loadDashboard() {
 
       const avgEl = document.getElementById("kpiAvgOrder");
       if (avgEl) avgEl.textContent = `TB/đơn: ${fmtMoney(k.avg_order_value || 0)}`;
+
+      if (canProfit && data.profit_summary) {
+        renderAdminProfitReportData(
+          data.profit_summary,
+          data.profit_by_product || [],
+          true
+        );
+      } else {
+        clearAdminProfitUI();
+      }
 
       renderRevenueChart(data.revenue_by_day || [], k);
       renderTopProductsTable(data.top_products || []);

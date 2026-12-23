@@ -1021,5 +1021,177 @@ def test_add_aodai_tab_and_standalone_page_drag_drop_compress_and_card_preview(c
             them_anh_ao_dai._should_use_inline_db_images = orig_flag
 
 
+def test_admin_only_profit_report_and_dashboard_visibility(client):
+    from datetime import datetime, timezone
+    from models import AoDaiProduct, Customer, Order, OrderItem, User
+
+    # 1. Chưa đăng nhập -> 401
+    assert client.get("/api/reports/profit").status_code == 401
+
+    # 2. Tạo tài khoản manager (có view_reports nhưng KHÔNG có view_profit) & dữ liệu đơn hàng mẫu
+    with aodai_app.app.app_context():
+        mgr = User(
+            username="manager_profit_test",
+            full_name="Quản Lý Test",
+            role="manager",
+            is_active_account=True,
+        )
+        mgr.set_password("Manager@123")
+        db.session.add(mgr)
+
+        prod = AoDaiProduct.query.filter_by(ma_sp="AD001").first()
+        assert prod is not None
+        prod.gia_nhap = 500000
+
+        cust = Customer.query.first()
+        assert cust is not None
+
+        order_done = Order(
+            ma_don_hang="DH_PROFIT_1",
+            khach_hang_id=cust.id,
+            kenh_ban="Tại quầy",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112223",
+            trang_thai="Hoàn thành",
+            tong_tien=1500000,
+            giam_gia=100000,
+            phi_ship=0,
+            thanh_toan=1400000,
+            ngay_dat=datetime(2026, 5, 10, 10, 0, tzinfo=timezone.utc),
+        )
+        order_pending = Order(
+            ma_don_hang="DH_PROFIT_2",
+            khach_hang_id=cust.id,
+            kenh_ban="Online",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112224",
+            trang_thai="Chờ xác nhận",
+            tong_tien=1500000,
+            giam_gia=0,
+            phi_ship=0,
+            thanh_toan=1500000,
+            ngay_dat=datetime(2026, 5, 11, 10, 0, tzinfo=timezone.utc),
+        )
+        order_cancelled = Order(
+            ma_don_hang="DH_PROFIT_CANCEL",
+            khach_hang_id=cust.id,
+            kenh_ban="Online",
+            dia_chi_giao="123 Lê Lợi, Q1",
+            so_dien_thoai_nhan="0901112225",
+            trang_thai="Đã hủy",
+            tong_tien=1500000,
+            giam_gia=0,
+            phi_ship=0,
+            thanh_toan=1500000,
+            ngay_dat=datetime(2026, 5, 12, 10, 0, tzinfo=timezone.utc),
+        )
+        db.session.add_all([order_done, order_pending, order_cancelled])
+        db.session.flush()
+        db.session.add_all(
+            [
+                OrderItem(
+                    order_id=order_done.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+                OrderItem(
+                    order_id=order_pending.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+                OrderItem(
+                    order_id=order_cancelled.id,
+                    product_id=prod.id,
+                    ma_sp=prod.ma_sp,
+                    ten_sp=prod.ten_sp,
+                    so_luong=1,
+                    don_gia=1500000,
+                    thanh_tien=1500000,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    # 3. Nhân viên (employee): bị chặn 403 và dashboard không lộ dữ liệu lợi nhuận
+    assert client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"}).status_code == 200
+    assert client.get("/api/reports/profit").status_code == 403
+    staff_dash = client.get("/api/dashboard").get_json()
+    assert staff_dash["can_view_profit"] is False
+    assert "profit_summary" not in staff_dash
+    assert "profit_by_product" not in staff_dash
+    assert "estimated_profit" not in staff_dash["kpi"]
+    assert "estimated_cost" not in staff_dash["kpi"]
+
+    # 4. Quản lý (manager - có view_reports): xem được doanh thu nhưng KHÔNG xem được lợi nhuận
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "manager_profit_test", "password": "Manager@123"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/reports/profit").status_code == 403
+    mgr_dash = client.get("/api/dashboard").get_json()
+    assert mgr_dash["can_view_reports"] is True
+    assert mgr_dash["can_view_profit"] is False
+    assert "profit_summary" not in mgr_dash
+    assert "profit_by_product" not in mgr_dash
+    assert "estimated_profit" not in mgr_dash["kpi"]
+    assert "estimated_cost" not in mgr_dash["kpi"]
+
+    # 5. Admin: xem được cả dashboard profit lẫn /api/reports/profit & lọc ngày/trạng thái
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"}).status_code == 200
+    adm_dash = client.get("/api/dashboard").get_json()
+    assert adm_dash["can_view_profit"] is True
+    assert "profit_summary" in adm_dash
+    assert "profit_by_product" in adm_dash
+    assert adm_dash["kpi"]["estimated_profit"] == adm_dash["profit_summary"]["profit"]
+    assert adm_dash["profit_summary"]["profit"] == pytest.approx(
+        adm_dash["profit_summary"]["revenue"] - adm_dash["profit_summary"]["total_cost"],
+        rel=1e-6,
+    )
+
+    rep_res = client.get("/api/reports/profit?from_date=2026-05-01&to_date=2026-05-31")
+    assert rep_res.status_code == 200
+    rep = rep_res.get_json()
+    assert rep["summary"]["revenue"] == pytest.approx(2900000.0)
+    assert rep["summary"]["total_cost"] == pytest.approx(1000000.0)
+    assert rep["summary"]["profit"] == pytest.approx(1900000.0)
+    assert rep["summary"]["order_count"] == 2
+    assert rep["summary"]["completed_order_count"] == 1
+    assert rep["summary"]["completed_profit"] == pytest.approx(900000.0)
+
+    rep_done = client.get("/api/reports/profit?from_date=2026-05-01&to_date=2026-05-31&only_completed=true").get_json()
+    assert rep_done["summary"]["revenue"] == pytest.approx(1400000.0)
+    assert rep_done["summary"]["total_cost"] == pytest.approx(500000.0)
+    assert rep_done["summary"]["profit"] == pytest.approx(900000.0)
+
+    bad_range = client.get("/api/reports/profit?from_date=2026-06-01&to_date=2026-05-01")
+    assert bad_range.status_code == 400
+
+    # 6. Kiểm tra UI assets cho card & bảng lợi nhuận chỉ Admin
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in ('id="kpiProfitCard"', 'id="adminProfitSection"', 'id="profitProductsBody"'):
+        assert snippet in home_html
+    assert "Chỉ Admin" not in home_html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for fn_name in ("clearAdminProfitUI", "renderAdminProfitReportData", "loadAdminProfitReport", "resetAdminProfitFilter"):
+        assert fn_name in js_text
+
+    css_text = client.get("/static/css/style.css").get_data(as_text=True)
+    for cls_name in (".kpi-profit-card", ".admin-profit-panel", ".profit-mini-grid"):
+        assert cls_name in css_text
+
+
+
 
 
