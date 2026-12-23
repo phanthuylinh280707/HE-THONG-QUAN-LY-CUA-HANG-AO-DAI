@@ -5965,4 +5965,80 @@ body.drawer-open {
     white-space: nowrap;
   }
 }
+/* Commit 10 - Invoice print UI polish */
+#printInvoiceArea {
+  display: none;
+}
+
+#printInvoiceArea .invoice-print {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 32px;
+  background: #fff;
+  color: #222;
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+#printInvoiceArea .invoice-print h1,
+#printInvoiceArea .invoice-print h2,
+#printInvoiceArea .invoice-print h3 {
+  margin: 0 0 16px;
+  color: #7b2638;
+  text-align: center;
+}
+
+#printInvoiceArea .invoice-print table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 20px 0;
+}
+
+#printInvoiceArea .invoice-print th,
+#printInvoiceArea .invoice-print td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+}
+
+#printInvoiceArea .invoice-print th {
+  background: #f8f3f0;
+  color: #7b2638;
+  font-weight: 600;
+}
+
+#printInvoiceArea .invoice-print .invoice-total {
+  margin-top: 20px;
+  text-align: right;
+  font-size: 18px;
+  font-weight: 700;
+  color: #7b2638;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #printInvoiceArea,
+  #printInvoiceArea * {
+    visibility: visible;
+  }
+
+  #printInvoiceArea {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #fff;
+  }
+
+  #printInvoiceArea .invoice-print {
+    max-width: none;
+    padding: 12mm;
+    box-shadow: none;
+  }
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
