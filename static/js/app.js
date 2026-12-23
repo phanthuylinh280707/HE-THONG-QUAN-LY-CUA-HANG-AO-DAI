@@ -6440,10 +6440,6 @@ function resetAddAoDaiTabForm() {
   _setAddAoDaiPreviewSrc("");
 }
 
-const adminAddAoDaiForm = document.getElementById("adminAddAoDaiForm");
-
-if (adminAddAoDaiForm) {
-  adminAddAoDaiForm.addEventListener("submit", async (e) => {
 function buildHomepageProductCardPreviewHtml(p) {
   const stock = Number(p.so_luong_ton ?? 10);
   const threshold = Number(p.nguong_toi_thieu ?? 5);
@@ -6550,7 +6546,9 @@ function previewHomepageCardForProduct(prodId) {
   });
 }
 
-document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e) => {
+const adminAddAoDaiForm = document.getElementById("adminAddAoDaiForm");
+if (adminAddAoDaiForm) {
+  adminAddAoDaiForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = document.getElementById("aaSubmitBtn");
   btn.disabled = true;
@@ -6611,7 +6609,7 @@ document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e
     loadStoreProducts();
   } catch (err) {
     showToast(err.message, "error");
-    } finally {
+  } finally {
     btn.disabled = false;
     btn.textContent = "✅ Thêm bộ Áo Dài mới";
   }

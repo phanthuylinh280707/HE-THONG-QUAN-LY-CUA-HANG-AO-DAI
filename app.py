@@ -2469,38 +2469,39 @@ def api_public_create_appointment():
 
             khach_hang_moi = True
 
-        # 7.1 Dong bo khach hang sang dbo.khach_hang
-        dich_vu_khach_hang = DichVuKhachHang()
+        # 7.1 Dong bo khach hang sang dbo.khach_hang (chi khi dung SQL Server legacy)
+        if not dich_vu_lich_hen.kho_lich_hen._use_sqlalchemy():
+            dich_vu_khach_hang = DichVuKhachHang()
 
-        khach_hang_legacy = (
-            dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
-                khach_hang.ma_kh
-            )
-        )
-
-        if khach_hang_legacy is None:
-            khach_hang_dong_bo = KhachHang(
-                ma_kh=khach_hang.ma_kh,
-                ho_ten=khach_hang.ho_ten,
-                so_dien_thoai=khach_hang.so_dien_thoai,
-                email=khach_hang.email,
-                dia_chi=khach_hang.dia_chi
-            )
-
-            dong_bo_thanh_cong, thong_bao_dong_bo = (
-                dich_vu_khach_hang.them_khach_hang(
-                    khach_hang_dong_bo
+            khach_hang_legacy = (
+                dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
+                    khach_hang.ma_kh
                 )
             )
 
-            if not dong_bo_thanh_cong:
-                return jsonify({
-                    "success": False,
-                    "message": (
-                        "Không thể đồng bộ thông tin khách hàng: "
-                        + thong_bao_dong_bo
+            if khach_hang_legacy is None:
+                khach_hang_dong_bo = KhachHang(
+                    ma_kh=khach_hang.ma_kh,
+                    ho_ten=khach_hang.ho_ten,
+                    so_dien_thoai=khach_hang.so_dien_thoai,
+                    email=khach_hang.email,
+                    dia_chi=khach_hang.dia_chi
+                )
+
+                dong_bo_thanh_cong, thong_bao_dong_bo = (
+                    dich_vu_khach_hang.them_khach_hang(
+                        khach_hang_dong_bo
                     )
-                }), 500
+                )
+
+                if not dong_bo_thanh_cong:
+                    return jsonify({
+                        "success": False,
+                        "message": (
+                            "Không thể đồng bộ thông tin khách hàng: "
+                            + thong_bao_dong_bo
+                        )
+                    }), 500
         # 8. Luu thong tin khung gio va mau ao dai trong GhiChu
         cac_dong_ghi_chu = [
             f"[KHUNG_GIO]:{khung_gio}"
