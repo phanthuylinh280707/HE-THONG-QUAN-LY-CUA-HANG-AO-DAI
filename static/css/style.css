@@ -649,6 +649,7 @@ body {
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   transition: color 0.15s ease;
@@ -682,6 +683,7 @@ body {
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -3525,7 +3527,7 @@ body.drawer-open {
 
 .folder-progress-stats {
   margin-top: 6px;
-
+}
 
 /* ==================== [TV2 CHECKOUT] SLIDE-OVER CART, 2-COL MODAL, VIETQR & VOUCHER PROGRESS ==================== */
 .freeship-progress-card {
