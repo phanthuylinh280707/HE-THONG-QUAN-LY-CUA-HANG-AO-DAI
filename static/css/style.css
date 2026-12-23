@@ -5750,4 +5750,54 @@ body.drawer-open {
     flex: 1;
   }
 }
+/* Commit 7 - POS product list */
+#posOrderModal #posOrderItemsBody tr {
+  transition: background 0.18s ease;
+}
+
+#posOrderModal #posOrderItemsBody tr:hover {
+  background: var(--cream, #faf7f2);
+}
+
+#posOrderModal #posOrderItemsBody td {
+  padding: 12px 10px;
+}
+
+#posOrderModal .pos-prod-select {
+  min-width: 220px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#posOrderModal .pos-qty-input {
+  min-width: 70px;
+  text-align: center;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+#posOrderModal .pos-line-total {
+  font-weight: 700;
+  color: var(--crimson);
+  white-space: nowrap;
+}
+
+#posOrderModal #posOrderItemsBody .btn-danger {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+
+#posOrderModal #posOrderItemsBody select,
+#posOrderModal #posOrderItemsBody input {
+  min-height: 40px;
+}
+
+#posOrderModal #posOrderItemsBody select:focus,
+#posOrderModal #posOrderItemsBody input:focus {
+  border-color: var(--crimson);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(153, 27, 27, 0.08);
+}
 /* ===== TV4 - ORDERS & TRACKING UI POLISH END ===== */
