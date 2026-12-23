@@ -513,7 +513,6 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
-
 class RevenueSummary(db.Model):
     """Luu tru tong hop doanh thu theo ngay va thang."""
 
@@ -628,9 +627,8 @@ class OrderStatusHistory(db.Model):
             )
         }
 
-
 class Appointment(db.Model):
-    """L?ch h?n ?o v? th? ?o d?i c?a kh?ch h?ng (SQLite / PostgreSQL / SQL Server)."""
+    """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
 
     __tablename__ = "app_lich_hen"
 
@@ -639,7 +637,7 @@ class Appointment(db.Model):
     ma_kh = db.Column(db.String(30), nullable=False, index=True)
     ngay_thu_do = db.Column(db.Date, nullable=False, index=True)
     ngay_hen_giao_ao = db.Column(db.Date, nullable=True)
-    trang_thai = db.Column(db.Unicode(40), nullable=False, default="?? ??t")
+    trang_thai = db.Column(db.Unicode(40), nullable=False, default="Đã đặt")
     ghi_chu = db.Column(db.Unicode(500), nullable=True)
     created_at = db.Column(
         db.DateTime,
@@ -652,15 +650,15 @@ BANNER_THEMES = ("theme-tet", "theme-wedding", "theme-heritage")
 
 
 class HeroBanner(db.Model):
-    """L?u tr? c?c c?nh (slide) v? h?nh ?nh Hero Banner tr?n trang ch?."""
+    """Lưu trữ các cảnh (slide) và hình ảnh Hero Banner trên trang chủ."""
 
     __tablename__ = "banner_slides"
 
     id = db.Column(db.Integer, primary_key=True)
-    badge = db.Column(db.Unicode(100), nullable=False, default="?? B? S?u T?p M?i")
+    badge = db.Column(db.Unicode(100), nullable=False, default="🌸 Bộ Sưu Tập Mới")
     title = db.Column(db.Unicode(180), nullable=False)
     description = db.Column(db.Unicode(500), nullable=False, default="")
-    cta_label = db.Column(db.Unicode(80), nullable=False, default="Kh?m ph? ngay ?")
+    cta_label = db.Column(db.Unicode(80), nullable=False, default="Khám phá ngay →")
     cta_category = db.Column(db.Unicode(80), nullable=False, default="")
     theme = db.Column(db.String(30), nullable=False, default="theme-tet")
     image_url = db.Column(db.Text, nullable=True)
