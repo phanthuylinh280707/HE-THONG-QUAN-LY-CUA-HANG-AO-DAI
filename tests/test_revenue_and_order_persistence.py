@@ -146,3 +146,9 @@ def test_safe_revenue_amount_edge_cases():
     assert _safe_revenue_amount(True) == 0.0
     assert _safe_revenue_amount(-500) == 0.0
     assert _safe_revenue_amount("125000.5") == 125000.5
+def test_safe_revenue_amount_invalid_inputs():
+    from revenue_service import _safe_revenue_amount
+    assert _safe_revenue_amount("abc") == 0.0
+    assert _safe_revenue_amount(float("nan")) == 0.0
+    assert _safe_revenue_amount(float("inf")) == 0.0
+    assert _safe_revenue_amount(float("-inf")) == 0.0
