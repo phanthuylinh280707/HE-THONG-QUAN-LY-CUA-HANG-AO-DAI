@@ -11,4 +11,4 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: DATABASE_URL
-        value: sqlite:///quan_ly_cua_hang_ao_dai_v2.db
+        sync: false  # Gắn PostgreSQL URL (Neon / Supabase / Render PostgreSQL) trên Dashboard để lưu sản phẩm & ảnh vĩnh viễn

@@ -3026,6 +3026,11 @@ async function adminLogout() {
   await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   currentUser = null;
   if (typeof clearAdminProfitUI === "function") clearAdminProfitUI();
+  const storageBanner = document.getElementById("storagePersistenceBanner");
+  if (storageBanner) {
+    storageBanner.style.display = "none";
+    storageBanner.innerHTML = "";
+  }
   document.getElementById("adminAppBox").style.display = "none";
   document.getElementById("adminLoginBox").style.display = "block";
   showToast("Đã đăng xuất quản trị.");
@@ -3294,9 +3299,37 @@ function resetAdminProfitFilter() {
   loadAdminProfitReport();
 }
 
+function renderStoragePersistenceBanner(status) {
+  const el = document.getElementById("storagePersistenceBanner");
+  if (!el || !status) return;
+  el.style.display = "flex";
+  el.classList.remove("is-ephemeral", "is-persistent");
+  if (status.is_ephemeral_cloud) {
+    el.classList.add("is-ephemeral");
+    el.innerHTML = `
+      <span>⚠️</span>
+      <div>
+        <strong>Đang dùng SQLite tạm thời trên Cloud (${escapeHtml(status.db_label || "SQLite")})</strong> —
+        ${escapeHtml(status.message || "")}
+      </div>
+    `;
+  } else {
+    el.classList.add("is-persistent");
+    el.innerHTML = `
+      <span>✅</span>
+      <div>
+        <strong>Lưu trữ bền vững: ${escapeHtml(status.db_label || "")}</strong> •
+        Chế độ ảnh: <strong>${escapeHtml(status.image_mode_label || "Database")}</strong> —
+        ${escapeHtml(status.message || "")}
+      </div>
+    `;
+  }
+}
+
 async function loadDashboard() {
   try {
     const data = await apiFetch("/api/dashboard");
+    renderStoragePersistenceBanner(data.storage_status);
     const k = data.kpi || {};
     const canReports = Boolean(data.can_view_reports);
     const canProfit = Boolean(data.can_view_profit && currentUser?.role === "admin");

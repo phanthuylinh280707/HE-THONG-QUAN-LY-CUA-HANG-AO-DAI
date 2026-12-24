@@ -58,19 +58,12 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 
 
 def _should_use_inline_db_images() -> bool:
-    """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
-    db_uri = (
-        (current_app.config.get("SQLALCHEMY_DATABASE_URI") or "")
-        if has_app_context()
-        else ""
-    )
-    is_cloud_or_pg = (
-        os.name != "nt"
-        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql"))
-        or db_uri.startswith("postgresql")
-    )
-    is_testing = bool(has_app_context() and current_app.config.get("TESTING"))
-    return is_cloud_or_pg and not is_testing
+    """Lưu ảnh dạng Data URL trực tiếp vào DB ở mọi môi trường thật để sản phẩm & ảnh bền vững."""
+    if has_app_context() and current_app.config.get("TESTING"):
+        return False
+    if os.environ.get("AODAI_DISK_IMAGES", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return True
 
 ao_dai_image_bp = Blueprint("ao_dai_image_manager", __name__)
 
@@ -197,13 +190,18 @@ def assign_image_from_source(product: AoDaiProduct, source: str) -> str:
     if local_path.stat().st_size > MAX_UPLOAD_BYTES:
         raise ValueError("Dung lượng file ảnh vượt quá 2MB.")
 
-    _ensure_upload_dir()
-    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
-    unique_name = f"{safe_code}_{uuid.uuid4().hex[:8]}{local_path.suffix.lower()}"
-    shutil.copy2(local_path, UPLOAD_DIR / unique_name)
+    if _should_use_inline_db_images():
+        mime = IMAGE_MIME_MAP.get(local_path.suffix.lower(), "image/jpeg")
+        b64 = base64.b64encode(local_path.read_bytes()).decode("ascii")
+        new_url = f"data:{mime};base64,{b64}"
+    else:
+        _ensure_upload_dir()
+        safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
+        unique_name = f"{safe_code}_{uuid.uuid4().hex[:8]}{local_path.suffix.lower()}"
+        shutil.copy2(local_path, UPLOAD_DIR / unique_name)
+        new_url = f"/static/images/aodai/{unique_name}"
 
     old_url = product.image_url
-    new_url = f"/static/images/aodai/{unique_name}"
     product.image_url = new_url
     db.session.commit()
     if old_url != new_url:
@@ -213,7 +211,6 @@ def assign_image_from_source(product: AoDaiProduct, source: str) -> str:
 
 def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
     """Sinh ảnh minh họa SVG mang phong cách truyền thống riêng cho từng bộ áo dài."""
-    _ensure_upload_dir()
     primary = _safe_hex_color(product.mau_hex)
     darker = _darken_hex(primary, 0.42)
     mid = _darken_hex(primary, 0.72)
@@ -294,19 +291,12 @@ def generate_aodai_svg_illustration(product: AoDaiProduct) -> str:
 </svg>
 """
 
-    use_inline_db = (
-        has_app_context()
-        and not current_app.config.get("TESTING")
-        and (
-            os.name != "nt"
-            or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
-        )
-    )
     old_url = product.image_url
-    if use_inline_db:
+    if _should_use_inline_db_images():
         b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
         new_url = f"data:image/svg+xml;base64,{b64}"
     else:
+        _ensure_upload_dir()
         safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", (product.ma_sp or f"sp{product.id}")).lower()
         filename = f"{safe_code}_illustration.svg"
         (UPLOAD_DIR / filename).write_text(svg, encoding="utf-8")

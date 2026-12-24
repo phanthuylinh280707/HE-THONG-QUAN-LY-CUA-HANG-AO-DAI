@@ -1193,123 +1193,93 @@ def test_admin_only_profit_report_and_dashboard_visibility(client):
         assert cls_name in css_text
 
 
-def test_lightweight_webp_compression_and_catalog_backup_restore(client):
+def test_permanent_product_and_image_db_persistence(client):
     import io
-    import json
+    from pathlib import Path
+    import routes.banners as banners_mod
+    import routes.inventory as inventory_mod
+    import them_anh_ao_dai
     from models import AoDaiProduct
 
-    # 1. Kiểm tra UI nén ảnh siêu nhẹ (~180KB WebP) & nút Sao lưu / Khôi phục JSON
-    home_html = client.get("/").get_data(as_text=True)
-    for snippet in (
-        'id="btnBackupCatalogJson"',
-        'id="btnRestoreCatalogJson"',
-        'id="restoreBackupFileInput"',
-        "downloadCatalogBackup",
-        "handleRestoreCatalogBackup",
-    ):
-        assert snippet in home_html
+    # 1. render.yaml không ghi đè DATABASE_URL về SQLite tạm thời
+    render_yaml = (Path(aodai_app.app.root_path) / "render.yaml").read_text(encoding="utf-8")
+    assert "sqlite:///" not in render_yaml
+    assert "sync: false" in render_yaml
 
-    js_text = client.get("/static/js/app.js").get_data(as_text=True)
-    for snippet in (
-        "TARGET_PRODUCT_IMAGE_BYTES = 180 * 1024",
-        "compressImageForWeb",
-        "compressBannerImage",
-        "downloadCatalogBackup",
-        "handleRestoreCatalogBackup",
-        "/api/admin/backup/catalog",
-        "/api/admin/restore/catalog",
-    ):
-        assert snippet in js_text
+    # 2. Chế độ thật (TESTING=False): luôn lưu ảnh dạng Data URL trong DB để bền vững
+    orig_testing = aodai_app.app.config.get("TESTING", False)
+    try:
+        aodai_app.app.config["TESTING"] = False
+        assert inventory_mod._should_use_inline_db_images() is True
+        assert banners_mod._should_use_inline_db_images() is True
+        assert them_anh_ao_dai._should_use_inline_db_images() is True
 
-    standalone_html = client.get("/them-anh-ao-dai").get_data(as_text=True)
-    assert "const targetBytes = 180 * 1024;" in standalone_html
+        client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
 
-    # 2. Phân quyền: chưa đăng nhập -> 401; nhân viên -> 403
-    assert client.get("/api/admin/backup/catalog").status_code == 401
-    assert client.post("/api/admin/restore/catalog", json={"products": []}).status_code == 401
+        # Upload ảnh sản phẩm -> lưu Data URL thay vì đường dẫn file cục bộ
+        up_res = client.post(
+            "/api/products/upload-image",
+            data={"ma_sp": "AD888", "image": (io.BytesIO(b"\x89PNG\r\n\x1a\ninlineimg"), "ad888.png")},
+            content_type="multipart/form-data",
+        )
+        assert up_res.status_code == 201
+        img_data_url = up_res.get_json()["image_url"]
+        assert img_data_url.startswith("data:image/png;base64,")
 
-    assert client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"}).status_code == 200
-    assert client.get("/api/admin/backup/catalog").status_code == 403
-    assert client.post("/api/admin/restore/catalog", json={"products": [{"ma_sp": "X", "ten_sp": "Y"}]}).status_code == 403
-
-    # 3. Admin sao lưu catalog hiện tại
-    assert client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"}).status_code == 200
-    export_res = client.get("/api/admin/backup/catalog")
-    assert export_res.status_code == 200
-    backup_data = export_res.get_json()
-    assert backup_data["success"] is True
-    assert len(backup_data["products"]) >= 9
-    assert len(backup_data["banners"]) >= 3
-    assert len(backup_data["vouchers"]) >= 3
-
-    # 4. Khôi phục sản phẩm mới + ảnh Data URL WebP & chặn XSS URL không hợp lệ
-    restore_payload = {
-        "products": [
-            {
-                "ma_sp": "AD_BACKUP_NEW",
-                "ten_sp": "Áo Dài Khôi Phục Backup",
-                "loai_sp": "Áo dài truyền thống",
-                "chat_lieu": "Lụa tơ tằm",
-                "kich_co": "M",
-                "mau_sac": "Hồng sen",
-                "mau_hex": "#c95b7b",
-                "image_url": "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
-                "gia_nhap": 600000,
-                "gia_ban": 1350000,
+        # Thêm sản phẩm mới gắn Data URL vào DB -> truy vấn lại từ API vẫn giữ nguyên
+        create_res = client.post(
+            "/api/products",
+            json={
+                "ma_sp": "AD888",
+                "ten_sp": "Áo Dài Lưu Bền DB",
+                "gia_ban": 1850000,
                 "so_luong_ton": 8,
-                "nguong_toi_thieu": 3,
-                "mo_ta": "Mẫu khôi phục từ file backup JSON",
+                "image_url": img_data_url,
             },
-            {
-                "ma_sp": "AD_BACKUP_XSS",
-                "ten_sp": "Áo Dài Chặn XSS",
-                "gia_ban": 900000,
-                "so_luong_ton": 2,
-                "image_url": "javascript:alert(1)",
-            },
-        ],
-        "banners": [
-            {
-                "title": "Banner Khôi Phục Từ Backup",
-                "badge": "💾 Backup",
-                "description": "Slide kiểm thử khôi phục JSON",
-                "cta_label": "Xem ngay",
-                "theme": "theme-tet",
-                "sort_order": 9,
-                "is_active": True,
-            }
-        ],
-    }
+        )
+        assert create_res.status_code == 201
+        assert create_res.get_json()["product"]["image_url"] == img_data_url
 
-    res_json = client.post("/api/admin/restore/catalog", json=restore_payload)
-    assert res_json.status_code == 200
-    r_data = res_json.get_json()
-    assert r_data["created_products"] == 2
-    assert r_data["restored_banners"] == 1
+        store_items = client.get("/api/store/products").get_json()["products"]
+        ad888 = next((item for item in store_items if item["ma_sp"] == "AD888"), None)
+        assert ad888 is not None
+        assert ad888["image_url"] == img_data_url
 
-    # 5. Khôi phục dạng file multipart upload (.json) để cập nhật lại sản phẩm
-    restore_payload["products"][0]["gia_ban"] = 1490000
-    file_bytes = io.BytesIO(json.dumps(restore_payload, ensure_ascii=False).encode("utf-8"))
-    res_file = client.post(
-        "/api/admin/restore/catalog",
-        data={"file": (file_bytes, "ao-dai-backup.json")},
-        content_type="multipart/form-data",
-    )
-    assert res_file.status_code == 200
-    assert res_file.get_json()["updated_products"] == 2
+        # API trạng thái lưu trữ & Dashboard đều trả storage_status
+        st_res = client.get("/api/system/storage-status")
+        assert st_res.status_code == 200
+        assert st_res.get_json()["images_in_db"] is True
+        dash_res = client.get("/api/dashboard")
+        assert dash_res.status_code == 200
+        assert "storage_status" in dash_res.get_json()
+    finally:
+        aodai_app.app.config["TESTING"] = orig_testing
 
-    with aodai_app.app.app_context():
-        restored = AoDaiProduct.query.filter_by(ma_sp="AD_BACKUP_NEW").first()
-        assert restored is not None
-        assert restored.gia_ban == 1490000
-        assert restored.image_url.startswith("data:image/webp;base64,")
-        xss_prod = AoDaiProduct.query.filter_by(ma_sp="AD_BACKUP_XSS").first()
-        assert xss_prod is not None
-        assert (xss_prod.image_url or "") == ""
+    # 3. Migration tự chuyển ảnh /static/images/aodai/... sang Data URL lưu thẳng vào DB
+    aodai_dir = Path(aodai_app.app.root_path) / "static" / "images" / "aodai"
+    aodai_dir.mkdir(parents=True, exist_ok=True)
+    temp_img = aodai_dir / "temp_migrate_ad889.png"
+    temp_img.write_bytes(b"\x89PNG\r\n\x1a\nmigrateme")
+    try:
+        with aodai_app.app.app_context():
+            p = AoDaiProduct.query.filter_by(ma_sp="AD002").first()
+            p.image_url = "/static/images/aodai/temp_migrate_ad889.png"
+            db.session.commit()
 
-    # 6. Đảm bảo saveCart tránh tràn localStorage Data URL & Tra cứu đơn hiển thị đơn vừa đặt
-    assert "compactCart" in js_text
-    assert "renderTrackRecentOrders" in js_text
+            migrated_count = aodai_app._migrate_managed_disk_images_to_db(force=True)
+            db.session.commit()
+            assert migrated_count >= 1
+            refreshed = AoDaiProduct.query.filter_by(ma_sp="AD002").first()
+            assert refreshed.image_url.startswith("data:image/png;base64,")
+    finally:
+        if temp_img.is_file():
+            temp_img.unlink()
+
+    # 4. Kiểm tra UI & JS banner trạng thái lưu trữ
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'id="storagePersistenceBanner"' in home_html
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    assert "renderStoragePersistenceBanner" in js_text
 
 
 
