@@ -3478,6 +3478,10 @@ function renderRevenueChart(days, kpi) {
   const splitBox = document.getElementById("channelSplitBox");
   if (!box) return;
 
+  const AO_DAI_REVENUE_PALETTE = Object.freeze({
+  crimson: "#9B1C1C",
+  gold: "#C59B27"
+});
   const safeDays = Array.isArray(days) ? days : [];
   const safeKpi = kpi || {};
   const maxRev = Math.max(1, ...safeDays.map((d) => Number(d.revenue || 0)));
