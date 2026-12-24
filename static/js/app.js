@@ -255,6 +255,7 @@ function switchView(view) {
   document.getElementById("navAdmin").classList.toggle("active", view === "admin");
 
   if (view === "store") loadStoreProducts();
+  if (view === "track" && typeof renderTrackRecentOrders === "function") renderTrackRecentOrders();
   if (view === "admin") checkAdminSession();
 }
 
@@ -1684,7 +1685,11 @@ function saveRecentOrder(order) {
     ngay_dat: order.ngay_dat,
     phuong_thuc_tt: order.phuong_thuc_tt,
   });
-  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  try {
+    localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  } catch {
+    // Bỏ qua nếu localStorage đầy
+  }
   renderRecentOrders();
 }
 
@@ -1804,7 +1809,18 @@ function loadCart() {
 }
 
 function saveCart() {
-  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+  try {
+    const compactCart = cart.map((item) => ({
+      ...item,
+      image_url:
+        item.image_url && item.image_url.length <= 1000 && !item.image_url.startsWith("data:")
+          ? item.image_url
+          : "",
+    }));
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(compactCart));
+  } catch {
+    // Tránh vỡ luồng thêm vào giỏ / mở giỏ hàng nếu trình duyệt chặn hoặc đầy localStorage
+  }
   updateCartBadge();
 }
 
@@ -1911,7 +1927,15 @@ async function syncCartWithServer() {
         })),
       }),
     });
-    cart = data.items || [];
+    const prevCart = cart.slice();
+    cart = (data.items || []).map((item) => {
+      const old = prevCart.find(
+        (p) =>
+          p.product_id === item.product_id &&
+          String(p.kich_co || "").toUpperCase() === String(item.kich_co || "").toUpperCase()
+      );
+      return old && old.so_do_rieng ? { ...item, so_do_rieng: old.so_do_rieng } : item;
+    });
     cartSyncWarnings = data.warnings || [];
     if (typeof data.shipping_fee === "number") shippingFeeAmount = data.shipping_fee;
     if (typeof data.free_shipping_threshold === "number") freeShippingThreshold = data.free_shipping_threshold;
@@ -2840,6 +2864,37 @@ async function cancelTrackedOrder(orderCode, phone) {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+function renderTrackRecentOrders() {
+  const input = document.getElementById("trackInput");
+  const box = document.getElementById("trackResults");
+  if (!box) return;
+  if (input && input.value.trim()) return;
+  const rows = getRecentOrders();
+  if (!rows.length) return;
+  box.innerHTML = `
+    <div class="recent-orders-box" style="display:block;margin-top:0;">
+      <div class="recent-orders-head">
+        <strong>🕘 Đơn hàng bạn vừa đặt trên trình duyệt này (bấm để xem chi tiết &amp; tiến độ):</strong>
+      </div>
+      <div class="recent-orders-list">
+        ${rows
+          .map(
+            (o) => `
+            <div class="recent-order-row">
+              <div>
+                <strong style="color:var(--crimson);">${escapeHtml(o.ma_don_hang)}</strong>
+                <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(o.ngay_dat || "")} • ${fmtMoney(o.thanh_toan)} • ${escapeHtml(o.phuong_thuc_tt || "")}</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="quickTrackOrder('${escapeHtml(o.ma_don_hang)}')">🔍 Xem đơn</button>
+            </div>
+          `
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
 }
 
 document.getElementById("trackForm").addEventListener("submit", async (e) => {
@@ -3842,20 +3897,21 @@ function updateProductModalImagePreview() {
 }
 
 const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
-const TARGET_PRODUCT_IMAGE_BYTES = 1.8 * 1024 * 1024;
+const TARGET_PRODUCT_IMAGE_BYTES = 180 * 1024;
+const TARGET_BANNER_IMAGE_BYTES = 320 * 1024;
 
-async function compressProductImage(file) {
+async function compressImageForWeb(file, maxDimension = 960, targetBytes = TARGET_PRODUCT_IMAGE_BYTES, maxBytes = MAX_PRODUCT_IMAGE_BYTES) {
   const rasterTypes = ["image/jpeg", "image/png", "image/webp"];
 
   // GIF và SVG giữ nguyên định dạng.
   if (!rasterTypes.includes(file.type)) {
-    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
-      throw new Error("Ảnh GIF hoặc SVG không được vượt quá 2MB.");
+    if (file.size > maxBytes) {
+      throw new Error("Ảnh GIF hoặc SVG vượt quá giới hạn cho phép.");
     }
     return file;
   }
 
-  if (file.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+  if (file.size <= targetBytes) {
     return file;
   }
 
@@ -3871,11 +3927,10 @@ async function compressProductImage(file) {
     });
 
     const canvas = document.createElement("canvas");
-    let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
-
+    let scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
     let result = null;
 
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 9; attempt++) {
       canvas.width = Math.max(1, Math.round(img.width * scale));
       canvas.height = Math.max(1, Math.round(img.height * scale));
 
@@ -3884,30 +3939,39 @@ async function compressProductImage(file) {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      result = await new Promise(resolve => {
-        canvas.toBlob(resolve, "image/webp", 0.9 - attempt * 0.06);
+      const quality = Math.max(0.45, 0.84 - attempt * 0.05);
+      result = await new Promise((resolve) => {
+        canvas.toBlob(resolve, "image/webp", quality);
       });
 
-      if (result && result.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+      if (result && result.size <= targetBytes) {
         break;
       }
 
-      scale *= 0.85;
+      scale *= 0.82;
     }
 
-    if (!result || result.size > MAX_PRODUCT_IMAGE_BYTES) {
-      throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+    if (!result || result.size > maxBytes) {
+      throw new Error("Không thể nén ảnh xuống dưới giới hạn tải lên.");
     }
 
     const newName = file.name.replace(/\.[^.]+$/, "") + ".webp";
 
     return new File([result], newName, {
       type: "image/webp",
-      lastModified: Date.now()
+      lastModified: Date.now(),
     });
   } finally {
     URL.revokeObjectURL(imageUrl);
   }
+}
+
+async function compressProductImage(file) {
+  return compressImageForWeb(file, 960, TARGET_PRODUCT_IMAGE_BYTES, MAX_PRODUCT_IMAGE_BYTES);
+}
+
+async function compressBannerImage(file) {
+  return compressImageForWeb(file, 1600, TARGET_BANNER_IMAGE_BYTES, 5 * 1024 * 1024);
 }
 
 async function onProductModalFileChange(event) {
@@ -3942,12 +4006,12 @@ async function onProductModalFileChange(event) {
 
     pendingModalPreviewUrl = URL.createObjectURL(pendingModalImageFile);
 
-    const originalSize = (file.size / 1024 / 1024).toFixed(2);
-    const finalSize = (pendingModalImageFile.size / 1024 / 1024).toFixed(2);
+    const originalKB = Math.round(file.size / 1024);
+    const finalKB = Math.round(pendingModalImageFile.size / 1024);
 
     if (fileNameEl) {
       fileNameEl.textContent =
-        `Đã chọn: ${pendingModalImageFile.name} (${originalSize}MB → ${finalSize}MB)`;
+        `Đã chọn: ${pendingModalImageFile.name} (${originalKB}KB → ${finalKB}KB WebP)`;
     }
 
     setProductModalPreviewSrc(pendingModalPreviewUrl);
@@ -6370,7 +6434,7 @@ async function processAddAoDaiFile(file) {
     aaPendingCompressedFile = null;
     if (dropText) dropText.textContent = "📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (.jpg, .png, .webp)";
     if (infoEl) {
-      infoEl.textContent = "Tự động nén nét dưới 2MB để lưu bền vào DB trên Render";
+      infoEl.textContent = "Tự động nén WebP siêu nhẹ (~180KB) để lưu bền & không tốn quota DB";
       infoEl.classList.remove("ok");
     }
     previewAddAoDaiUrl();
@@ -6385,7 +6449,7 @@ async function processAddAoDaiFile(file) {
   }
 
   if (infoEl) {
-    infoEl.textContent = "⏳ Đang tối ưu dung lượng ảnh (< 2MB)...";
+    infoEl.textContent = "⏳ Đang nén WebP siêu nhẹ (~180KB)...";
     infoEl.classList.remove("ok");
   }
 
@@ -6401,8 +6465,8 @@ async function processAddAoDaiFile(file) {
     if (infoEl) {
       infoEl.textContent =
         compressed !== file
-          ? `Đã nén giữ nét: ${origKB} KB → ${finalKB} KB (< 2MB)`
-          : `Dung lượng đạt chuẩn: ${finalKB} KB (< 2MB)`;
+          ? `Đã nén siêu nhẹ: ${origKB} KB → ${finalKB} KB (WebP)`
+          : `Dung lượng chuẩn nhẹ: ${finalKB} KB`;
       infoEl.classList.add("ok");
     }
   } catch (err) {
@@ -6473,10 +6537,6 @@ function resetAddAoDaiTabForm() {
   _setAddAoDaiPreviewSrc("");
 }
 
-const adminAddAoDaiForm = document.getElementById("adminAddAoDaiForm");
-
-if (adminAddAoDaiForm) {
-  adminAddAoDaiForm.addEventListener("submit", async (e) => {
 function buildHomepageProductCardPreviewHtml(p) {
   const stock = Number(p.so_luong_ton ?? 10);
   const threshold = Number(p.nguong_toi_thieu ?? 5);
@@ -6583,7 +6643,9 @@ function previewHomepageCardForProduct(prodId) {
   });
 }
 
-document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e) => {
+const adminAddAoDaiForm = document.getElementById("adminAddAoDaiForm");
+if (adminAddAoDaiForm) {
+  adminAddAoDaiForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = document.getElementById("aaSubmitBtn");
   btn.disabled = true;
@@ -6644,7 +6706,7 @@ document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e
     loadStoreProducts();
   } catch (err) {
     showToast(err.message, "error");
-    } finally {
+  } finally {
     btn.disabled = false;
     btn.textContent = "✅ Thêm bộ Áo Dài mới";
   }
@@ -6666,7 +6728,7 @@ async function handleAdminGridImageFileSelected(prodId, file) {
   if (pendingAdminCardImages[prodId]?.previewUrl) {
     URL.revokeObjectURL(pendingAdminCardImages[prodId].previewUrl);
   }
-  if (infoEl) infoEl.textContent = "⏳ Đang nén ảnh < 2MB...";
+  if (infoEl) infoEl.textContent = "⏳ Đang nén WebP (~180KB)...";
 
   try {
     const compressed = await compressProductImage(file);
@@ -7208,8 +7270,9 @@ function editBannerSlide(slideId) {
 }
 
 async function uploadBannerImageFile(file) {
+  const optimized = await compressBannerImage(file);
   const fd = new FormData();
-  fd.append("image", file);
+  fd.append("image", optimized);
   const res = await fetch("/api/banners/upload-image", {
     method: "POST",
     credentials: "same-origin",
@@ -7223,9 +7286,10 @@ async function uploadBannerImageFile(file) {
 async function quickUploadBannerSlideImage(slideId, input) {
   const file = input?.files?.[0];
   if (!file) return;
-  const fd = new FormData();
-  fd.append("image", file);
   try {
+    const optimized = await compressBannerImage(file);
+    const fd = new FormData();
+    fd.append("image", optimized);
     const res = await fetch(`/api/banners/${slideId}/image`, {
       method: "POST",
       credentials: "same-origin",
@@ -7559,4 +7623,63 @@ async function loadStockLogs(page = 1) {
             </tr>
         `;
     }
+}
+
+// ==================== SAO LƯU & KHÔI PHỤC DỮ LIỆU JSON ====================
+async function downloadCatalogBackup() {
+  const btn = document.getElementById("btnBackupCatalogJson");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await apiFetch("/api/admin/backup/catalog");
+    const jsonText = JSON.stringify(data, null, 2);
+    const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateTag = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `ao-dai-backup-${dateTag}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    const s = data.summary || {};
+    showToast(`Đã tải sao lưu (${s.products || 0} áo dài, ${s.banners || 0} banner, ${s.vouchers || 0} voucher)!`);
+  } catch (err) {
+    showToast(err.message || "Không thể xuất file sao lưu.", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handleRestoreCatalogBackup(event) {
+  const input = event?.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+
+  try {
+    const rawText = await file.text();
+    const parsed = JSON.parse(rawText);
+    const prodCount = Array.isArray(parsed?.products) ? parsed.products.length : 0;
+    const banCount = Array.isArray(parsed?.banners) ? parsed.banners.length : 0;
+    if (!prodCount && !banCount && !(Array.isArray(parsed?.vouchers) && parsed.vouchers.length)) {
+      throw new Error("File sao lưu không có dữ liệu sản phẩm hoặc banner.");
+    }
+    if (!confirm(`Khôi phục ${prodCount} mẫu áo dài và ${banCount} banner từ file "${file.name}"? (Sản phẩm trùng mã sẽ được cập nhật thông tin & ảnh.)`)) {
+      return;
+    }
+
+    const res = await apiFetch("/api/admin/restore/catalog", {
+      method: "POST",
+      body: JSON.stringify(parsed),
+    });
+    showToast(res.message || "Khôi phục dữ liệu thành công!");
+    await refreshAdminData();
+    await loadStoreProducts();
+    if (typeof loadStoreBanners === "function") await loadStoreBanners();
+    if (typeof loadAdminBanners === "function") await loadAdminBanners();
+  } catch (err) {
+    showToast(err.message || "File JSON sao lưu không hợp lệ.", "error");
+  } finally {
+    if (input) input.value = "";
+  }
 }

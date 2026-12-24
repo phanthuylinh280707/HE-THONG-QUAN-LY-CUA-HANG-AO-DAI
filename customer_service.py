@@ -1,5 +1,11 @@
 import math
-import pyodbc
+
+try:
+    import pyodbc
+    _PYODBC_ERROR = pyodbc.Error
+except ImportError:
+    pyodbc = None
+    _PYODBC_ERROR = OSError
 
 from customer import KhachHang
 from customer_repository import KhoKhachHang
@@ -95,7 +101,7 @@ class DichVuKhachHang:
 
             return True, "Them khach hang thanh cong!"
 
-        except pyodbc.Error as loi:
+        except _PYODBC_ERROR as loi:
             return False, f"Loi co so du lieu: {loi}"
 
     # Chuc nang chinh sua khach hang
@@ -129,7 +135,7 @@ class DichVuKhachHang:
 
             return False, "Khong co thong tin nao duoc cap nhat!"
 
-        except pyodbc.Error as loi:
+        except _PYODBC_ERROR as loi:
             return False, f"Loi co so du lieu: {loi}"
 
 
@@ -191,7 +197,7 @@ class DichVuKhachHang:
 
             return False, "Khong co thong tin so do duoc cap nhat!"
 
-        except pyodbc.Error as loi:
+        except _PYODBC_ERROR as loi:
             return False, f"Loi co so du lieu: {loi}"
 
 # Nhap thong tin khach hang
@@ -284,7 +290,7 @@ def main():
 
                 print(thong_bao)
 
-            except pyodbc.Error as loi:
+            except _PYODBC_ERROR as loi:
                 print(f"Loi co so du lieu: {loi}")
 
         elif lua_chon == "0":

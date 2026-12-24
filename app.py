@@ -82,6 +82,7 @@ from models import (
     ROLES,
     AoDaiProduct,
     Customer,
+    HeroBanner,
     Order,
     OrderItem,
     OrderStatusHistory,
@@ -2579,38 +2580,39 @@ def api_public_create_appointment():
 
             khach_hang_moi = True
 
-        # 7.1 Dong bo khach hang sang dbo.khach_hang
-        dich_vu_khach_hang = DichVuKhachHang()
+        # 7.1 Dong bo khach hang sang dbo.khach_hang (chi khi dung SQL Server legacy)
+        if not dich_vu_lich_hen.kho_lich_hen._use_sqlalchemy():
+            dich_vu_khach_hang = DichVuKhachHang()
 
-        khach_hang_legacy = (
-            dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
-                khach_hang.ma_kh
-            )
-        )
-
-        if khach_hang_legacy is None:
-            khach_hang_dong_bo = KhachHang(
-                ma_kh=khach_hang.ma_kh,
-                ho_ten=khach_hang.ho_ten,
-                so_dien_thoai=khach_hang.so_dien_thoai,
-                email=khach_hang.email,
-                dia_chi=khach_hang.dia_chi
-            )
-
-            dong_bo_thanh_cong, thong_bao_dong_bo = (
-                dich_vu_khach_hang.them_khach_hang(
-                    khach_hang_dong_bo
+            khach_hang_legacy = (
+                dich_vu_khach_hang.kho_khach_hang.tim_khach_hang_theo_ma(
+                    khach_hang.ma_kh
                 )
             )
 
-            if not dong_bo_thanh_cong:
-                return jsonify({
-                    "success": False,
-                    "message": (
-                        "Không thể đồng bộ thông tin khách hàng: "
-                        + thong_bao_dong_bo
+            if khach_hang_legacy is None:
+                khach_hang_dong_bo = KhachHang(
+                    ma_kh=khach_hang.ma_kh,
+                    ho_ten=khach_hang.ho_ten,
+                    so_dien_thoai=khach_hang.so_dien_thoai,
+                    email=khach_hang.email,
+                    dia_chi=khach_hang.dia_chi
+                )
+
+                dong_bo_thanh_cong, thong_bao_dong_bo = (
+                    dich_vu_khach_hang.them_khach_hang(
+                        khach_hang_dong_bo
                     )
-                }), 500
+                )
+
+                if not dong_bo_thanh_cong:
+                    return jsonify({
+                        "success": False,
+                        "message": (
+                            "Không thể đồng bộ thông tin khách hàng: "
+                            + thong_bao_dong_bo
+                        )
+                    }), 500
         # 8. Luu thong tin khung gio va mau ao dai trong GhiChu
         cac_dong_ghi_chu = [
             f"[KHUNG_GIO]:{khung_gio}"
@@ -2977,6 +2979,250 @@ def api_update_appointment_status(ma_lich_hen):
             "success": False,
             "message": str(e)
         }), 500
+
+def _is_safe_backup_image_url(url: str) -> bool:
+    clean = (url or "").strip()
+    if not clean:
+        return True
+    if clean.startswith(("https://", "http://", "/static/")):
+        return len(clean) <= 1000
+    if clean.startswith("data:image/"):
+        return len(clean) <= 4 * 1024 * 1024
+    return False
+
+
+@app.get("/api/admin/backup/catalog")
+@permission_required("manage_products")
+def api_export_catalog_backup():
+    """Xuất toàn bộ danh sách sản phẩm (kèm ảnh), banner và voucher thành JSON để lưu dự phòng."""
+    products = [
+        p.to_dict() for p in AoDaiProduct.query.order_by(AoDaiProduct.id.asc()).all()
+    ]
+    banners = [
+        b.to_dict()
+        for b in HeroBanner.query.order_by(
+            HeroBanner.sort_order.asc(), HeroBanner.id.asc()
+        ).all()
+    ]
+    vouchers = [
+        v.to_dict() for v in Voucher.query.order_by(Voucher.id.asc()).all()
+    ]
+    return jsonify(
+        {
+            "success": True,
+            "version": 1,
+            "exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "summary": {
+                "products": len(products),
+                "banners": len(banners),
+                "vouchers": len(vouchers),
+            },
+            "products": products,
+            "banners": banners,
+            "vouchers": vouchers,
+        }
+    )
+
+
+@app.post("/api/admin/restore/catalog")
+@permission_required("manage_products")
+def api_restore_catalog_backup():
+    """Khôi phục danh sách áo dài (kèm ảnh), banner và voucher từ file JSON sao lưu."""
+    import json as _json
+
+    payload = None
+    uploaded = request.files.get("file")
+    if uploaded and uploaded.filename:
+        try:
+            payload = _json.loads(uploaded.read().decode("utf-8"))
+        except Exception:
+            return jsonify(
+                {"success": False, "message": "File backup JSON không hợp lệ."}
+            ), 400
+    else:
+        payload = request.get_json(silent=True)
+
+    if not isinstance(payload, dict):
+        return jsonify(
+            {"success": False, "message": "Dữ liệu khôi phục phải là JSON object hợp lệ."}
+        ), 400
+
+    products_raw = payload.get("products") or []
+    banners_raw = payload.get("banners") or []
+    vouchers_raw = payload.get("vouchers") or []
+
+    if not isinstance(products_raw, list) or not isinstance(banners_raw, list) or not isinstance(vouchers_raw, list):
+        return jsonify(
+            {"success": False, "message": "Cấu trúc danh sách backup không hợp lệ."}
+        ), 400
+
+    if not products_raw and not banners_raw and not vouchers_raw:
+        return jsonify(
+            {"success": False, "message": "File sao lưu không có sản phẩm, banner hoặc voucher nào."}
+        ), 400
+
+    if len(products_raw) > 2000 or len(banners_raw) > 200 or len(vouchers_raw) > 500:
+        return jsonify(
+            {"success": False, "message": "Số lượng bản ghi vượt quá giới hạn khôi phục."}
+        ), 400
+
+    created_products = 0
+    updated_products = 0
+    restored_banners = 0
+    restored_vouchers = 0
+
+    for item in products_raw:
+        if not isinstance(item, dict):
+            continue
+        ma_sp = str(item.get("ma_sp") or "").strip().upper()[:30]
+        ten_sp = str(item.get("ten_sp") or "").strip()[:150]
+        if not ma_sp or not ten_sp:
+            continue
+
+        raw_img = str(item.get("image_url") or "").strip()
+        if not _is_safe_backup_image_url(raw_img):
+            raw_img = ""
+
+        gia_ban = max(0.0, float(parse_float(item.get("gia_ban"), 0.0) or 0.0))
+        gia_nhap = max(0.0, float(parse_float(item.get("gia_nhap"), 0.0) or 0.0))
+        so_luong_ton = max(0, int(parse_int(item.get("so_luong_ton"), 0) or 0))
+        nguong_toi_thieu = max(0, int(parse_int(item.get("nguong_toi_thieu"), 5) or 0))
+
+        existing = AoDaiProduct.query.filter_by(ma_sp=ma_sp).first()
+        if existing:
+            existing.ten_sp = ten_sp
+            existing.loai_sp = str(item.get("loai_sp") or existing.loai_sp or "Áo dài truyền thống").strip()[:80]
+            existing.chat_lieu = str(item.get("chat_lieu") or existing.chat_lieu or "Lụa tơ tằm").strip()[:80]
+            existing.kich_co = str(item.get("kich_co") or existing.kich_co or "M").strip()[:20]
+            existing.mau_sac = str(item.get("mau_sac") or existing.mau_sac or "Đỏ đô").strip()[:50]
+            existing.mau_hex = str(item.get("mau_hex") or existing.mau_hex or "#8b1e24").strip()[:20]
+            if raw_img:
+                existing.image_url = raw_img
+            existing.gia_ban = gia_ban
+            existing.gia_nhap = gia_nhap
+            existing.so_luong_ton = so_luong_ton
+            existing.nguong_toi_thieu = nguong_toi_thieu
+            existing.trang_thai = str(item.get("trang_thai") or existing.trang_thai or "Đang kinh doanh").strip()[:30]
+            if item.get("mo_ta") is not None:
+                existing.mo_ta = str(item.get("mo_ta") or "")
+            updated_products += 1
+        else:
+            db.session.add(
+                AoDaiProduct(
+                    ma_sp=ma_sp,
+                    ten_sp=ten_sp,
+                    loai_sp=str(item.get("loai_sp") or "Áo dài truyền thống").strip()[:80],
+                    chat_lieu=str(item.get("chat_lieu") or "Lụa tơ tằm").strip()[:80],
+                    kich_co=str(item.get("kich_co") or "M").strip()[:20],
+                    mau_sac=str(item.get("mau_sac") or "Đỏ đô").strip()[:50],
+                    mau_hex=str(item.get("mau_hex") or "#8b1e24").strip()[:20],
+                    image_url=raw_img or None,
+                    gia_ban=gia_ban,
+                    gia_nhap=gia_nhap,
+                    so_luong_ton=so_luong_ton,
+                    nguong_toi_thieu=nguong_toi_thieu,
+                    trang_thai=str(item.get("trang_thai") or "Đang kinh doanh").strip()[:30],
+                    mo_ta=str(item.get("mo_ta") or ""),
+                )
+            )
+            created_products += 1
+
+    existing_banners = {
+        (b.title or "").strip().lower(): b for b in HeroBanner.query.all()
+    }
+    for b_item in banners_raw:
+        if not isinstance(b_item, dict):
+            continue
+        title = str(b_item.get("title") or "").strip()[:180]
+        if not title:
+            continue
+        b_img = str(b_item.get("image_url") or "").strip()
+        if not _is_safe_backup_image_url(b_img):
+            b_img = ""
+        theme = str(b_item.get("theme") or "theme-tet").strip()
+        if theme not in ("theme-tet", "theme-wedding", "theme-heritage"):
+            theme = "theme-tet"
+        existing_b = existing_banners.get(title.lower())
+        if existing_b:
+            existing_b.badge = str(b_item.get("badge") or existing_b.badge)[:100]
+            existing_b.description = str(b_item.get("description") or "")[:500]
+            existing_b.cta_label = str(b_item.get("cta_label") or existing_b.cta_label)[:80]
+            existing_b.cta_category = str(b_item.get("cta_category") or "")[:80]
+            existing_b.theme = theme
+            if b_img:
+                existing_b.image_url = b_img
+            existing_b.sort_order = int(parse_int(b_item.get("sort_order"), existing_b.sort_order) or 1)
+            existing_b.is_active = bool(b_item.get("is_active", True))
+        else:
+            new_b = HeroBanner(
+                badge=str(b_item.get("badge") or "🌸 Bộ Sưu Tập Mới")[:100],
+                title=title,
+                description=str(b_item.get("description") or "")[:500],
+                cta_label=str(b_item.get("cta_label") or "Khám phá ngay →")[:80],
+                cta_category=str(b_item.get("cta_category") or "")[:80],
+                theme=theme,
+                image_url=b_img or None,
+                sort_order=int(parse_int(b_item.get("sort_order"), 1) or 1),
+                is_active=bool(b_item.get("is_active", True)),
+            )
+            db.session.add(new_b)
+            existing_banners[title.lower()] = new_b
+        restored_banners += 1
+
+    for v_item in vouchers_raw:
+        if not isinstance(v_item, dict):
+            continue
+        code = str(v_item.get("code") or "").strip().upper()[:30]
+        if not code:
+            continue
+        existing_v = Voucher.query.filter_by(code=code).first()
+        discount_type = str(v_item.get("discount_type") or "fixed").strip().lower()
+        if discount_type not in ("percent", "fixed"):
+            discount_type = "fixed"
+        val = max(0.0, float(parse_float(v_item.get("value"), 0.0) or 0.0))
+        min_order = max(0.0, float(parse_float(v_item.get("min_order"), 0.0) or 0.0))
+        max_disc = parse_float(v_item.get("max_discount"), None)
+        usage_limit = parse_int(v_item.get("usage_limit"), None)
+        if existing_v:
+            existing_v.discount_type = discount_type
+            existing_v.value = val
+            existing_v.max_discount = max_disc
+            existing_v.min_order = min_order
+            existing_v.label = str(v_item.get("label") or existing_v.label or "")[:200]
+            existing_v.usage_limit = usage_limit
+            existing_v.is_active = bool(v_item.get("is_active", True))
+        else:
+            db.session.add(
+                Voucher(
+                    code=code,
+                    discount_type=discount_type,
+                    value=val,
+                    max_discount=max_disc,
+                    min_order=min_order,
+                    label=str(v_item.get("label") or "")[:200],
+                    usage_limit=usage_limit,
+                    used_count=max(0, int(parse_int(v_item.get("used_count"), 0) or 0)),
+                    is_active=bool(v_item.get("is_active", True)),
+                )
+            )
+        restored_vouchers += 1
+
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "created_products": created_products,
+            "updated_products": updated_products,
+            "restored_banners": restored_banners,
+            "restored_vouchers": restored_vouchers,
+            "message": (
+                f"Đã khôi phục {created_products + updated_products} sản phẩm "
+                f"(+{created_products} mới, {updated_products} cập nhật), "
+                f"{restored_banners} banner và {restored_vouchers} voucher."
+            ),
+        }
+    )
+
 
 if __name__ == "__main__":
     print(f"[Database] Đang kết nối tới: {_describe_database_target(app.config.get('SQLALCHEMY_DATABASE_URI', ''))}")

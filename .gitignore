@@ -29,3 +29,7 @@ instance/
 
 # Temporary Word files
 ~$*.docx
+
+# Cache kiem thu
+__pycache__/
+tests/__pycache__/

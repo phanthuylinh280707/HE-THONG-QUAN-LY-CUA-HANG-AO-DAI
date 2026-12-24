@@ -511,6 +511,7 @@ def test_appointment_booking_sqlite_flow_and_ui(client):
             "so_dien_thoai": "0912345999",
             "email": "truc@example.com",
             "ngay_thu_do": tomorrow,
+            "khung_gio": "08:00 - 10:00",
             "ghi_chu": "Thử áo dài lụa tím",
         },
     )
