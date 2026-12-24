@@ -139,3 +139,10 @@ def test_sqlite_uri_resolver_keeps_consistent_instance_path():
     resolved = aodai_app._resolve_sqlite_uri("sqlite:///quan_ly_cua_hang_ao_dai_v2.db")
     assert resolved.startswith("sqlite:///")
     assert "/instance/quan_ly_cua_hang_ao_dai_v2.db" in resolved
+
+def test_safe_revenue_amount_edge_cases():
+    from revenue_service import _safe_revenue_amount
+    assert _safe_revenue_amount(None) == 0.0
+    assert _safe_revenue_amount(True) == 0.0
+    assert _safe_revenue_amount(-500) == 0.0
+    assert _safe_revenue_amount("125000.5") == 125000.5
