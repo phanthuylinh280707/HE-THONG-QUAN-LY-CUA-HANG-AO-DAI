@@ -98,7 +98,6 @@
             </div>
           </div>
         </div>
-
         <button id="heroPrevBtn" type="button" class="hero-nav-btn hero-prev" aria-label="Slide trước">‹</button>
         <button id="heroNextBtn" type="button" class="hero-nav-btn hero-next" aria-label="Slide sau">›</button>
 
@@ -201,85 +200,187 @@
 
       <!-- ==================== PUBLIC APPOINTMENT BOOKING ==================== -->
       <section id="publicAppointmentSection" class="panel appointment-booking-section">
-        <div class="panel-head">
-          <h3>📅 Đặt lịch đến tiệm thử áo dài</h3>
+        <div class="appointment-booking-heading">
+          <span class="appointment-eyebrow">AO DAI EXPERIENCE</span>
+          <h2>Đặt lịch thử áo dài</h2>
           <p>
-            Vui lòng cung cấp thông tin để cửa hàng sắp xếp lịch đo và thử áo dài cho bạn.
+            Hẹn gặp bạn tại cửa hàng để được tư vấn, chọn mẫu
+            và trải nghiệm những thiết kế áo dài phù hợp nhất.
           </p>
         </div>
 
-        <form id="publicAppointmentForm">
-          <div class="field">
-            <label for="appointmentCustomerName">Họ và tên *</label>
-            <input
-              type="text"
-              id="appointmentCustomerName"
-              name="ho_ten"
-              maxlength="100"
-              required
-              placeholder="Nhập họ và tên"
-            />
+        <div class="appointment-booking-layout">
+          <!-- COT TRAI: HINH ANH VA THONG TIN -->
+          <aside class="appointment-booking-info">
+            <div class="appointment-cover">
+              <img
+                src="https://i.pinimg.com/736x/0f/2f/04/0f2f04132f6e7a376fdb005601218780.jpg"
+                alt="Mẫu áo dài lụa tơ tằm tím Huế"
+                loading="lazy"
+              />
+              <div class="appointment-cover-caption">
+                <span>Vẻ đẹp truyền thống</span>
+                <h3>Nét duyên áo dài Việt</h3>
+              </div>
+            </div>
+
+            <div class="appointment-opening-hours">
+              <h3>Giờ tiếp nhận lịch thử</h3>
+              <div class="appointment-hours-row">
+                <span>Buổi sáng</span>
+                <strong>08:00 – 12:00</strong>
+              </div>
+              <div class="appointment-hours-row">
+                <span>Buổi chiều</span>
+                <strong>14:00 – 18:00</strong>
+              </div>
+              <p>
+                Vui lòng chọn khung giờ phù hợp trong biểu mẫu
+                để cửa hàng sắp xếp lịch đón tiếp.
+              </p>
+            </div>
+          </aside>
+
+          <!-- COT PHAI: FORM DAT LICH -->
+          <div class="appointment-booking-form-wrapper">
+            <form id="publicAppointmentForm">
+              <div class="appointment-form-section-title">
+                <span>01</span>
+                <h3>Thông tin khách hàng</h3>
+              </div>
+
+              <div class="field">
+                <label for="appointmentCustomerName">Họ và tên *</label>
+                <input
+                  type="text"
+                  id="appointmentCustomerName"
+                  name="ho_ten"
+                  maxlength="120"
+                  required
+                  placeholder="Nhập họ và tên"
+                />
+              </div>
+
+              <div class="field">
+                <label for="appointmentPhone">Số điện thoại *</label>
+                <input
+                  type="tel"
+                  id="appointmentPhone"
+                  name="so_dien_thoai"
+                  maxlength="10"
+                  pattern="0(3|5|7|8|9)[0-9]{8}"
+                  required
+                  placeholder="Ví dụ: 0912345678"
+                />
+              </div>
+
+              <div class="field">
+                <label for="appointmentEmail">Email</label>
+                <input
+                  type="email"
+                  id="appointmentEmail"
+                  name="email"
+                  maxlength="120"
+                  placeholder="Nhập email (không bắt buộc)"
+                />
+              </div>
+
+              <div class="appointment-form-section-title">
+                <span>02</span>
+                <h3>Thông tin buổi thử áo</h3>
+              </div>
+
+              <div class="field">
+                <label for="appointmentDate">Ngày đến thử áo dài *</label>
+                <input
+                  type="date"
+                  id="appointmentDate"
+                  name="ngay_thu_do"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="appointmentTimeSlot">Khung giờ *</label>
+                <select id="appointmentTimeSlot" name="khung_gio" required>
+                  <option value="">-- Chọn khung giờ --</option>
+                  <option value="08:00 - 10:00">08:00 – 10:00</option>
+                  <option value="10:00 - 12:00">10:00 – 12:00</option>
+                  <option value="14:00 - 16:00">14:00 – 16:00</option>
+                  <option value="16:00 - 18:00">16:00 – 18:00</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="appointmentAoDaiModel">Mẫu áo dài muốn thử</label>
+                <select id="appointmentAoDaiModel" name="ma_sp">
+                  <option value="">-- Chọn mẫu áo dài --</option>
+                </select>
+                <small>Bạn có thể bỏ qua nếu chưa chọn được mẫu ưng ý.</small>
+              </div>
+
+              <div id="appointmentProductPreview" class="appointment-product-preview" hidden>
+                <img id="appointmentProductImage" src="" alt="Ảnh mẫu áo dài" />
+                <div>
+                  <strong id="appointmentProductName"></strong>
+                  <p id="appointmentProductMeta"></p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="appointmentNote">Ghi chú</label>
+                <textarea
+                  id="appointmentNote"
+                  name="ghi_chu"
+                  rows="4"
+                  maxlength="500"
+                  placeholder="Nhập yêu cầu thêm nếu có..."
+                ></textarea>
+              </div>
+
+              <button type="submit" id="submitAppointmentBtn" class="btn btn-primary">
+                Gửi yêu cầu đặt lịch
+              </button>
+            </form>
+
+            <div id="appointmentBookingMessage" role="status" aria-live="polite"></div>
+
+            <!-- THE XAC NHAN DAT LICH -->
+            <div id="appointmentConfirmationCard" class="appointment-confirmation-card" hidden>
+              <div class="appointment-confirmation-icon">✓</div>
+              <h3>Đặt lịch thành công!</h3>
+              <p>Cửa hàng đã tiếp nhận yêu cầu đặt lịch thử áo dài.</p>
+
+              <div class="appointment-confirmation-code">
+                <span>Mã lịch hẹn</span>
+                <strong id="confirmationAppointmentCode"></strong>
+              </div>
+
+              <div class="appointment-confirmation-details">
+                <div>
+                  <span>Khách hàng</span>
+                  <strong id="confirmationCustomerName"></strong>
+                </div>
+                <div>
+                  <span>Ngày thử</span>
+                  <strong id="confirmationAppointmentDate"></strong>
+                </div>
+                <div>
+                  <span>Khung giờ</span>
+                  <strong id="confirmationAppointmentTime"></strong>
+                </div>
+                <div>
+                  <span>Mẫu áo dài</span>
+                  <strong id="confirmationAppointmentProduct"></strong>
+                </div>
+              </div>
+
+              <button type="button" id="newAppointmentBtn" class="btn btn-primary">
+                Đặt lịch mới
+              </button>
+            </div>
           </div>
-
-          <div class="field">
-            <label for="appointmentPhone">Số điện thoại *</label>
-            <input
-              type="tel"
-              id="appointmentPhone"
-              name="so_dien_thoai"
-              maxlength="15"
-              pattern="0(3|5|7|8|9)[0-9]{8}"
-              required
-              placeholder="Ví dụ: 0912345678"
-            />
-          </div>
-
-          <div class="field">
-            <label for="appointmentEmail">Email</label>
-            <input
-              type="email"
-              id="appointmentEmail"
-              name="email"
-              maxlength="100"
-              placeholder="Nhập email (không bắt buộc)"
-            />
-          </div>
-
-          <div class="field">
-            <label for="appointmentDate">Ngày đến đo và thử áo dài *</label>
-            <input
-              type="date"
-              id="appointmentDate"
-              name="ngay_thu_do"
-              required
-            />
-          </div>
-
-          <div class="field">
-            <label for="appointmentNote">Ghi chú</label>
-            <textarea
-              id="appointmentNote"
-              name="ghi_chu"
-              rows="3"
-              maxlength="500"
-              placeholder="Nhập yêu cầu thêm về mẫu áo dài, số đo hoặc khung giờ mong muốn..."
-            ></textarea>
-          </div>
-
-          <button
-            type="submit"
-            id="submitAppointmentBtn"
-            class="btn btn-primary"
-          >
-            Gửi yêu cầu đặt lịch
-          </button>
-        </form>
-
-        <div
-          id="appointmentBookingMessage"
-          role="status"
-          aria-live="polite"
-        ></div>
+        </div>
       </section>
       <!-- ==================== END PUBLIC APPOINTMENT BOOKING ==================== -->
     </section>
@@ -630,6 +731,25 @@
 >
   ⬇ Xuất CSV Sản phẩm
 </button>
+                <button
+                  type="button"
+                  id="btnBackupCatalogJson"
+                  class="btn btn-outline btn-sm"
+                  onclick="downloadCatalogBackup()"
+                  title="Tải file .json sao lưu toàn bộ áo dài, ảnh, banner & voucher về máy"
+                >
+                  💾 Sao lưu JSON
+                </button>
+                <button
+                  type="button"
+                  id="btnRestoreCatalogJson"
+                  class="btn btn-outline btn-sm"
+                  onclick="document.getElementById('restoreBackupFileInput')?.click()"
+                  title="Khôi phục sản phẩm & ảnh từ file .json sao lưu"
+                >
+                  📥 Khôi phục JSON
+                </button>
+                <input id="restoreBackupFileInput" type="file" accept=".json,application/json" style="display:none;" onchange="handleRestoreCatalogBackup(event)" />
               </div>
             </div>
 
@@ -720,7 +840,7 @@
                   ondrop="handleAddAoDaiDrop(event)"
                 >
                   <div id="aaDropText">📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (.jpg, .png, .webp)</div>
-                  <div id="aaCompressInfo" class="aa-compress-info">Tự động nén nét dưới 2MB để lưu bền vào DB trên Render</div>
+                  <div id="aaCompressInfo" class="aa-compress-info">Tự động nén WebP siêu nhẹ (~180KB) để lưu bền &amp; không tốn quota DB</div>
                   <input id="aaImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onclick="event.stopPropagation()" onchange="previewAddAoDaiFile()" style="display:none;" />
                 </div>
                 <div class="field" style="margin-top:10px;">
@@ -1384,9 +1504,30 @@
             </div>
 
             <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:16px;">
+
+              <div class="field">
+                <label>Lọc nhanh</label>
+                <select id="appointmentQuickFilter">
+                  <option value="all">Tất cả lịch hẹn</option>
+                  <option value="today">Hôm nay</option>
+                  <option value="week">Tuần này</option>
+                </select>
+              </div>
+
               <div class="field">
                 <label>Lọc theo ngày thử đồ</label>
                 <input id="appointmentFilterDate" type="date" />
+              </div>
+
+              <div class="field">
+                <label>Lọc theo trạng thái</label>
+                <select id="appointmentFilterStatus">
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="Đã đặt">Đã đặt</option>
+                  <option value="Đã thử">Đã thử</option>
+                  <option value="Đã giao áo">Đã giao áo</option>
+                  <option value="Đã hủy">Đã hủy</option>
+                </select>
               </div>
 
               <button type="button" class="btn btn-primary" onclick="loadAppointments()">
@@ -1396,6 +1537,14 @@
               <button type="button" class="btn btn-outline" onclick="resetAppointmentFilter()">
                 Xóa bộ lọc
               </button>
+
+            </div>
+
+            <div style="margin-bottom:16px;">
+              <span class="badge badge-warning">
+                Lịch hẹn chờ thử đồ:
+                <strong id="pendingTrialCount">0</strong>
+              </span>
             </div>
 
             <div class="table-wrap">
@@ -1404,7 +1553,11 @@
                   <tr>
                     <th>Mã lịch hẹn</th>
                     <th>Mã khách hàng</th>
+                    <th>Họ tên khách hàng</th>
+                    <th>Số điện thoại</th>
                     <th>Ngày thử đồ</th>
+                    <th>Khung giờ</th>
+                    <th>Mẫu áo dài</th>
                     <th>Ngày giao áo</th>
                     <th>Trạng thái</th>
                     <th>Ghi chú</th>
@@ -1413,7 +1566,7 @@
                 </thead>
                 <tbody id="appointmentsBody">
                   <tr>
-                    <td colspan="7">Chưa có dữ liệu lịch hẹn.</td>
+                    <td colspan="11">Chưa có dữ liệu lịch hẹn.</td>
                   </tr>
                 </tbody>
               </table>
@@ -2042,6 +2195,25 @@
     </div>
   </div>
 
+  <!-- ==================== CUSTOMER DETAIL MODAL ==================== -->
+  <div
+    id="customerDetailModal"
+    class="modal-backdrop"
+    onclick="if(event.target===this) closeCustomerDetail()"
+  >
+    <div class="modal detail-modal" style="max-width:850px;width:94%;max-height:90vh;overflow-y:auto;padding:24px;">
+      <button
+        class="detail-close-btn"
+        onclick="closeCustomerDetail()"
+        aria-label="Đóng"
+      >×</button>
+
+      <div id="customerDetailContent">
+        <p>Đang tải hồ sơ khách hàng...</p>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== STORE FOOTER ==================== -->
   <footer class="store-footer">
     <div class="footer-inner">
@@ -2080,7 +2252,7 @@
   <div id="toast" class="toast"></div>
   <div id="printInvoiceArea" class="print-invoice-area" aria-hidden="true"></div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261220b"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261224b"></script>
   <script src="{{ url_for('static', filename='js/shipping-label.js') }}"></script>
   <script>
   function formatVND(val) {

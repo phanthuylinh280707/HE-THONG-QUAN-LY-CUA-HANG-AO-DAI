@@ -255,6 +255,7 @@ function switchView(view) {
   document.getElementById("navAdmin").classList.toggle("active", view === "admin");
 
   if (view === "store") loadStoreProducts();
+  if (view === "track" && typeof renderTrackRecentOrders === "function") renderTrackRecentOrders();
   if (view === "admin") checkAdminSession();
 }
 
@@ -1684,7 +1685,11 @@ function saveRecentOrder(order) {
     ngay_dat: order.ngay_dat,
     phuong_thuc_tt: order.phuong_thuc_tt,
   });
-  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  try {
+    localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  } catch {
+    // Bỏ qua nếu localStorage đầy
+  }
   renderRecentOrders();
 }
 
@@ -1804,7 +1809,18 @@ function loadCart() {
 }
 
 function saveCart() {
-  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+  try {
+    const compactCart = cart.map((item) => ({
+      ...item,
+      image_url:
+        item.image_url && item.image_url.length <= 1000 && !item.image_url.startsWith("data:")
+          ? item.image_url
+          : "",
+    }));
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(compactCart));
+  } catch {
+    // Tránh vỡ luồng thêm vào giỏ / mở giỏ hàng nếu trình duyệt chặn hoặc đầy localStorage
+  }
   updateCartBadge();
 }
 
@@ -1911,7 +1927,15 @@ async function syncCartWithServer() {
         })),
       }),
     });
-    cart = data.items || [];
+    const prevCart = cart.slice();
+    cart = (data.items || []).map((item) => {
+      const old = prevCart.find(
+        (p) =>
+          p.product_id === item.product_id &&
+          String(p.kich_co || "").toUpperCase() === String(item.kich_co || "").toUpperCase()
+      );
+      return old && old.so_do_rieng ? { ...item, so_do_rieng: old.so_do_rieng } : item;
+    });
     cartSyncWarnings = data.warnings || [];
     if (typeof data.shipping_fee === "number") shippingFeeAmount = data.shipping_fee;
     if (typeof data.free_shipping_threshold === "number") freeShippingThreshold = data.free_shipping_threshold;
@@ -2840,6 +2864,37 @@ async function cancelTrackedOrder(orderCode, phone) {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+function renderTrackRecentOrders() {
+  const input = document.getElementById("trackInput");
+  const box = document.getElementById("trackResults");
+  if (!box) return;
+  if (input && input.value.trim()) return;
+  const rows = getRecentOrders();
+  if (!rows.length) return;
+  box.innerHTML = `
+    <div class="recent-orders-box" style="display:block;margin-top:0;">
+      <div class="recent-orders-head">
+        <strong>🕘 Đơn hàng bạn vừa đặt trên trình duyệt này (bấm để xem chi tiết &amp; tiến độ):</strong>
+      </div>
+      <div class="recent-orders-list">
+        ${rows
+          .map(
+            (o) => `
+            <div class="recent-order-row">
+              <div>
+                <strong style="color:var(--crimson);">${escapeHtml(o.ma_don_hang)}</strong>
+                <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(o.ngay_dat || "")} • ${fmtMoney(o.thanh_toan)} • ${escapeHtml(o.phuong_thuc_tt || "")}</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="quickTrackOrder('${escapeHtml(o.ma_don_hang)}')">🔍 Xem đơn</button>
+            </div>
+          `
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
 }
 
 document.getElementById("trackForm").addEventListener("submit", async (e) => {
@@ -3809,20 +3864,21 @@ function updateProductModalImagePreview() {
 }
 
 const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024;
-const TARGET_PRODUCT_IMAGE_BYTES = 1.8 * 1024 * 1024;
+const TARGET_PRODUCT_IMAGE_BYTES = 180 * 1024;
+const TARGET_BANNER_IMAGE_BYTES = 320 * 1024;
 
-async function compressProductImage(file) {
+async function compressImageForWeb(file, maxDimension = 960, targetBytes = TARGET_PRODUCT_IMAGE_BYTES, maxBytes = MAX_PRODUCT_IMAGE_BYTES) {
   const rasterTypes = ["image/jpeg", "image/png", "image/webp"];
 
   // GIF và SVG giữ nguyên định dạng.
   if (!rasterTypes.includes(file.type)) {
-    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
-      throw new Error("Ảnh GIF hoặc SVG không được vượt quá 2MB.");
+    if (file.size > maxBytes) {
+      throw new Error("Ảnh GIF hoặc SVG vượt quá giới hạn cho phép.");
     }
     return file;
   }
 
-  if (file.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+  if (file.size <= targetBytes) {
     return file;
   }
 
@@ -3838,11 +3894,10 @@ async function compressProductImage(file) {
     });
 
     const canvas = document.createElement("canvas");
-    let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
-
+    let scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
     let result = null;
 
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 9; attempt++) {
       canvas.width = Math.max(1, Math.round(img.width * scale));
       canvas.height = Math.max(1, Math.round(img.height * scale));
 
@@ -3851,30 +3906,39 @@ async function compressProductImage(file) {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      result = await new Promise(resolve => {
-        canvas.toBlob(resolve, "image/webp", 0.9 - attempt * 0.06);
+      const quality = Math.max(0.45, 0.84 - attempt * 0.05);
+      result = await new Promise((resolve) => {
+        canvas.toBlob(resolve, "image/webp", quality);
       });
 
-      if (result && result.size <= TARGET_PRODUCT_IMAGE_BYTES) {
+      if (result && result.size <= targetBytes) {
         break;
       }
 
-      scale *= 0.85;
+      scale *= 0.82;
     }
 
-    if (!result || result.size > MAX_PRODUCT_IMAGE_BYTES) {
-      throw new Error("Không thể nén ảnh xuống dưới 2MB.");
+    if (!result || result.size > maxBytes) {
+      throw new Error("Không thể nén ảnh xuống dưới giới hạn tải lên.");
     }
 
     const newName = file.name.replace(/\.[^.]+$/, "") + ".webp";
 
     return new File([result], newName, {
       type: "image/webp",
-      lastModified: Date.now()
+      lastModified: Date.now(),
     });
   } finally {
     URL.revokeObjectURL(imageUrl);
   }
+}
+
+async function compressProductImage(file) {
+  return compressImageForWeb(file, 960, TARGET_PRODUCT_IMAGE_BYTES, MAX_PRODUCT_IMAGE_BYTES);
+}
+
+async function compressBannerImage(file) {
+  return compressImageForWeb(file, 1600, TARGET_BANNER_IMAGE_BYTES, 5 * 1024 * 1024);
 }
 
 async function onProductModalFileChange(event) {
@@ -3909,12 +3973,12 @@ async function onProductModalFileChange(event) {
 
     pendingModalPreviewUrl = URL.createObjectURL(pendingModalImageFile);
 
-    const originalSize = (file.size / 1024 / 1024).toFixed(2);
-    const finalSize = (pendingModalImageFile.size / 1024 / 1024).toFixed(2);
+    const originalKB = Math.round(file.size / 1024);
+    const finalKB = Math.round(pendingModalImageFile.size / 1024);
 
     if (fileNameEl) {
       fileNameEl.textContent =
-        `Đã chọn: ${pendingModalImageFile.name} (${originalSize}MB → ${finalSize}MB)`;
+        `Đã chọn: ${pendingModalImageFile.name} (${originalKB}KB → ${finalKB}KB WebP)`;
     }
 
     setProductModalPreviewSrc(pendingModalPreviewUrl);
@@ -5200,7 +5264,7 @@ function closeAdminOrderDetail() {
   document.getElementById("adminOrderDetailModal").classList.remove("open");
 }
 
-async function openPosOrderModal() {
+async function openPosOrderModal(customerId = null) {
   document.getElementById("posOrderForm").reset();
   document.getElementById("posCustomerName").value = "Khách lẻ";
   document.getElementById("posAddress").value = "Mua tại cửa hàng";
@@ -5225,6 +5289,14 @@ async function openPosOrderModal() {
   }
 
   addPosOrderRow();
+
+  // Tu dong chon khach hang neu mo tu ho so khach hang
+  if (customerId !== null) {
+    const custSel = document.getElementById("posCustomerId");
+    custSel.value = String(customerId);
+    onPosCustomerSelect();
+  }
+
   document.getElementById("posOrderModal").classList.add("open");
 }
 
@@ -5419,6 +5491,119 @@ function editCustomer(customerId) {
   });
 }
 
+// Dong cua so chi tiet khach hang
+function closeCustomerDetail() {
+  document.getElementById("customerDetailModal").classList.remove("open");
+}
+
+// Mo ho so chi tiet khach hang
+async function openCustomerDetail(customerId) {
+  const customer = customerEditCache.get(String(customerId));
+
+  if (!customer) {
+    showToast("Không tìm thấy thông tin khách hàng.", "error");
+    return;
+  }
+
+  const modal = document.getElementById("customerDetailModal");
+  const content = document.getElementById("customerDetailContent");
+
+  modal.classList.add("open");
+  content.innerHTML = "<p>Đang tải lịch sử mua hàng và lịch hẹn...</p>";
+
+  try {
+    const [orderData, appointmentData] = await Promise.all([
+      apiFetch(`/api/orders?khach_hang_id=${encodeURIComponent(customer.id)}`),
+      apiFetch(`/api/appointments?ma_kh=${encodeURIComponent(customer.ma_kh)}`)
+    ]);
+
+    const orders = orderData.orders || [];
+    const appointments = appointmentData.appointments || [];
+
+    const orderRows = orders.length
+      ? orders.map(order => `
+          <tr>
+            <td>${escapeHtml(order.ma_don_hang || "")}</td>
+            <td>${escapeHtml(order.ngay_dat || "")}</td>
+            <td>${escapeHtml(order.tom_tat_sp || "Chưa có thông tin")}</td>
+            <td>${fmtMoney(order.thanh_toan || 0)}</td>
+            <td>${escapeHtml(order.trang_thai || "")}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="5" style="text-align:center;">Chưa có đơn hàng.</td></tr>`;
+
+    const appointmentRows = appointments.length
+      ? appointments.map(item => `
+          <tr>
+            <td>${escapeHtml(item.ma_lich_hen || "")}</td>
+            <td>${escapeHtml(item.ngay_thu_do || "")}</td>
+            <td>${escapeHtml(item.ngay_hen_giao_ao || "Chưa xác định")}</td>
+            <td>${escapeHtml(item.trang_thai || "")}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="4" style="text-align:center;">Chưa có lịch hẹn.</td></tr>`;
+
+    content.innerHTML = `
+      <h2 style="margin-bottom:16px;">Hồ sơ khách hàng</h2>
+
+      <div class="panel" style="margin-bottom:18px;">
+        <h3>${escapeHtml(customer.ho_ten)}</h3>
+        <p><strong>Mã khách hàng:</strong> ${escapeHtml(customer.ma_kh)}</p>
+        <p><strong>Số điện thoại:</strong> ${escapeHtml(customer.so_dien_thoai || "Chưa cập nhật")}</p>
+        <p><strong>Email:</strong> ${escapeHtml(customer.email || "Chưa cập nhật")}</p>
+        <p><strong>Địa chỉ:</strong> ${escapeHtml(customer.dia_chi || "Chưa cập nhật")}</p>
+        <p><strong>Tổng chi tiêu:</strong> ${fmtMoney(customer.tong_chi_tieu || 0)}</p>
+        <p><strong>Phân loại:</strong> ${escapeHtml(customer.hang_khach_hang || "Thường")}</p>
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          onclick="closeCustomerDetail(); openPosOrderModal(${Number(customer.id)})"
+        >
+          + Tạo đơn hàng nhanh
+        </button>
+      </div>
+
+      <h3>Lịch sử mua hàng (${orders.length})</h3>
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã đơn</th>
+              <th>Ngày đặt</th>
+              <th>Sản phẩm</th>
+              <th>Thanh toán</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>${orderRows}</tbody>
+        </table>
+      </div>
+
+      <h3>Lịch sử lịch hẹn (${appointments.length})</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã lịch hẹn</th>
+              <th>Ngày thử đồ</th>
+              <th>Ngày giao áo</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>${appointmentRows}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    content.innerHTML = `
+      <p style="color:var(--danger);">
+        Không thể tải hồ sơ khách hàng: ${escapeHtml(err.message)}
+      </p>
+    `;
+  }
+}
+
 // Tai danh sach khach hang
 async function loadCustomers() {
   try {
@@ -5458,7 +5643,14 @@ async function loadCustomers() {
         (c) => `
         <tr>
           <td><strong>${escapeHtml(c.ma_kh)}</strong></td>
-          <td>${escapeHtml(c.ho_ten)}</td>
+          <td>
+            <button
+              type="button"
+              class="customer-name-link"
+              data-view-customer
+              data-id="${escapeHtml(c.id)}"
+            >${escapeHtml(c.ho_ten)}</button>
+          </td>
           <td>${escapeHtml(c.so_dien_thoai || "")}</td>
           <td>${escapeHtml(c.dia_chi || "")}</td>
           <td>${c.so_don_hang}</td>
@@ -5466,10 +5658,14 @@ async function loadCustomers() {
           <td>
             <span class="badge ${
               c.hang_khach_hang === "VIP"
-                ? "badge-success"
+                ? "badge-vip-gold"
                 : "badge-secondary"
             }">
-              ${escapeHtml(c.hang_khach_hang)}
+              ${
+                c.hang_khach_hang === "VIP"
+                  ? "★ VIP"
+                  : "Thường"
+              }
             </span>
           </td>
           <td>
@@ -5538,15 +5734,22 @@ if (customerForm) {
   });
 }
 
-// Xu ly nut chinh sua trong bang khach hang
+// Xu ly nut xem chi tiet va chinh sua khach hang
 const customersBody = document.getElementById("customersBody");
 
 if (customersBody) {
   customersBody.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-edit-customer]");
+    const viewButton = event.target.closest("[data-view-customer]");
 
-    if (button) {
-      editCustomer(button.dataset.id);
+    if (viewButton) {
+      openCustomerDetail(viewButton.dataset.id);
+      return;
+    }
+
+    const editButton = event.target.closest("[data-edit-customer]");
+
+    if (editButton) {
+      editCustomer(editButton.dataset.id);
     }
   });
 }
@@ -5571,33 +5774,98 @@ if (customerTierFilter) {
 async function loadAppointments() {
   try {
     const ngayLoc = document.getElementById("appointmentFilterDate").value;
-    const query = ngayLoc
-      ? `?date=${encodeURIComponent(ngayLoc)}`
-      : "";
+    const locNhanh = document.getElementById("appointmentQuickFilter").value;
+    const trangThaiLoc = document.getElementById("appointmentFilterStatus").value;
 
-    const data = await apiFetch(`/api/appointments${query}`);
+    // Tai toan bo lich hen de loc tren giao dien
+    const data = await apiFetch("/api/appointments");
     const tbody = document.getElementById("appointmentsBody");
-    const rows = data.appointments || [];
+    const tatCaLichHen = data.appointments || [];
+
+    // Dem lich hen dang cho thu do, khong phu thuoc bo loc
+    const soLichChoThu = tatCaLichHen.filter(
+      (a) => a.trang_thai === "Đã đặt"
+    ).length;
+
+    document.getElementById("pendingTrialCount").textContent =
+      soLichChoThu;
+
+    // Lay ngay hien tai theo gio may tinh
+    const homNay = new Date();
+    homNay.setHours(0, 0, 0, 0);
+
+    // Xac dinh thu Hai dau tuan
+    const dauTuan = new Date(homNay);
+    const thuTrongTuan = homNay.getDay();
+    dauTuan.setDate(
+      homNay.getDate() - (thuTrongTuan === 0 ? 6 : thuTrongTuan - 1)
+    );
+
+    // Chu nhat cuoi tuan
+    const cuoiTuan = new Date(dauTuan);
+    cuoiTuan.setDate(dauTuan.getDate() + 6);
+
+    // Loc danh sach lich hen
+    const rows = tatCaLichHen.filter((a) => {
+      const ngayThuDo = new Date(`${a.ngay_thu_do}T00:00:00`);
+
+      if (Number.isNaN(ngayThuDo.getTime())) {
+        return false;
+      }
+
+      // Loc theo ngay cu the neu nguoi dung da chon
+      if (ngayLoc && a.ngay_thu_do !== ngayLoc) {
+        return false;
+      }
+
+      // Loc nhanh hom nay / tuan nay khi khong chon ngay cu the
+      if (!ngayLoc && locNhanh === "today") {
+        if (ngayThuDo.getTime() !== homNay.getTime()) {
+          return false;
+        }
+      }
+
+      if (!ngayLoc && locNhanh === "week") {
+        if (ngayThuDo < dauTuan || ngayThuDo > cuoiTuan) {
+          return false;
+        }
+      }
+
+      // Loc theo trang thai
+      if (trangThaiLoc && a.trang_thai !== trangThaiLoc) {
+        return false;
+      }
+
+      return true;
+    });
 
     if (rows.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7">Không tìm thấy lịch hẹn.</td>
+          <td colspan="11">Không tìm thấy lịch hẹn.</td>
         </tr>`;
       return;
     }
 
-    tbody.innerHTML = rows.map((a) => `
+        tbody.innerHTML = rows.map((a) => `
       <tr>
-        <td><strong>${escapeHtml(a.ma_lich_hen)}</strong></td>
-        <td>${escapeHtml(a.ma_kh)}</td>
-        <td>${escapeHtml(a.ngay_thu_do)}</td>
+        <td><strong>${escapeHtml(a.ma_lich_hen || "")}</strong></td>
+        <td>${escapeHtml(a.ma_kh || "")}</td>
+        <td>${escapeHtml(a.ho_ten || "Chưa có")}</td>
+        <td>${escapeHtml(a.so_dien_thoai || "Chưa có")}</td>
+        <td>${escapeHtml(a.ngay_thu_do || "")}</td>
+        <td>${escapeHtml(a.khung_gio || "Chưa chọn")}</td>
+        <td>
+          ${escapeHtml(
+            a.ten_sp || (a.ma_sp ? a.ma_sp : "Chưa chọn")
+          )}
+        </td>
         <td>${escapeHtml(a.ngay_hen_giao_ao || "Chưa có")}</td>
         <td>
           <select
             class="appointment-status-select"
             data-action="status"
-            data-id="${escapeHtml(a.ma_lich_hen)}"
+            data-id="${escapeHtml(a.ma_lich_hen || "")}"
           >
             ${["Đã đặt", "Đã thử", "Đã giao áo", "Đã hủy"].map((status) => `
               <option value="${status}" ${a.trang_thai === status ? "selected" : ""}>
@@ -5612,14 +5880,14 @@ async function loadAppointments() {
             type="button"
             class="btn btn-outline btn-sm"
             data-action="edit"
-            data-id="${escapeHtml(a.ma_lich_hen)}"
+            data-id="${escapeHtml(a.ma_lich_hen || "")}"
           >Sửa</button>
 
           <button
             type="button"
             class="btn btn-outline btn-sm"
             data-action="delete"
-            data-id="${escapeHtml(a.ma_lich_hen)}"
+            data-id="${escapeHtml(a.ma_lich_hen || "")}"
           >Xóa</button>
         </td>
       </tr>
@@ -5788,6 +6056,9 @@ async function deleteAppointment(maLichHen) {
 
 function resetAppointmentFilter() {
   document.getElementById("appointmentFilterDate").value = "";
+  document.getElementById("appointmentQuickFilter").value = "all";
+  document.getElementById("appointmentFilterStatus").value = "";
+
   loadAppointments();
 }
 
@@ -6130,7 +6401,7 @@ async function processAddAoDaiFile(file) {
     aaPendingCompressedFile = null;
     if (dropText) dropText.textContent = "📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (.jpg, .png, .webp)";
     if (infoEl) {
-      infoEl.textContent = "Tự động nén nét dưới 2MB để lưu bền vào DB trên Render";
+      infoEl.textContent = "Tự động nén WebP siêu nhẹ (~180KB) để lưu bền & không tốn quota DB";
       infoEl.classList.remove("ok");
     }
     previewAddAoDaiUrl();
@@ -6145,7 +6416,7 @@ async function processAddAoDaiFile(file) {
   }
 
   if (infoEl) {
-    infoEl.textContent = "⏳ Đang tối ưu dung lượng ảnh (< 2MB)...";
+    infoEl.textContent = "⏳ Đang nén WebP siêu nhẹ (~180KB)...";
     infoEl.classList.remove("ok");
   }
 
@@ -6161,8 +6432,8 @@ async function processAddAoDaiFile(file) {
     if (infoEl) {
       infoEl.textContent =
         compressed !== file
-          ? `Đã nén giữ nét: ${origKB} KB → ${finalKB} KB (< 2MB)`
-          : `Dung lượng đạt chuẩn: ${finalKB} KB (< 2MB)`;
+          ? `Đã nén siêu nhẹ: ${origKB} KB → ${finalKB} KB (WebP)`
+          : `Dung lượng chuẩn nhẹ: ${finalKB} KB`;
       infoEl.classList.add("ok");
     }
   } catch (err) {
@@ -6339,7 +6610,9 @@ function previewHomepageCardForProduct(prodId) {
   });
 }
 
-document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e) => {
+const adminAddAoDaiForm = document.getElementById("adminAddAoDaiForm");
+if (adminAddAoDaiForm) {
+  adminAddAoDaiForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = document.getElementById("aaSubmitBtn");
   btn.disabled = true;
@@ -6404,7 +6677,8 @@ document.getElementById("adminAddAoDaiForm").addEventListener("submit", async (e
     btn.disabled = false;
     btn.textContent = "✅ Thêm bộ Áo Dài mới";
   }
-});
+  });
+}
 
 async function handleAdminGridImageFileSelected(prodId, file) {
   const infoEl = document.getElementById(`adminImgDropText-${prodId}`);
@@ -6421,7 +6695,7 @@ async function handleAdminGridImageFileSelected(prodId, file) {
   if (pendingAdminCardImages[prodId]?.previewUrl) {
     URL.revokeObjectURL(pendingAdminCardImages[prodId].previewUrl);
   }
-  if (infoEl) infoEl.textContent = "⏳ Đang nén ảnh < 2MB...";
+  if (infoEl) infoEl.textContent = "⏳ Đang nén WebP (~180KB)...";
 
   try {
     const compressed = await compressProductImage(file);
@@ -6632,8 +6906,21 @@ if (publicAppointmentForm) {
   const appointmentMessage = document.getElementById("appointmentBookingMessage");
   const submitAppointmentBtn = document.getElementById("submitAppointmentBtn");
 
+  const appointmentModelSelect = document.getElementById("appointmentAoDaiModel");
+  const appointmentProductPreview = document.getElementById("appointmentProductPreview");
+  const appointmentProductImage = document.getElementById("appointmentProductImage");
+  const appointmentProductName = document.getElementById("appointmentProductName");
+  const appointmentProductMeta = document.getElementById("appointmentProductMeta");
+
+  const appointmentConfirmationCard = document.getElementById("appointmentConfirmationCard");
+  const newAppointmentBtn = document.getElementById("newAppointmentBtn");
+
+  let appointmentProducts = [];
+
   // Khong cho chon ngay trong qua khu
-  if (appointmentDateInput) {
+  function setAppointmentMinDate() {
+    if (!appointmentDateInput) return;
+
     const today = new Date();
     const year = today.getFullYear();
     const month = String(today.getMonth() + 1).padStart(2, "0");
@@ -6642,6 +6929,91 @@ if (publicAppointmentForm) {
     appointmentDateInput.min = `${year}-${month}-${day}`;
   }
 
+  setAppointmentMinDate();
+
+  // Tai danh sach mau ao dai
+  async function loadAppointmentProducts() {
+    if (!appointmentModelSelect) return;
+
+    try {
+      const result = await apiFetch("/api/products/images");
+      appointmentProducts = Array.isArray(result.products)
+        ? result.products
+        : [];
+
+      appointmentModelSelect.innerHTML =
+        '<option value="">-- Không chọn mẫu áo dài --</option>';
+
+      appointmentProducts.forEach(product => {
+        const option = document.createElement("option");
+        option.value = product.ma_sp;
+        option.textContent = product.ten_sp;
+        appointmentModelSelect.appendChild(option);
+      });
+
+    } catch (error) {
+      console.error("Khong tai duoc danh sach mau ao dai:", error);
+      showToast("Không thể tải danh sách mẫu áo dài.", "error");
+    }
+  }
+
+  // Hien thi anh xem truoc khi khach chon mau
+  if (appointmentModelSelect) {
+    appointmentModelSelect.addEventListener("change", function () {
+      const maSP = this.value;
+      const product = appointmentProducts.find(
+        item => String(item.ma_sp) === String(maSP)
+      );
+
+      if (!product) {
+        if (appointmentProductPreview) {
+          appointmentProductPreview.hidden = true;
+        }
+        return;
+      }
+
+      if (appointmentProductName) {
+        appointmentProductName.textContent = product.ten_sp || "Mẫu áo dài";
+      }
+
+      if (appointmentProductMeta) {
+        appointmentProductMeta.textContent = [
+          product.mau_sac || product.mau || "",
+          product.chat_lieu || ""
+        ].filter(Boolean).join(" • ");
+      }
+
+      if (appointmentProductImage) {
+        if (product.image_url) {
+          appointmentProductImage.src = product.image_url;
+          appointmentProductImage.alt = product.ten_sp || "Mẫu áo dài";
+          appointmentProductImage.hidden = false;
+        } else {
+          appointmentProductImage.removeAttribute("src");
+          appointmentProductImage.hidden = true;
+        }
+      }
+
+      if (appointmentProductPreview) {
+        appointmentProductPreview.hidden = false;
+      }
+    });
+  }
+
+  // Tai danh sach san pham khi khoi tao
+  loadAppointmentProducts();
+
+  // Dinh dang ngay hien thi
+  function formatAppointmentDate(value) {
+    if (!value) return "Chưa xác định";
+
+    const parts = String(value).split("-");
+    if (parts.length !== 3) return value;
+
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  // Gui yeu cau dat lich
   publicAppointmentForm.addEventListener("submit", async function (event) {
     event.preventDefault();
 
@@ -6652,11 +7024,14 @@ if (publicAppointmentForm) {
       so_dien_thoai: String(formData.get("so_dien_thoai") || "").trim(),
       email: String(formData.get("email") || "").trim(),
       ngay_thu_do: String(formData.get("ngay_thu_do") || "").trim(),
+      khung_gio: String(formData.get("khung_gio") || "").trim(),
+      ma_sp: String(formData.get("ma_sp") || "").trim(),
       ghi_chu: String(formData.get("ghi_chu") || "").trim()
     };
 
     if (appointmentMessage) {
       appointmentMessage.textContent = "";
+      appointmentMessage.dataset.type = "";
     }
 
     submitAppointmentBtn.disabled = true;
@@ -6668,20 +7043,54 @@ if (publicAppointmentForm) {
         body: JSON.stringify(appointmentData)
       });
 
+      const appointment = result.appointment || {};
+      const customer = result.customer || {};
+      const product = result.product || null;
+
+      // Dien thong tin vao the xac nhan
+      const codeElement = document.getElementById("confirmationAppointmentCode");
+      const nameElement = document.getElementById("confirmationCustomerName");
+      const dateElement = document.getElementById("confirmationAppointmentDate");
+      const timeElement = document.getElementById("confirmationAppointmentTime");
+      const productElement = document.getElementById("confirmationAppointmentProduct");
+
+      if (codeElement) {
+        codeElement.textContent = appointment.ma_lich_hen || "Đã tiếp nhận";
+      }
+
+      if (nameElement) {
+        nameElement.textContent = customer.ho_ten || appointmentData.ho_ten;
+      }
+
+      if (dateElement) {
+        dateElement.textContent = formatAppointmentDate(
+          appointment.ngay_thu_do || appointmentData.ngay_thu_do
+        );
+      }
+
+      if (timeElement) {
+        timeElement.textContent = appointment.khung_gio || appointmentData.khung_gio;
+      }
+
+      if (productElement) {
+        productElement.textContent = product
+          ? product.ten_sp
+          : "Chưa chọn mẫu áo dài";
+      }
+
+      // An form va hien thi ket qua
+      publicAppointmentForm.hidden = true;
+
+      if (appointmentConfirmationCard) {
+        appointmentConfirmationCard.hidden = false;
+      }
+
       if (appointmentMessage) {
-        appointmentMessage.textContent = result.message;
+        appointmentMessage.textContent = result.message || "Đặt lịch thành công!";
         appointmentMessage.dataset.type = "success";
       }
 
-      showToast(result.message, "success");
-      publicAppointmentForm.reset();
-
-      // Cap nhat lai ngay toi thieu sau khi reset
-      if (appointmentDateInput) {
-        appointmentDateInput.min = `${new Date().getFullYear()}-${String(
-          new Date().getMonth() + 1
-        ).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
-      }
+      showToast(result.message || "Đặt lịch thành công!", "success");
 
     } catch (error) {
       if (appointmentMessage) {
@@ -6696,6 +7105,29 @@ if (publicAppointmentForm) {
       submitAppointmentBtn.textContent = "Gửi yêu cầu đặt lịch";
     }
   });
+
+  // Dat lich moi sau khi da xac nhan
+  if (newAppointmentBtn) {
+    newAppointmentBtn.addEventListener("click", function () {
+      publicAppointmentForm.reset();
+      publicAppointmentForm.hidden = false;
+
+      if (appointmentConfirmationCard) {
+        appointmentConfirmationCard.hidden = true;
+      }
+
+      if (appointmentProductPreview) {
+        appointmentProductPreview.hidden = true;
+      }
+
+      if (appointmentMessage) {
+        appointmentMessage.textContent = "";
+        appointmentMessage.dataset.type = "";
+      }
+
+      setAppointmentMinDate();
+    });
+  }
 }
 
 // ==================== INIT ====================
@@ -6805,8 +7237,9 @@ function editBannerSlide(slideId) {
 }
 
 async function uploadBannerImageFile(file) {
+  const optimized = await compressBannerImage(file);
   const fd = new FormData();
-  fd.append("image", file);
+  fd.append("image", optimized);
   const res = await fetch("/api/banners/upload-image", {
     method: "POST",
     credentials: "same-origin",
@@ -6820,9 +7253,10 @@ async function uploadBannerImageFile(file) {
 async function quickUploadBannerSlideImage(slideId, input) {
   const file = input?.files?.[0];
   if (!file) return;
-  const fd = new FormData();
-  fd.append("image", file);
   try {
+    const optimized = await compressBannerImage(file);
+    const fd = new FormData();
+    fd.append("image", optimized);
     const res = await fetch(`/api/banners/${slideId}/image`, {
       method: "POST",
       credentials: "same-origin",
@@ -7156,4 +7590,63 @@ async function loadStockLogs(page = 1) {
             </tr>
         `;
     }
+}
+
+// ==================== SAO LƯU & KHÔI PHỤC DỮ LIỆU JSON ====================
+async function downloadCatalogBackup() {
+  const btn = document.getElementById("btnBackupCatalogJson");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await apiFetch("/api/admin/backup/catalog");
+    const jsonText = JSON.stringify(data, null, 2);
+    const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const dateTag = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `ao-dai-backup-${dateTag}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    const s = data.summary || {};
+    showToast(`Đã tải sao lưu (${s.products || 0} áo dài, ${s.banners || 0} banner, ${s.vouchers || 0} voucher)!`);
+  } catch (err) {
+    showToast(err.message || "Không thể xuất file sao lưu.", "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handleRestoreCatalogBackup(event) {
+  const input = event?.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+
+  try {
+    const rawText = await file.text();
+    const parsed = JSON.parse(rawText);
+    const prodCount = Array.isArray(parsed?.products) ? parsed.products.length : 0;
+    const banCount = Array.isArray(parsed?.banners) ? parsed.banners.length : 0;
+    if (!prodCount && !banCount && !(Array.isArray(parsed?.vouchers) && parsed.vouchers.length)) {
+      throw new Error("File sao lưu không có dữ liệu sản phẩm hoặc banner.");
+    }
+    if (!confirm(`Khôi phục ${prodCount} mẫu áo dài và ${banCount} banner từ file "${file.name}"? (Sản phẩm trùng mã sẽ được cập nhật thông tin & ảnh.)`)) {
+      return;
+    }
+
+    const res = await apiFetch("/api/admin/restore/catalog", {
+      method: "POST",
+      body: JSON.stringify(parsed),
+    });
+    showToast(res.message || "Khôi phục dữ liệu thành công!");
+    await refreshAdminData();
+    await loadStoreProducts();
+    if (typeof loadStoreBanners === "function") await loadStoreBanners();
+    if (typeof loadAdminBanners === "function") await loadAdminBanners();
+  } catch (err) {
+    showToast(err.message || "File JSON sao lưu không hợp lệ.", "error");
+  } finally {
+    if (input) input.value = "";
+  }
 }

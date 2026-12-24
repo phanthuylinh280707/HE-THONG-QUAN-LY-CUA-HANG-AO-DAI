@@ -1,12 +1,10 @@
 from datetime import datetime, timezone
-from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
 
-from datetime import datetime, timezone
 
 def utc_now_naive():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -513,6 +511,67 @@ class ProductReview(db.Model):
             "binh_luan": self.binh_luan or "",
             "ngay_tao": self.ngay_tao.strftime("%d/%m/%Y %H:%M") if self.ngay_tao else "",
         }
+class RevenueSummary(db.Model):
+    """Luu tru tong hop doanh thu theo ngay va thang."""
+
+    __tablename__ = "tong_hop_doanh_thu"
+    __table_args__ = (
+        db.UniqueConstraint("period_type", "period_key", name="uq_revenue_period"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    period_type = db.Column(db.String(10), nullable=False, index=True)
+    period_key = db.Column(db.String(20), nullable=False, index=True)
+    order_count = db.Column(db.Integer, nullable=False, default=0)
+    completed_order_count = db.Column(db.Integer, nullable=False, default=0)
+    online_order_count = db.Column(db.Integer, nullable=False, default=0)
+    pos_order_count = db.Column(db.Integer, nullable=False, default=0)
+    total_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    completed_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    online_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    pos_revenue = db.Column(db.Float, nullable=False, default=0.0)
+    total_discount = db.Column(db.Float, nullable=False, default=0.0)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    def _display_label(self) -> str:
+        try:
+            if self.period_type == "day":
+                return datetime.strptime(
+                    self.period_key, "%Y-%m-%d"
+                ).strftime("%d/%m/%Y")
+            if self.period_type == "month":
+                return datetime.strptime(
+                    self.period_key, "%Y-%m"
+                ).strftime("Thang %m/%Y")
+        except ValueError:
+            pass
+        return self.period_key
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "period_type": self.period_type,
+            "period": self.period_key,
+            "label": self._display_label(),
+            "order_count": int(self.order_count or 0),
+            "completed_order_count": int(self.completed_order_count or 0),
+            "online_order_count": int(self.online_order_count or 0),
+            "pos_order_count": int(self.pos_order_count or 0),
+            "revenue": round(float(self.total_revenue or 0.0), 2),
+            "total_revenue": round(float(self.total_revenue or 0.0), 2),
+            "completed_revenue": round(float(self.completed_revenue or 0.0), 2),
+            "online_revenue": round(float(self.online_revenue or 0.0), 2),
+            "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
+            "total_discount": round(float(self.total_discount or 0.0), 2),
+            "updated_at": (
+                self.updated_at.strftime("%Y-%m-%d %H:%M")
+                if self.updated_at else ""
+            ),
+        }
 
 class OrderStatusHistory(db.Model):
     __tablename__ = "order_status_history"
@@ -566,61 +625,6 @@ class OrderStatusHistory(db.Model):
             )
         }
 
-
-class RevenueSummary(db.Model):
-    """Lưu trữ vĩnh viễn bảng tổng hợp doanh thu theo ngày (YYYY-MM-DD) và theo tháng (YYYY-MM)."""
-
-    __tablename__ = "tong_hop_doanh_thu"
-    __table_args__ = (
-        db.UniqueConstraint("period_type", "period_key", name="uq_revenue_period"),
-    )
-
-    id = db.Column(db.Integer, primary_key=True)
-    period_type = db.Column(db.String(10), nullable=False, index=True)  # "day" | "month"
-    period_key = db.Column(db.String(20), nullable=False, index=True)  # "YYYY-MM-DD" | "YYYY-MM"
-    order_count = db.Column(db.Integer, nullable=False, default=0)
-    completed_order_count = db.Column(db.Integer, nullable=False, default=0)
-    online_order_count = db.Column(db.Integer, nullable=False, default=0)
-    pos_order_count = db.Column(db.Integer, nullable=False, default=0)
-    total_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    completed_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    online_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    pos_revenue = db.Column(db.Float, nullable=False, default=0.0)
-    total_discount = db.Column(db.Float, nullable=False, default=0.0)
-    updated_at = db.Column(
-        db.DateTime,
-        nullable=False,
-        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
-    )
-
-    def _display_label(self) -> str:
-        try:
-            if self.period_type == "day":
-                return datetime.strptime(self.period_key, "%Y-%m-%d").strftime("%d/%m/%Y")
-            if self.period_type == "month":
-                return datetime.strptime(self.period_key, "%Y-%m").strftime("Tháng %m/%Y")
-        except ValueError:
-            pass
-        return self.period_key
-
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "period_type": self.period_type,
-            "period": self.period_key,
-            "label": self._display_label(),
-            "order_count": int(self.order_count or 0),
-            "completed_order_count": int(self.completed_order_count or 0),
-            "online_order_count": int(self.online_order_count or 0),
-            "pos_order_count": int(self.pos_order_count or 0),
-            "revenue": round(float(self.total_revenue or 0.0), 2),
-            "total_revenue": round(float(self.total_revenue or 0.0), 2),
-            "completed_revenue": round(float(self.completed_revenue or 0.0), 2),
-            "online_revenue": round(float(self.online_revenue or 0.0), 2),
-            "pos_revenue": round(float(self.pos_revenue or 0.0), 2),
-            "total_discount": round(float(self.total_discount or 0.0), 2),
-            "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M") if self.updated_at else "",
-        }
 class Appointment(db.Model):
     """Lịch hẹn đo và thử áo dài của khách hàng (SQLite / PostgreSQL / SQL Server)."""
 
