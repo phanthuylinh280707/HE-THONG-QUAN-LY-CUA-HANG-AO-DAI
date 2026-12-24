@@ -3484,6 +3484,10 @@ function renderRevenueChart(days, kpi) {
 });
   const safeDays = Array.isArray(days) ? days : [];
   const safeKpi = kpi || {};
+  const sanitizeDashboardLabel = (label, fallback = "") => {
+    const cleaned = String(label ?? "").replace(/\s+/g, " ").trim();
+    return cleaned || fallback;
+  };
   const toSafeRevenue = (val) => {
     const num = Number(val);
     return Number.isFinite(num) ? num : 0;
