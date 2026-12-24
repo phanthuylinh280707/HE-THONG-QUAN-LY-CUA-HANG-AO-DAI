@@ -1307,6 +1307,10 @@ def test_lightweight_webp_compression_and_catalog_backup_restore(client):
         assert xss_prod is not None
         assert (xss_prod.image_url or "") == ""
 
+    # 6. Đảm bảo saveCart tránh tràn localStorage Data URL & Tra cứu đơn hiển thị đơn vừa đặt
+    assert "compactCart" in js_text
+    assert "renderTrackRecentOrders" in js_text
+
 
 
 

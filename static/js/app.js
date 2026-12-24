@@ -255,6 +255,7 @@ function switchView(view) {
   document.getElementById("navAdmin").classList.toggle("active", view === "admin");
 
   if (view === "store") loadStoreProducts();
+  if (view === "track" && typeof renderTrackRecentOrders === "function") renderTrackRecentOrders();
   if (view === "admin") checkAdminSession();
 }
 
@@ -1684,7 +1685,11 @@ function saveRecentOrder(order) {
     ngay_dat: order.ngay_dat,
     phuong_thuc_tt: order.phuong_thuc_tt,
   });
-  localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  try {
+    localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 50)));
+  } catch {
+    // Bỏ qua nếu localStorage đầy
+  }
   renderRecentOrders();
 }
 
@@ -1804,7 +1809,18 @@ function loadCart() {
 }
 
 function saveCart() {
-  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+  try {
+    const compactCart = cart.map((item) => ({
+      ...item,
+      image_url:
+        item.image_url && item.image_url.length <= 1000 && !item.image_url.startsWith("data:")
+          ? item.image_url
+          : "",
+    }));
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(compactCart));
+  } catch {
+    // Tránh vỡ luồng thêm vào giỏ / mở giỏ hàng nếu trình duyệt chặn hoặc đầy localStorage
+  }
   updateCartBadge();
 }
 
@@ -1911,7 +1927,15 @@ async function syncCartWithServer() {
         })),
       }),
     });
-    cart = data.items || [];
+    const prevCart = cart.slice();
+    cart = (data.items || []).map((item) => {
+      const old = prevCart.find(
+        (p) =>
+          p.product_id === item.product_id &&
+          String(p.kich_co || "").toUpperCase() === String(item.kich_co || "").toUpperCase()
+      );
+      return old && old.so_do_rieng ? { ...item, so_do_rieng: old.so_do_rieng } : item;
+    });
     cartSyncWarnings = data.warnings || [];
     if (typeof data.shipping_fee === "number") shippingFeeAmount = data.shipping_fee;
     if (typeof data.free_shipping_threshold === "number") freeShippingThreshold = data.free_shipping_threshold;
@@ -2840,6 +2864,37 @@ async function cancelTrackedOrder(orderCode, phone) {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+function renderTrackRecentOrders() {
+  const input = document.getElementById("trackInput");
+  const box = document.getElementById("trackResults");
+  if (!box) return;
+  if (input && input.value.trim()) return;
+  const rows = getRecentOrders();
+  if (!rows.length) return;
+  box.innerHTML = `
+    <div class="recent-orders-box" style="display:block;margin-top:0;">
+      <div class="recent-orders-head">
+        <strong>🕘 Đơn hàng bạn vừa đặt trên trình duyệt này (bấm để xem chi tiết &amp; tiến độ):</strong>
+      </div>
+      <div class="recent-orders-list">
+        ${rows
+          .map(
+            (o) => `
+            <div class="recent-order-row">
+              <div>
+                <strong style="color:var(--crimson);">${escapeHtml(o.ma_don_hang)}</strong>
+                <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(o.ngay_dat || "")} • ${fmtMoney(o.thanh_toan)} • ${escapeHtml(o.phuong_thuc_tt || "")}</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="quickTrackOrder('${escapeHtml(o.ma_don_hang)}')">🔍 Xem đơn</button>
+            </div>
+          `
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
 }
 
 document.getElementById("trackForm").addEventListener("submit", async (e) => {
