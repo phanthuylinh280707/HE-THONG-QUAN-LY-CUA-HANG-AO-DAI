@@ -1,12 +1,10 @@
 from datetime import datetime, timezone
-from datetime import datetime, timezone
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
 
-from datetime import datetime, timezone
 
 def utc_now_naive():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -618,7 +616,7 @@ class OrderStatusHistory(db.Model):
             "trang_thai_cu": self.trang_thai_cu or "",
             "trang_thai_moi": self.trang_thai_moi,
             "user_id": self.user_id,
-            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Kh?ch h?ng",
+            "nguoi_thuc_hien": self.nguoi_thuc_hien or "Khách hàng",
             "vai_tro": self.vai_tro or "customer",
             "ghi_chu": self.ghi_chu or "",
             "thoi_gian": (

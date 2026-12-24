@@ -1,8 +1,12 @@
 import os
-import pyodbc
+from contextlib import closing
+
+try:
+    import pyodbc
+except ImportError:
+    pyodbc = None
 
 from dotenv import load_dotenv
-from contextlib import closing
 from customer import KhachHang
 
 load_dotenv()
@@ -36,6 +40,8 @@ class KhoKhachHang:
 
     # Ket noi voi SQL Server
     def ket_noi(self):
+        if pyodbc is None:
+            raise RuntimeError("SQL Server (pyodbc) không khả dụng trên môi trường này.")
         return pyodbc.connect(self.chuoi_ket_noi)
 
     # Kiem tra khach hang co thong tin so do hay khong
