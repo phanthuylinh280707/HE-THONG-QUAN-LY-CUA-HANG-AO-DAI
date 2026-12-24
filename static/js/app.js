@@ -3484,6 +3484,10 @@ function renderRevenueChart(days, kpi) {
 });
   const safeDays = Array.isArray(days) ? days : [];
   const safeKpi = kpi || {};
+  const toSafeRevenue = (val) => {
+    const num = Number(val);
+    return Number.isFinite(num) ? num : 0;
+  };
   const maxRev = Math.max(1, ...safeDays.map((d) => Number(d.revenue || 0)));
 
   box.innerHTML = `
