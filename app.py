@@ -937,6 +937,7 @@ def api_dashboard():
         "role": current_user.role,
         "can_view_reports": can_view_reports,
         "can_view_profit": can_view_profit,
+        "storage_status": get_storage_persistence_status(),
         "kpi": kpi,
         "revenue_by_day": revenue_by_day,
         "daily_history": daily_history,
@@ -959,6 +960,61 @@ def api_dashboard():
         payload["profit_summary"] = profit_summary
         payload["profit_by_product"] = profit_report["by_product"]
     return jsonify(payload)
+
+
+def get_storage_persistence_status() -> dict:
+    """Cho biết trạng thái lưu trữ Database & ảnh hiện tại (vĩnh viễn hay tạm thời trên Render SQLite)."""
+    uri = (app.config.get("SQLALCHEMY_DATABASE_URI") or "").strip()
+    if uri.startswith("postgresql"):
+        dialect = "postgresql"
+        db_label = "PostgreSQL Cloud"
+        is_ephemeral_cloud = False
+        is_persistent = True
+        message = (
+            "Đang lưu vĩnh viễn trên PostgreSQL Cloud; mọi sản phẩm mới và ảnh tải lên được lưu trực tiếp vào DB."
+        )
+    elif uri.startswith("mssql+pyodbc"):
+        dialect = "mssql"
+        db_label = "SQL Server"
+        is_ephemeral_cloud = False
+        is_persistent = True
+        message = (
+            "Đang lưu bền vững trên SQL Server; mọi sản phẩm mới và ảnh tải lên được lưu trực tiếp vào DB."
+        )
+    else:
+        dialect = "sqlite"
+        is_ephemeral_cloud = os.name != "nt" and not bool(app.config.get("TESTING"))
+        db_label = "SQLite (Cloud tạm thời)" if is_ephemeral_cloud else "SQLite (Cục bộ)"
+        is_persistent = not is_ephemeral_cloud
+        if is_ephemeral_cloud:
+            message = (
+                "Cảnh báo: Server Cloud đang dùng SQLite trên ổ đĩa tạm thời nên sản phẩm mới thêm sẽ bị xóa khi Render restart. "
+                "Hãy gắn biến môi trường DATABASE_URL = PostgreSQL (Neon / Supabase) trên Render Dashboard để lưu vĩnh viễn 100%."
+            )
+        else:
+            message = (
+                "Đang lưu sản phẩm & ảnh trực tiếp trong file SQLite cục bộ trên máy; dữ liệu không bị mất khi tắt/mở lại."
+            )
+
+    from routes.inventory import _should_use_inline_db_images
+
+    images_in_db = bool(_should_use_inline_db_images())
+    return {
+        "dialect": dialect,
+        "db_label": db_label,
+        "is_persistent": is_persistent,
+        "is_ephemeral_cloud": is_ephemeral_cloud,
+        "images_in_db": images_in_db,
+        "image_mode_label": "Database (Data URL vĩnh viễn)" if images_in_db else "Thư mục static/images",
+        "message": message,
+    }
+
+
+@app.get("/api/system/storage-status")
+@login_required
+def api_system_storage_status():
+    """Trả về trạng thái lưu trữ Database và hình ảnh hiện tại."""
+    return jsonify({"success": True, **get_storage_persistence_status()})
 
 
 # =========================================================
@@ -2129,8 +2185,62 @@ def seed_data():
                     )
 
     db.session.flush()
+    _migrate_managed_disk_images_to_db(force=False)
     sync_revenue_summaries(commit=False)
     db.session.commit()
+
+
+def _migrate_managed_disk_images_to_db(force: bool = False) -> int:
+    """Chuyển ảnh đã upload cục bộ (/static/images/aodai/... & banner custom) sang Data URL lưu thẳng trong DB."""
+    if not force:
+        if app.config.get("TESTING"):
+            return 0
+        if os.environ.get("AODAI_DISK_IMAGES", "").strip().lower() in ("1", "true", "yes"):
+            return 0
+
+    import base64
+    from pathlib import Path
+    from models import HeroBanner
+    from routes.inventory import IMAGE_MIME_MAP, MAX_CLOUD_INLINE_IMAGE_BYTES
+
+    root = Path(app.root_path)
+    migrated = 0
+
+    for prod in AoDaiProduct.query.all():
+        url = (prod.image_url or "").strip()
+        if not url.startswith("/static/images/aodai/"):
+            continue
+        file_path = root / url.lstrip("/")
+        if not file_path.is_file():
+            continue
+        try:
+            raw = file_path.read_bytes()
+        except OSError:
+            continue
+        if not raw or len(raw) > MAX_CLOUD_INLINE_IMAGE_BYTES:
+            continue
+        mime = IMAGE_MIME_MAP.get(file_path.suffix.lower(), "image/jpeg")
+        prod.image_url = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        migrated += 1
+
+    for slide in HeroBanner.query.all():
+        url = (slide.image_url or "").strip()
+        if not url.startswith("/static/images/banners/custom_"):
+            continue
+        file_path = root / url.lstrip("/")
+        if not file_path.is_file():
+            continue
+        try:
+            raw = file_path.read_bytes()
+        except OSError:
+            continue
+        if not raw or len(raw) > MAX_CLOUD_INLINE_IMAGE_BYTES:
+            continue
+        mime = IMAGE_MIME_MAP.get(file_path.suffix.lower(), "image/jpeg")
+        slide.image_url = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        migrated += 1
+
+    return migrated
 
 
 def init_database():

@@ -93,11 +93,12 @@ def _permission_required(permission: str):
 
 
 def _should_use_inline_db_images() -> bool:
-    is_cloud_or_pg = (
-        os.name != "nt"
-        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
-    )
-    return is_cloud_or_pg and not current_app.config.get("TESTING")
+    """Lưu ảnh banner dạng Data URL trực tiếp trong DB ở mọi môi trường thật (trừ lúc pytest/disk opt-out)."""
+    if current_app.config.get("TESTING"):
+        return False
+    if os.environ.get("AODAI_DISK_IMAGES", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return True
 
 
 def _is_valid_banner_image_url(url: str) -> bool:
