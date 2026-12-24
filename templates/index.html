@@ -731,6 +731,25 @@
 >
   ⬇ Xuất CSV Sản phẩm
 </button>
+                <button
+                  type="button"
+                  id="btnBackupCatalogJson"
+                  class="btn btn-outline btn-sm"
+                  onclick="downloadCatalogBackup()"
+                  title="Tải file .json sao lưu toàn bộ áo dài, ảnh, banner & voucher về máy"
+                >
+                  💾 Sao lưu JSON
+                </button>
+                <button
+                  type="button"
+                  id="btnRestoreCatalogJson"
+                  class="btn btn-outline btn-sm"
+                  onclick="document.getElementById('restoreBackupFileInput')?.click()"
+                  title="Khôi phục sản phẩm & ảnh từ file .json sao lưu"
+                >
+                  📥 Khôi phục JSON
+                </button>
+                <input id="restoreBackupFileInput" type="file" accept=".json,application/json" style="display:none;" onchange="handleRestoreCatalogBackup(event)" />
               </div>
             </div>
 
@@ -821,7 +840,7 @@
                   ondrop="handleAddAoDaiDrop(event)"
                 >
                   <div id="aaDropText">📁 Kéo thả ảnh vào đây hoặc nhấn để chọn (.jpg, .png, .webp)</div>
-                  <div id="aaCompressInfo" class="aa-compress-info">Tự động nén nét dưới 2MB để lưu bền vào DB trên Render</div>
+                  <div id="aaCompressInfo" class="aa-compress-info">Tự động nén WebP siêu nhẹ (~180KB) để lưu bền &amp; không tốn quota DB</div>
                   <input id="aaImageFile" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.svg" onclick="event.stopPropagation()" onchange="previewAddAoDaiFile()" style="display:none;" />
                 </div>
                 <div class="field" style="margin-top:10px;">
@@ -2233,7 +2252,7 @@
   <div id="toast" class="toast"></div>
   <div id="printInvoiceArea" class="print-invoice-area" aria-hidden="true"></div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261220b"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261224"></script>
   <script src="{{ url_for('static', filename='js/shipping-label.js') }}"></script>
   <script>
   function formatVND(val) {

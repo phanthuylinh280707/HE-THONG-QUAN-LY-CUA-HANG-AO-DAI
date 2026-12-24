@@ -1193,6 +1193,121 @@ def test_admin_only_profit_report_and_dashboard_visibility(client):
         assert cls_name in css_text
 
 
+def test_lightweight_webp_compression_and_catalog_backup_restore(client):
+    import io
+    import json
+    from models import AoDaiProduct
+
+    # 1. Kiểm tra UI nén ảnh siêu nhẹ (~180KB WebP) & nút Sao lưu / Khôi phục JSON
+    home_html = client.get("/").get_data(as_text=True)
+    for snippet in (
+        'id="btnBackupCatalogJson"',
+        'id="btnRestoreCatalogJson"',
+        'id="restoreBackupFileInput"',
+        "downloadCatalogBackup",
+        "handleRestoreCatalogBackup",
+    ):
+        assert snippet in home_html
+
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    for snippet in (
+        "TARGET_PRODUCT_IMAGE_BYTES = 180 * 1024",
+        "compressImageForWeb",
+        "compressBannerImage",
+        "downloadCatalogBackup",
+        "handleRestoreCatalogBackup",
+        "/api/admin/backup/catalog",
+        "/api/admin/restore/catalog",
+    ):
+        assert snippet in js_text
+
+    standalone_html = client.get("/them-anh-ao-dai").get_data(as_text=True)
+    assert "const targetBytes = 180 * 1024;" in standalone_html
+
+    # 2. Phân quyền: chưa đăng nhập -> 401; nhân viên -> 403
+    assert client.get("/api/admin/backup/catalog").status_code == 401
+    assert client.post("/api/admin/restore/catalog", json={"products": []}).status_code == 401
+
+    assert client.post("/api/auth/login", json={"username": "staff", "password": "Staff@123"}).status_code == 200
+    assert client.get("/api/admin/backup/catalog").status_code == 403
+    assert client.post("/api/admin/restore/catalog", json={"products": [{"ma_sp": "X", "ten_sp": "Y"}]}).status_code == 403
+
+    # 3. Admin sao lưu catalog hiện tại
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"}).status_code == 200
+    export_res = client.get("/api/admin/backup/catalog")
+    assert export_res.status_code == 200
+    backup_data = export_res.get_json()
+    assert backup_data["success"] is True
+    assert len(backup_data["products"]) >= 9
+    assert len(backup_data["banners"]) >= 3
+    assert len(backup_data["vouchers"]) >= 3
+
+    # 4. Khôi phục sản phẩm mới + ảnh Data URL WebP & chặn XSS URL không hợp lệ
+    restore_payload = {
+        "products": [
+            {
+                "ma_sp": "AD_BACKUP_NEW",
+                "ten_sp": "Áo Dài Khôi Phục Backup",
+                "loai_sp": "Áo dài truyền thống",
+                "chat_lieu": "Lụa tơ tằm",
+                "kich_co": "M",
+                "mau_sac": "Hồng sen",
+                "mau_hex": "#c95b7b",
+                "image_url": "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
+                "gia_nhap": 600000,
+                "gia_ban": 1350000,
+                "so_luong_ton": 8,
+                "nguong_toi_thieu": 3,
+                "mo_ta": "Mẫu khôi phục từ file backup JSON",
+            },
+            {
+                "ma_sp": "AD_BACKUP_XSS",
+                "ten_sp": "Áo Dài Chặn XSS",
+                "gia_ban": 900000,
+                "so_luong_ton": 2,
+                "image_url": "javascript:alert(1)",
+            },
+        ],
+        "banners": [
+            {
+                "title": "Banner Khôi Phục Từ Backup",
+                "badge": "💾 Backup",
+                "description": "Slide kiểm thử khôi phục JSON",
+                "cta_label": "Xem ngay",
+                "theme": "theme-tet",
+                "sort_order": 9,
+                "is_active": True,
+            }
+        ],
+    }
+
+    res_json = client.post("/api/admin/restore/catalog", json=restore_payload)
+    assert res_json.status_code == 200
+    r_data = res_json.get_json()
+    assert r_data["created_products"] == 2
+    assert r_data["restored_banners"] == 1
+
+    # 5. Khôi phục dạng file multipart upload (.json) để cập nhật lại sản phẩm
+    restore_payload["products"][0]["gia_ban"] = 1490000
+    file_bytes = io.BytesIO(json.dumps(restore_payload, ensure_ascii=False).encode("utf-8"))
+    res_file = client.post(
+        "/api/admin/restore/catalog",
+        data={"file": (file_bytes, "ao-dai-backup.json")},
+        content_type="multipart/form-data",
+    )
+    assert res_file.status_code == 200
+    assert res_file.get_json()["updated_products"] == 2
+
+    with aodai_app.app.app_context():
+        restored = AoDaiProduct.query.filter_by(ma_sp="AD_BACKUP_NEW").first()
+        assert restored is not None
+        assert restored.gia_ban == 1490000
+        assert restored.image_url.startswith("data:image/webp;base64,")
+        xss_prod = AoDaiProduct.query.filter_by(ma_sp="AD_BACKUP_XSS").first()
+        assert xss_prod is not None
+        assert (xss_prod.image_url or "") == ""
+
+
 
 
 

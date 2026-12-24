@@ -41,9 +41,15 @@ MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
 
 def _should_use_inline_db_images() -> bool:
     """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
+    db_uri = (
+        (current_app.config.get("SQLALCHEMY_DATABASE_URI") or "")
+        if current_app
+        else ""
+    )
     is_cloud_or_pg = (
         os.name != "nt"
-        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql"))
+        or db_uri.startswith("postgresql")
     )
     return is_cloud_or_pg and not current_app.config.get("TESTING")
 

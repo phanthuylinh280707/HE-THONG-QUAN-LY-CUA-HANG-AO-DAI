@@ -59,9 +59,15 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
 
 def _should_use_inline_db_images() -> bool:
     """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
+    db_uri = (
+        (current_app.config.get("SQLALCHEMY_DATABASE_URI") or "")
+        if has_app_context()
+        else ""
+    )
     is_cloud_or_pg = (
         os.name != "nt"
-        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
+        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql"))
+        or db_uri.startswith("postgresql")
     )
     is_testing = bool(has_app_context() and current_app.config.get("TESTING"))
     return is_cloud_or_pg and not is_testing
@@ -907,7 +913,7 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
 
     async function compressImage(file) {
       const maxBytes = 2 * 1024 * 1024;
-      const targetBytes = 1.8 * 1024 * 1024;
+      const targetBytes = 180 * 1024;
       const allowedExt = /\\.(jpg|jpeg|png|webp|gif|svg)$/i;
 
       if (!allowedExt.test(file.name) || file.size === 0) {
@@ -932,10 +938,10 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
         });
 
         const canvas = document.createElement("canvas");
-        let scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+        let scale = Math.min(1, 960 / Math.max(img.width, img.height));
         let result = null;
 
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 9; i++) {
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
 
@@ -944,12 +950,13 @@ IMAGE_MANAGER_HTML = """<!DOCTYPE html>
           ctx.imageSmoothingQuality = "high";
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
+          const quality = Math.max(0.45, 0.84 - i * 0.05);
           result = await new Promise(resolve =>
-            canvas.toBlob(resolve, "image/webp", 0.9 - i * 0.06)
+            canvas.toBlob(resolve, "image/webp", quality)
           );
 
           if (result && result.size <= targetBytes) break;
-          scale *= 0.85;
+          scale *= 0.82;
         }
 
         if (!result || result.size > maxBytes) {
