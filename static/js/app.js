@@ -3492,7 +3492,7 @@ function renderRevenueChart(days, kpi) {
     const num = Number(val);
     return Number.isFinite(num) ? num : 0;
   };
-  const maxRev = Math.max(1, ...safeDays.map((d) => Number(d.revenue || 0)));
+  const maxRev = Math.max(1, ...safeDays.map((d) => toSafeRevenue(d.revenue || 0)));
 
   box.innerHTML = `
     <div class="rev-bars" style="--brand-crimson:${AO_DAI_REVENUE_THEME.crimson};--brand-gold:${AO_DAI_REVENUE_THEME.gold};">
