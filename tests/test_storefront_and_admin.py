@@ -1274,11 +1274,11 @@ def test_permanent_product_and_image_db_persistence(client):
         if temp_img.is_file():
             temp_img.unlink()
 
-    # 4. Kiểm tra UI & JS banner trạng thái lưu trữ
+    # 4. Đảm bảo không hiển thị dòng banner trạng thái lưu trữ trên giao diện quản trị
     home_html = client.get("/").get_data(as_text=True)
-    assert 'id="storagePersistenceBanner"' in home_html
+    assert 'id="storagePersistenceBanner"' not in home_html
     js_text = client.get("/static/js/app.js").get_data(as_text=True)
-    assert "renderStoragePersistenceBanner" in js_text
+    assert "renderStoragePersistenceBanner" not in js_text
 
 
 
