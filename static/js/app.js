@@ -3542,8 +3542,8 @@ function renderTopProductsTable(rows) {
 
   tbody.innerHTML = list
     .map((item, idx) => {
-      const code = escapeHtml(item?.ma_sp || "");
-      const name = escapeHtml(item?.ten_sp || "");
+      const code = escapeHtml(String(item?.ma_sp ?? "").trim());
+      const name = escapeHtml(String(item?.ten_sp ?? "").trim());
       const toSafeNumber = (val) => {
         const num = Number(val);
         return Number.isFinite(num) ? num : 0;
