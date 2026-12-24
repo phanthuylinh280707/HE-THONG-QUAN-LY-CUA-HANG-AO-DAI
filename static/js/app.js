@@ -3533,24 +3533,31 @@ function renderRevenueChart(days, kpi) {
 function renderTopProductsTable(rows) {
   const tbody = document.getElementById("topProductsBody");
   if (!tbody) return;
-  if (!rows.length) {
+
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) {
     tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Chưa có dữ liệu bán hàng.</td></tr>`;
     return;
   }
-  tbody.innerHTML = rows
-    .map(
-      (item, idx) => `
-      <tr>
-        <td><strong>#${idx + 1}</strong></td>
-        <td>
-          <strong>${escapeHtml(item.ma_sp)}</strong> — ${escapeHtml(item.ten_sp)}
-        </td>
-        <td><strong>${item.so_luong_ban}</strong></td>
-        <td style="color:var(--crimson);font-weight:700;">${fmtMoney(item.doanh_thu)}</td>
-        <td>${item.so_luong_ton}</td>
-      </tr>
-    `
-    )
+
+  tbody.innerHTML = list
+    .map((item, idx) => {
+      const code = escapeHtml(item?.ma_sp || "");
+      const name = escapeHtml(item?.ten_sp || "");
+      const qty = Number(item?.so_luong_ban || 0);
+      const revenue = Number(item?.doanh_thu || item?.revenue || 0);
+      const status = escapeHtml(item?.trang_thai || "Đang bán");
+
+      return `
+        <tr>
+          <td><strong>#${idx + 1}</strong></td>
+          <td><strong>${code}</strong> — ${name}</td>
+          <td><strong>${qty}</strong></td>
+          <td>${fmtMoney(revenue)}</td>
+          <td>${status}</td>
+        </tr>
+      `;
+    })
     .join("");
 }
 
