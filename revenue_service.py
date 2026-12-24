@@ -234,3 +234,14 @@ def get_top_selling_products(
         }
         for idx, r in enumerate(rows, start=1)
     ]
+
+def _safe_revenue_amount(value) -> float:
+    if value is None or isinstance(value, bool):
+        return 0.0
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        return 0.0
+    return max(0.0, amount)
