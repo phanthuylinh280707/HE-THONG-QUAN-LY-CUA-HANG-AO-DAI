@@ -3377,26 +3377,45 @@ async function loadDashboard() {
   }
 }
 
+const AO_DAI_REVENUE_THEME = {
+  crimson: "#9B1C1C",
+  crimsonSoft: "rgba(155, 28, 28, 0.16)",
+  gold: "#C59B27",
+  goldSoft: "rgba(197, 155, 39, 0.22)",
+  ink: "#3B1515"
+};
+
 function renderRevenueChart(days, kpi) {
   const box = document.getElementById("revenueChartBox");
   const splitBox = document.getElementById("channelSplitBox");
   if (!box) return;
 
-  const maxRev = Math.max(1, ...days.map((d) => Number(d.revenue || 0)));
+  const safeDays = Array.isArray(days) ? days : [];
+  const safeKpi = kpi || {};
+  const maxRev = Math.max(1, ...safeDays.map((d) => Number(d.revenue || 0)));
+
   box.innerHTML = `
-    <div class="rev-bars">
-      ${days
+    <div class="rev-bars" style="--brand-crimson:${AO_DAI_REVENUE_THEME.crimson};--brand-gold:${AO_DAI_REVENUE_THEME.gold};">
+      ${safeDays
         .map((d) => {
           const rev = Number(d.revenue || 0);
+          const orders = Number(d.orders || 0);
           const pct = rev > 0 ? Math.max(10, Math.round((rev / maxRev) * 100)) : 4;
-          const shortVal = rev >= 1000000 ? `${(rev / 1000000).toFixed(1)}tr` : rev > 0 ? `${Math.round(rev / 1000)}k` : "0";
+          const shortVal =
+            rev >= 1000000
+              ? `${(rev / 1000000).toFixed(1)}tr`
+              : rev > 0
+                ? `${Math.round(rev / 1000)}k`
+                : "0";
+          const barColor =
+            rev === 0 ? "transparent" : AO_DAI_REVENUE_THEME.crimson;
           return `
-            <div class="rev-bar-col" title="${escapeHtml(d.label)}: ${fmtMoney(rev)} (${d.orders} đơn)">
+            <div class="rev-bar-col" title="${escapeHtml(d.label || "")}: ${fmtMoney(rev)} (${orders} đơn)">
               <div class="rev-bar-val">${shortVal}</div>
               <div class="rev-bar-track">
-                <div class="rev-bar-fill ${rev === 0 ? "zero" : ""}" style="height:${pct}%;"></div>
+                <div class="rev-bar-fill ${rev === 0 ? "zero" : ""}" style="height:${pct}%;background:${barColor};border-top:2px solid ${AO_DAI_REVENUE_THEME.gold};"></div>
               </div>
-              <div class="rev-bar-label">${escapeHtml(d.label)}</div>
+              <div class="rev-bar-label">${escapeHtml(d.label || "")}</div>
             </div>
           `;
         })
@@ -3405,19 +3424,19 @@ function renderRevenueChart(days, kpi) {
   `;
 
   if (splitBox) {
-    const onRev = Number(kpi.online_revenue || 0);
-    const posRev = Number(kpi.pos_revenue || 0);
+    const onRev = Number(safeKpi.online_revenue || 0);
+    const posRev = Number(safeKpi.pos_revenue || 0);
     const total = onRev + posRev;
     const onPct = total > 0 ? Math.round((onRev / total) * 100) : 50;
     const posPct = 100 - onPct;
     splitBox.innerHTML = `
       <div class="channel-split-head">
-        <span>🌐 Online: <strong>${fmtMoney(onRev)}</strong> (${onPct}%)</span>
-        <span>🏪 Tại quầy: <strong>${fmtMoney(posRev)}</strong> (${posPct}%)</span>
+        <span>Online: <strong>${fmtMoney(onRev)}</strong> (${onPct}%)</span>
+        <span>Tại quầy: <strong>${fmtMoney(posRev)}</strong> (${posPct}%)</span>
       </div>
       <div class="channel-bar-track">
-        <div class="channel-bar-online" style="width:${onPct}%;"></div>
-        <div class="channel-bar-pos" style="width:${posPct}%;"></div>
+        <div class="channel-bar-online" style="width:${onPct}%;background:${AO_DAI_REVENUE_THEME.crimson};"></div>
+        <div class="channel-bar-pos" style="width:${posPct}%;background:${AO_DAI_REVENUE_THEME.gold};"></div>
       </div>
     `;
   }
