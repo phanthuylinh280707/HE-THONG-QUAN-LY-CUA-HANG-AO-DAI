@@ -3544,8 +3544,12 @@ function renderTopProductsTable(rows) {
     .map((item, idx) => {
       const code = escapeHtml(item?.ma_sp || "");
       const name = escapeHtml(item?.ten_sp || "");
-      const qty = Number(item?.so_luong_ban || 0);
-      const revenue = Number(item?.doanh_thu || item?.revenue || 0);
+      const toSafeNumber = (val) => {
+        const num = Number(val);
+        return Number.isFinite(num) ? num : 0;
+      };
+      const qty = toSafeNumber(item?.so_luong_ban);
+      const revenue = toSafeNumber(item?.doanh_thu ?? item?.revenue);
       const status = escapeHtml(item?.trang_thai || "Đang bán");
 
       return `
