@@ -40,12 +40,12 @@ MANAGED_IMAGE_PREFIX = "/static/images/aodai/"
 
 
 def _should_use_inline_db_images() -> bool:
-    """Lưu ảnh dạng Data URL vào DB trên cloud/PostgreSQL để không mất khi Render restart."""
-    is_cloud_or_pg = (
-        os.name != "nt"
-        or os.environ.get("DATABASE_URL", "").startswith(("postgres://", "postgresql://"))
-    )
-    return is_cloud_or_pg and not current_app.config.get("TESTING")
+    """Lưu ảnh sản phẩm dạng Data URL trực tiếp trong DB ở mọi môi trường thật để không mất khi restart."""
+    if current_app.config.get("TESTING"):
+        return False
+    if os.environ.get("AODAI_DISK_IMAGES", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return True
 
 
 def _is_valid_image_url(url: str) -> bool:
@@ -282,6 +282,13 @@ def api_create_product():
             "message": "Giá bán phải > 0, giá nhập không được âm và số lượng/ngưỡng không được âm."
         }), 400
 
+    raw_image_url = (data.get("image_url") or "").strip()
+    if raw_image_url and not _is_valid_image_url(raw_image_url):
+        return jsonify({
+            "success": False,
+            "message": "Đường dẫn ảnh không hợp lệ (hỗ trợ http://, https://, /static/... hoặc ảnh upload dưới 2MB).",
+        }), 400
+
     prod = AoDaiProduct(
         ma_sp=ma_sp,
         ten_sp=ten_sp,
@@ -290,7 +297,7 @@ def api_create_product():
         kich_co=(data.get("kich_co") or "M").strip().upper(),
         mau_sac=(data.get("mau_sac") or "Đỏ son").strip(),
         mau_hex=(data.get("mau_hex") or "#8b1e24").strip(),
-        image_url=(data.get("image_url") or "").strip() or None,
+        image_url=raw_image_url or None,
         gia_ban=gia_ban,
         gia_nhap=gia_nhap,
         so_luong_ton=so_luong_ton,
@@ -349,7 +356,13 @@ def api_update_product(prod_id):
 
     old_image_url = prod.image_url
     if "image_url" in data:
-        prod.image_url = str(data["image_url"] or "").strip() or None
+        candidate_img = str(data["image_url"] or "").strip()
+        if candidate_img and not _is_valid_image_url(candidate_img):
+            return jsonify({
+                "success": False,
+                "message": "Đường dẫn ảnh không hợp lệ (hỗ trợ http://, https://, /static/... hoặc ảnh upload dưới 2MB).",
+            }), 400
+        prod.image_url = candidate_img or None
 
     if "gia_ban" in data:
         val = parse_float(data["gia_ban"])

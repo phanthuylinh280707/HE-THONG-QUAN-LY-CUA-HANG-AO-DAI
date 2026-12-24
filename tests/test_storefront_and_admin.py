@@ -1192,6 +1192,95 @@ def test_admin_only_profit_report_and_dashboard_visibility(client):
         assert cls_name in css_text
 
 
+def test_permanent_product_and_image_db_persistence(client):
+    import io
+    from pathlib import Path
+    import routes.banners as banners_mod
+    import routes.inventory as inventory_mod
+    import them_anh_ao_dai
+    from models import AoDaiProduct
+
+    # 1. render.yaml không ghi đè DATABASE_URL về SQLite tạm thời
+    render_yaml = (Path(aodai_app.app.root_path) / "render.yaml").read_text(encoding="utf-8")
+    assert "sqlite:///" not in render_yaml
+    assert "sync: false" in render_yaml
+
+    # 2. Chế độ thật (TESTING=False): luôn lưu ảnh dạng Data URL trong DB để bền vững
+    orig_testing = aodai_app.app.config.get("TESTING", False)
+    try:
+        aodai_app.app.config["TESTING"] = False
+        assert inventory_mod._should_use_inline_db_images() is True
+        assert banners_mod._should_use_inline_db_images() is True
+        assert them_anh_ao_dai._should_use_inline_db_images() is True
+
+        client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+
+        # Upload ảnh sản phẩm -> lưu Data URL thay vì đường dẫn file cục bộ
+        up_res = client.post(
+            "/api/products/upload-image",
+            data={"ma_sp": "AD888", "image": (io.BytesIO(b"\x89PNG\r\n\x1a\ninlineimg"), "ad888.png")},
+            content_type="multipart/form-data",
+        )
+        assert up_res.status_code == 201
+        img_data_url = up_res.get_json()["image_url"]
+        assert img_data_url.startswith("data:image/png;base64,")
+
+        # Thêm sản phẩm mới gắn Data URL vào DB -> truy vấn lại từ API vẫn giữ nguyên
+        create_res = client.post(
+            "/api/products",
+            json={
+                "ma_sp": "AD888",
+                "ten_sp": "Áo Dài Lưu Bền DB",
+                "gia_ban": 1850000,
+                "so_luong_ton": 8,
+                "image_url": img_data_url,
+            },
+        )
+        assert create_res.status_code == 201
+        assert create_res.get_json()["product"]["image_url"] == img_data_url
+
+        store_items = client.get("/api/store/products").get_json()["products"]
+        ad888 = next((item for item in store_items if item["ma_sp"] == "AD888"), None)
+        assert ad888 is not None
+        assert ad888["image_url"] == img_data_url
+
+        # API trạng thái lưu trữ & Dashboard đều trả storage_status
+        st_res = client.get("/api/system/storage-status")
+        assert st_res.status_code == 200
+        assert st_res.get_json()["images_in_db"] is True
+        dash_res = client.get("/api/dashboard")
+        assert dash_res.status_code == 200
+        assert "storage_status" in dash_res.get_json()
+    finally:
+        aodai_app.app.config["TESTING"] = orig_testing
+
+    # 3. Migration tự chuyển ảnh /static/images/aodai/... sang Data URL lưu thẳng vào DB
+    aodai_dir = Path(aodai_app.app.root_path) / "static" / "images" / "aodai"
+    aodai_dir.mkdir(parents=True, exist_ok=True)
+    temp_img = aodai_dir / "temp_migrate_ad889.png"
+    temp_img.write_bytes(b"\x89PNG\r\n\x1a\nmigrateme")
+    try:
+        with aodai_app.app.app_context():
+            p = AoDaiProduct.query.filter_by(ma_sp="AD002").first()
+            p.image_url = "/static/images/aodai/temp_migrate_ad889.png"
+            db.session.commit()
+
+            migrated_count = aodai_app._migrate_managed_disk_images_to_db(force=True)
+            db.session.commit()
+            assert migrated_count >= 1
+            refreshed = AoDaiProduct.query.filter_by(ma_sp="AD002").first()
+            assert refreshed.image_url.startswith("data:image/png;base64,")
+    finally:
+        if temp_img.is_file():
+            temp_img.unlink()
+
+    # 4. Kiểm tra UI & JS banner trạng thái lưu trữ
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'id="storagePersistenceBanner"' in home_html
+    js_text = client.get("/static/js/app.js").get_data(as_text=True)
+    assert "renderStoragePersistenceBanner" in js_text
+
+
 
 
 
