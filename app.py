@@ -2700,7 +2700,7 @@ def api_public_create_appointment():
             }), 400
 
         # 9. Tao lich hen
-        ma_lich_hen = datetime.utcnow().strftime(
+        ma_lich_hen = datetime.now(timezone.utc).strftime(
             "LH%y%m%d%H%M%S%f"
         )
 

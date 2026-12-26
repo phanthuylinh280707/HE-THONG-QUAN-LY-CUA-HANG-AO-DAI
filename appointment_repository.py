@@ -166,6 +166,13 @@ class KhoLichHen:
 
     # Lay danh sach lich hen theo ma khach hang
     def lay_lich_hen_theo_ma_kh(self, ma_kh):
+        if self._use_sqlalchemy():
+            rows = (
+                Appointment.query.filter_by(ma_kh=ma_kh)
+                .order_by(Appointment.ngay_thu_do.desc(), Appointment.id.desc())
+                .all()
+            )
+            return [self._model_to_domain(r) for r in rows]
 
         cau_lenh = """
             SELECT MaLichHen, MaKH, NgayThuDo,

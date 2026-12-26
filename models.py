@@ -601,7 +601,7 @@ class OrderStatusHistory(db.Model):
     thoi_gian = db.Column(
         db.DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=utc_now_naive,
         index=True
     )
 

@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -311,7 +311,7 @@ def test_stock_logs_api_filters_pagination_and_permissions(client):
     assert len(res_q.get_json()["logs"]) == 1
 
     # Lọc theo khoảng ngày hôm nay
-    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     res_date = client.get(f"/api/stock-logs?tu_ngay={today_str}&den_ngay={today_str}")
     assert res_date.status_code == 200
     assert res_date.get_json()["pagination"]["total"] == 2

@@ -524,6 +524,15 @@ def test_appointment_booking_sqlite_flow_and_ui(client):
     codes = [a["ma_lich_hen"] for a in list_res.get_json()["appointments"]]
     assert appt["ma_lich_hen"] in codes
 
+    by_cust = client.get(f"/api/appointments?ma_kh={appt['ma_kh']}")
+    assert by_cust.status_code == 200
+    cust_appts = by_cust.get_json()["appointments"]
+    assert any(a["ma_lich_hen"] == appt["ma_lich_hen"] for a in cust_appts)
+
+    empty_cust = client.get("/api/appointments?ma_kh=KH_KHONG_TON_TAI")
+    assert empty_cust.status_code == 200
+    assert empty_cust.get_json()["appointments"] == []
+
     upd = client.put(
         f"/api/appointments/{appt['ma_lich_hen']}/status",
         json={"trang_thai": "Đã thử"},

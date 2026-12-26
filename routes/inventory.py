@@ -3,7 +3,7 @@ import base64
 import os
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
@@ -129,7 +129,7 @@ def parse_float(val, default=None):
 
 
 def generate_code(prefix: str, model, column_name: str) -> str:
-    stamp = datetime.utcnow().strftime("%y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%y%m%d")
     base_count = model.query.count() + 1
 
     while True:
