@@ -775,6 +775,37 @@ def api_store_cancel_order(ma_don_hang):
 # AUTH ROUTES (QUẢN TRỊ)
 # =========================================================
 
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_LOCK_SECONDS = 300
+_LOGIN_FAIL_TRACKER: dict[str, dict] = {}
+
+
+def _reset_login_fail_tracker():
+    """Đặt lại bộ đếm số lần đăng nhập sai (dùng cho kiểm thử hoặc quản trị)."""
+    _LOGIN_FAIL_TRACKER.clear()
+
+
+def _get_login_lock_remaining(key: str, now_ts: float) -> int:
+    entry = _LOGIN_FAIL_TRACKER.get(key)
+    if not entry:
+        return 0
+    locked_until = float(entry.get("locked_until") or 0.0)
+    if locked_until > now_ts:
+        return max(1, int(locked_until - now_ts))
+    if locked_until > 0:
+        _LOGIN_FAIL_TRACKER.pop(key, None)
+    return 0
+
+
+def _record_login_failure(key: str, now_ts: float) -> int:
+    entry = _LOGIN_FAIL_TRACKER.get(key) or {"count": 0, "locked_until": 0.0}
+    entry["count"] = int(entry.get("count") or 0) + 1
+    if entry["count"] >= LOGIN_MAX_ATTEMPTS:
+        entry["locked_until"] = now_ts + LOGIN_LOCK_SECONDS
+    _LOGIN_FAIL_TRACKER[key] = entry
+    return entry["count"]
+
+
 @app.post("/api/auth/login")
 def api_login():
     data = json_body()
@@ -782,13 +813,43 @@ def api_login():
     password = data.get("password") or ""
     if not username or not password:
         return jsonify({"success": False, "message": "Vui lòng nhập tài khoản và mật khẩu."}), 400
+    if len(username) > 50 or len(password) > 128:
+        return jsonify({"success": False, "message": "Tài khoản hoặc mật khẩu vượt quá độ dài cho phép."}), 400
+
+    now_ts = datetime.now(timezone.utc).timestamp()
+    lock_key = f"{username}:{request.remote_addr or 'local'}"
+    remaining_lock = _get_login_lock_remaining(lock_key, now_ts)
+    if remaining_lock > 0:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "message": f"Bạn đã nhập sai quá {LOGIN_MAX_ATTEMPTS} lần. Vui lòng thử lại sau {remaining_lock} giây.",
+                    "retry_after": remaining_lock,
+                }
+            ),
+            429,
+        )
 
     user = User.query.filter_by(username=username).first()
     if not user or not user.check_password(password):
+        attempts = _record_login_failure(lock_key, now_ts)
+        if attempts >= LOGIN_MAX_ATTEMPTS:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "message": f"Tài khoản tạm khóa {LOGIN_LOCK_SECONDS // 60} phút do nhập sai quá nhiều lần.",
+                        "retry_after": LOGIN_LOCK_SECONDS,
+                    }
+                ),
+                429,
+            )
         return jsonify({"success": False, "message": "Sai tài khoản hoặc mật khẩu."}), 401
     if not user.is_active_account:
         return jsonify({"success": False, "message": "Tài khoản đã bị khóa."}), 403
 
+    _LOGIN_FAIL_TRACKER.pop(lock_key, None)
     login_user(user)
     user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)
     db.session.commit()
@@ -801,11 +862,17 @@ def api_login():
 @app.post("/api/auth/logout")
 @login_required
 def api_logout():
+    logged_out_user = getattr(current_user, "username", "")
     logout_user()
-    session.pop("user_id", None)
-    session.pop("username", None)
-    session.pop("role", None)
-    return jsonify({"success": True, "message": "Đã đăng xuất."})
+    session.clear()
+    return jsonify(
+        {
+            "success": True,
+            "message": "Đã đăng xuất an toàn.",
+            "username": logged_out_user,
+            "logged_out_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+    )
 
 
 @app.get("/api/auth/me")
