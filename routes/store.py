@@ -158,10 +158,35 @@ def calculate_shipping_fee(subtotal: float) -> float:
     return SHIPPING_FEE
 
 
-def calculate_vat_amount(taxable_amount: float, vat_rate: float = DEFAULT_VAT_RATE) -> float:
-    if taxable_amount <= 0 or vat_rate <= 0:
+MAX_VAT_RATE = 20.0
+
+
+def sanitize_vat_rate(raw_rate, default: float = 0.0) -> float:
+    """Chuẩn hóa thuế suất VAT về khoảng an toàn [0, 20]%."""
+    parsed = _parse_float(raw_rate, default)
+    if parsed is None or parsed <= 0:
         return 0.0
-    return round(float(taxable_amount) * (float(vat_rate) / 100.0), 0)
+    return min(MAX_VAT_RATE, round(float(parsed), 2))
+
+
+def calculate_free_ship_progress(subtotal: float) -> dict:
+    """Tính số tiền cần mua thêm và phần trăm tiến độ miễn phí vận chuyển."""
+    safe_subtotal = _parse_float(subtotal, 0.0) or 0.0
+    safe_subtotal = max(0.0, safe_subtotal)
+    remaining = max(0.0, FREE_SHIPPING_THRESHOLD - safe_subtotal)
+    progress = min(100, int(round((safe_subtotal / FREE_SHIPPING_THRESHOLD) * 100))) if FREE_SHIPPING_THRESHOLD > 0 else 100
+    return {
+        "free_ship_remaining": remaining,
+        "free_ship_progress_percent": progress,
+    }
+
+
+def calculate_vat_amount(taxable_amount: float, vat_rate: float = DEFAULT_VAT_RATE) -> float:
+    safe_amount = _parse_float(taxable_amount, 0.0) or 0.0
+    safe_rate = sanitize_vat_rate(vat_rate, 0.0)
+    if safe_amount <= 0 or safe_rate <= 0:
+        return 0.0
+    return round(float(safe_amount) * (safe_rate / 100.0), 0)
 
 
 def build_vietqr_url(amount: float, add_info: str) -> str:
@@ -460,7 +485,9 @@ def api_sync_cart():
         )
 
     shipping_fee = calculate_shipping_fee(subtotal)
+    free_ship_meta = calculate_free_ship_progress(subtotal)
     vat_amount = calculate_vat_amount(subtotal, DEFAULT_VAT_RATE)
+    gift_box_remaining_qty = max(0, FREE_GIFT_QTY_THRESHOLD - total_qty)
     return jsonify(
         {
             "success": True,
@@ -471,9 +498,12 @@ def api_sync_cart():
             "subtotal": subtotal,
             "shipping_fee": shipping_fee,
             "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
+            "free_ship_remaining": free_ship_meta["free_ship_remaining"],
+            "free_ship_progress_percent": free_ship_meta["free_ship_progress_percent"],
             "vat_rate": DEFAULT_VAT_RATE,
             "vat_amount": vat_amount,
             "free_gift_qty_threshold": FREE_GIFT_QTY_THRESHOLD,
+            "gift_box_remaining_qty": gift_box_remaining_qty,
             "qualifies_free_gift": total_qty >= FREE_GIFT_QTY_THRESHOLD,
             "bank_info": BANK_TRANSFER_INFO,
         }
