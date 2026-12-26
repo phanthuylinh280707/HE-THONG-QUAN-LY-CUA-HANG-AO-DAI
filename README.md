@@ -4,8 +4,7 @@
 
 - Nhóm: 14
 - Đề tài: Hệ thống Quản lý Cửa hàng Áo dài
-- Mô tả: Phần mềm web hỗ trợ tiệm áo dài kết hợp bán hàng trực tuyến và quản lý vận hành cửa hàng trên cùng một hệ thống. Đối tượng sử dụng gồm khách hàng mua sắm trực tuyến và đội ngũ quản trị viên, quản lý, nhân viên cửa hàng. Các chức năng chính bao gồm:
-
+- Mô tả: Phần mềm web hỗ trợ tiệm áo dài kết hợp bán hàng trực tuyến và quản lý vận hành cửa hàng trên cùng một hệ thống. Đối tượng sử dụng gồm khách hàng mua sắm trực tuyến và đội ngũ quản trị viên, quản lý, nhân viên cửa hàng. Các chức năng chính bao gồm: trưng bày sản phẩm áo dài kèm Hero Banner, chọn size theo 5 số đo hoặc may đo riêng, giỏ hàng đa kích cỡ, mã giảm giá (voucher), đặt hàng và tra cứu trạng thái vận đơn; quản lý sản phẩm, nhập kho, khách hàng kèm số đo, lịch hẹn thử đồ, thống kê doanh thu/lợi nhuận, xuất CSV, sao lưu/khôi phục JSON và phân quyền tài khoản theo vai trò (RBAC).
 - Công nghệ: Python 3.11+ (Flask 3.1.3, Flask-Login 0.6.3, Flask-SQLAlchemy 3.1.1, Werkzeug 3.1.9, Gunicorn 23.0.0, python-dotenv), HTML5, CSS3, Vanilla JavaScript (Jinja2), SQL Server (`pyodbc`), PostgreSQL Cloud (Neon / Supabase với `psycopg` / `psycopg2-binary`), SQLite, Pytest, triển khai trên Render.
 - Link Jira: https://phanthuylinh280707.atlassian.net/jira/software/projects/N1HTQLCHAD/boards/2/backlog
 
@@ -32,36 +31,26 @@
 ## Thành viên
 
 | Mã SV | Họ và tên | GitHub | Email commit | Vai trò |
-
+|---|---|---|---|---|
 | 25S1020063 | Phan Thị Thùy Linh | phanthuylinh280707 | phanthuylinh280707@gmail.com | Nhóm trưởng |
-
 | 25S1020089 | Lê Như Quỳnh | lequynh07 | qle513058@gmail.com, 4g62jzcymb@privaterelay.appleid.com, 4g62jzcymb@privatereley.appleid.com | Thành viên |
-
 | 25S1020070 | Mai Nguyễn Trà My | mainguyentramy | mainguyentramy4@gmail.com, mainguyentramy@gmail.com | Thành viên |
-
 | 25S1020049 | Nguyễn Thị Ngọc Huyền | ngochuyen762007-debug | ngochuyen762007@gmail.com | Thành viên |
-
 | 25S1020110 | Nguyễn Thị Khánh Trúc | khanhtruc0607-cmyk | khanhtruc0607@gmail.com | Thành viên |
-
 | 25S1020088 | Đặng Nguyễn Như Quỳnh | quynh00710 | quynhquan07@gmail.com | Thành viên |
 
 ## Phân công và đóng góp
 
 | Mã SV | Họ và tên | Nhiệm vụ chính | PR tiêu biểu | Đóng góp (%) |
-
-| 25S1020063 | Phan Thùy Linh | Kiến trúc hệ thống, phân quyền RBAC, CSDL 17 bảng & đa nền tảng (SQL Server/PostgreSQL), Storefront/Hero Banner/Modal/Size/Đánh giá, nén ảnh WebP & backup JSON, deploy Render, kiểm thử & gộp PR nhóm | #3, #46, #62, #72, #75, #131 | 100 |
-
+|---|---|---|---|---|
+| 25S1020063 | Phan Thị Thùy Linh | Khởi tạo dự án & lập kế hoạch nhóm , kiến trúc web mô-đun , phân quyền RBAC & tài khoản , thiết kế CSDL SQL Server 17 bảng & đa nền tảng (SQL Server/Neon PostgreSQL/SQLite), Storefront hoàn chỉnh (Hero Banner & quản lý slide, tìm kiếm/lọc giá-chất liệu-màu sắc, tab danh mục, phân trang, yêu thích, vừa xem, skeleton loading, footer), Modal chi tiết áo dài, giỏ hàng đa size & tra cứu/khôi phục trạng thái đơn, nhập kho & xóa phiếu nhập trừ tồn, deploy Render, tối ưu Responsive đa thiết bị, sửa lỗi tích hợp nhóm, viết kiểm thử `pytest` & review/gộp 49 PR nhóm | #3, #15, #33, #46, #54, #61, #62, #72, #75, #82, #122, #124, #131 | 100 |
 | 25S1020089 | Lê Như Quỳnh | Báo cáo doanh thu, biểu đồ Chart.js, báo cáo lợi nhuận ước tính, lọc ngày, xuất CSV, bảo mật tài khoản & kiểm tra RBAC/QA | #84, #85, #86, #88, #140, #165, #168 | 100 |
-
 | 25S1020070 | Mai Nguyễn Trà My | Quản lý đơn hàng & bán hàng tại quầy (POS), tìm kiếm đơn, in hóa đơn, tem vận chuyển A6, lịch sử trạng thái đơn, tra cứu/hủy đơn hoàn kho & kiểm thử | #83, #87, #107, #108, #111, #117, #119, #161 | 100 |
-
-| 25S1020049 | Nguyễn Thị Ngọc Huyền | Đăng nhập và đăng xuất hệ thống, Giỏ hàng Slide-over, đồng bộ biến thể size, modal thanh toán 2 cột, VietQR, VAT 8%, hộp quà, quản lý voucher, cảnh báo tồn thấp & lịch sử nhập kho, nhập ảnh | #7, #8, #11, #43, #44, #52, #72, #75, #76, #78,#124, #34 | 100 |
-
+| 25S1020049 | Nguyễn Thị Ngọc Huyền | Đăng nhập và đăng xuất hệ thống, Giỏ hàng Slide-over, đồng bộ biến thể size, modal thanh toán 2 cột, VietQR, VAT 8%, hộp quà, quản lý voucher, cảnh báo tồn thấp & lịch sử nhập kho, nhập ảnh | #7, #8, #11, #43, #44, #52, #72, #75, #76, #78, #124, #34 | 100 |
 | 25S1020110 | Nguyễn Thị Khánh Trúc | Quản lý khách hàng (CRM), lưu số đo khách hàng, phân hạng VIP, lịch sử mua hàng, API & UI đặt lịch hẹn thử áo dài, đồng bộ SQL Server & kiểm thử CRM | #69, #80, #158 | 100 |
+| 25S1020088 | Đặng Nguyễn Như Quỳnh | Quản lý sản phẩm (thêm/sửa/bật-tắt kinh doanh, giá vốn, sắp xếp/lọc), tạo đơn hàng & lịch sử mua hàng, quản lý kho & phiếu nhập (lọc, xóa, chống trùng mã, biến động kho, nhập nhanh bù tồn, tách API), tối ưu/nén ảnh & nạp ảnh hàng loạt, báo cáo lợi nhuận ước tính | #65, #67, #70, #81, #82, #91, #94, #104, #114, #145, #147, #152, #153, #162 | 100 |
 
-| 25S1020088 | Đặng Nguyễn Như Quỳnh | Quản lý sản phẩm (thêm/sửa/bật-tắt kinh doanh), biến thể & lịch sử biến động kho, nhập nhanh bù tồn, tải/nén ảnh sản phẩm, nạp ảnh hàng loạt & lợi nhuận ước tính | #65, #82, #162 | 100 |
-
-Ghi chú: Trên nhánh `main`, một số commit được cấu hình tên hiển thị git khác với username GitHub nhưng cùng email commit (`ngochuyen762007@gmail.com` có 41 commit dưới tên `Your Name`; `khanhtruc0607@gmail.com` dùng thêm tên `KhanhTruc`; `quynhquan07@gmail.com` có 1 commit dưới tên `Như Quỳnh`; `mainguyentramy4@gmail.com` dùng thêm `Mai Nguyen Tra My`). Ngoài ra có 1 commit `b75a154` (`feat(N1HTQLCHAD-4): add print invoice to order lookup`) dùng tác giả `Temp <temp@example.com>` [cần ghi rõ thuộc về Mã SV nào nếu cần đối chiếu].
+Ghi chú: Trên nhánh `main`, một số commit được cấu hình tên hiển thị git khác với username GitHub nhưng cùng email commit (`ngochuyen762007@gmail.com` có 41 commit dưới tên `Your Name`; `khanhtruc0607@gmail.com` dùng thêm tên `KhanhTruc`; `quynhquan07@gmail.com` có 1 commit dưới tên `Như Quỳnh`; `mainguyentramy4@gmail.com` dùng thêm `Mai Nguyen Tra My`). Ngoài ra có 1 commit `b75a154` (`feat(N1HTQLCHAD-4): add print invoice to order lookup`) dùng tác giả `Temp <temp@example.com>` nằm trên nhánh in hóa đơn tra cứu đơn hàng (PR `#107`).
 
 ---
 
