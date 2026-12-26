@@ -2291,6 +2291,12 @@ body.drawer-open {
   background: #e0e7ff;
 }
 
+.copy-mini-btn.copied {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
 .gift-wrap-box {
   background: #fffaf4;
   border: 1px solid #ead8c3;
