@@ -245,3 +245,54 @@ def _safe_revenue_amount(value) -> float:
     if amount != amount or amount in (float("inf"), float("-inf")):
         return 0.0
     return max(0.0, amount)
+
+
+def get_revenue_overview_stats() -> dict:
+    """Tổng hợp các chỉ số doanh thu tổng quan (tổng thu, tỷ lệ hoàn thành, đơn TB, ngày cao nhất, tăng trưởng tháng)."""
+    sync_revenue_summaries(commit=False)
+    day_rows = (
+        RevenueSummary.query.filter_by(period_type="day")
+        .order_by(RevenueSummary.period_key.asc())
+        .all()
+    )
+    month_rows = (
+        RevenueSummary.query.filter_by(period_type="month")
+        .order_by(RevenueSummary.period_key.asc())
+        .all()
+    )
+
+    total_revenue = round(sum(_safe_revenue_amount(r.total_revenue) for r in day_rows), 2)
+    completed_revenue = round(sum(_safe_revenue_amount(r.completed_revenue) for r in day_rows), 2)
+    total_orders = sum(max(0, int(r.order_count or 0)) for r in day_rows)
+    completed_orders = sum(max(0, int(r.completed_order_count or 0)) for r in day_rows)
+
+    completion_rate = round((completed_orders / total_orders) * 100.0, 2) if total_orders > 0 else 0.0
+    avg_order_value = round(total_revenue / total_orders, 2) if total_orders > 0 else 0.0
+
+    best_day = None
+    if day_rows:
+        top_day = max(day_rows, key=lambda r: (_safe_revenue_amount(r.total_revenue), r.period_key))
+        best_day = {
+            "period": top_day.period_key,
+            "label": top_day.to_dict()["label"],
+            "revenue": round(_safe_revenue_amount(top_day.total_revenue), 2),
+            "order_count": max(0, int(top_day.order_count or 0)),
+        }
+
+    monthly_growth_percent = None
+    if len(month_rows) >= 2:
+        prev_rev = _safe_revenue_amount(month_rows[-2].total_revenue)
+        curr_rev = _safe_revenue_amount(month_rows[-1].total_revenue)
+        if prev_rev > 0:
+            monthly_growth_percent = round(((curr_rev - prev_rev) / prev_rev) * 100.0, 2)
+
+    return {
+        "total_revenue": total_revenue,
+        "completed_revenue": completed_revenue,
+        "total_orders": total_orders,
+        "completed_orders": completed_orders,
+        "completion_rate": completion_rate,
+        "avg_order_value": avg_order_value,
+        "best_day": best_day,
+        "monthly_growth_percent": monthly_growth_percent,
+    }
