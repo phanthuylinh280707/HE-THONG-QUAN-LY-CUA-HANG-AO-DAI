@@ -1598,13 +1598,47 @@ function buildVietQrUrl(amount, content) {
   return `https://img.vietqr.io/image/${bankId}-${accNo}-compact2.png?amount=${amt}&addInfo=${addInfo}&accountName=${accName}`;
 }
 
-async function copyTextValue(text, label = "nội dung") {
+async function copyTextValue(text, label = "nội dung", btnEl = null) {
   const clean = String(text || "").trim();
   if (!clean) return;
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(clean);
-    showToast(`Đã sao chép ${label}: ${clean}`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(clean);
+      copied = true;
+    }
   } catch {
+    copied = false;
+  }
+  if (!copied) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = clean;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch {
+      copied = false;
+    }
+  }
+  if (copied) {
+    showToast(`Đã sao chép ${label}: ${clean}`);
+    if (btnEl && btnEl.classList) {
+      const prevHtml = btnEl.dataset.origLabel || btnEl.innerHTML;
+      btnEl.dataset.origLabel = prevHtml;
+      btnEl.classList.add("copied");
+      btnEl.textContent = "✓ Đã sao chép";
+      clearTimeout(btnEl._copyTimer);
+      btnEl._copyTimer = setTimeout(() => {
+        btnEl.classList.remove("copied");
+        btnEl.innerHTML = btnEl.dataset.origLabel || prevHtml;
+      }, 1800);
+    }
+  } else {
     showToast(`Vui lòng sao chép thủ công: ${clean}`);
   }
 }
@@ -2567,16 +2601,16 @@ async function confirmAndSubmitOrder() {
             <div class="bt-line"><span>Ngân hàng:</span> <strong>${escapeHtml(bankTransfer.bank_name)}</strong></div>
             <div class="bt-line">
               <span>Số tài khoản:</span> <strong>${escapeHtml(bankTransfer.account_no)}</strong>
-              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.account_no)}', 'số tài khoản')">📋 Sao chép STK</button>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.account_no)}', 'số tài khoản', this)">📋 Sao chép STK</button>
             </div>
             <div class="bt-line"><span>Chủ TK:</span> <strong>${escapeHtml(bankTransfer.account_name)}</strong></div>
             <div class="bt-line">
               <span>Số tiền CK:</span> <strong style="color:var(--crimson);">${fmtMoney(bankTransfer.amount)}</strong>
-              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${Math.round(Number(bankTransfer.amount) || 0)}', 'số tiền chuyển khoản')">📋 Sao chép tiền</button>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${Math.round(Number(bankTransfer.amount) || 0)}', 'số tiền chuyển khoản', this)">📋 Sao chép tiền</button>
             </div>
             <div class="bt-line">
               <span>Nội dung CK:</span> <strong>${escapeHtml(bankTransfer.transfer_content)}</strong>
-              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.transfer_content)}', 'nội dung chuyển khoản')">📋 Sao chép ND</button>
+              <button type="button" class="copy-mini-btn" onclick="copyTextValue('${escapeHtml(bankTransfer.transfer_content)}', 'nội dung chuyển khoản', this)">📋 Sao chép ND</button>
             </div>
           </div>
           <div class="bank-qr-wrap">
